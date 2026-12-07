@@ -1,0 +1,6 @@
+name: contract_check
+description: Calls the portal's endpoints with the seed logins and asserts the response shapes of docs/api-contract.md.
+publish_to: none
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+# No dependencies: dart:io only, so it runs with a bare `dart run` (no pub get against the network).

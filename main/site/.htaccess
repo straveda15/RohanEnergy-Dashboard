@@ -1,0 +1,48 @@
+# HPCL DEF Dashboard — Apache configuration
+
+# ── Block direct access to sensitive PHP files ───────────────────────────────
+<Files "config.php">
+    Order Allow,Deny
+    Deny from all
+</Files>
+<Files "users.php">
+    Order Allow,Deny
+    Deny from all
+</Files>
+
+# Uncomment the block below once setup is verified and you've deleted setup.php.
+# If you haven't deleted setup.php yet, leave it accessible so you can run diagnostics.
+# <Files "setup.php">
+#     Order Allow,Deny
+#     Deny from all
+# </Files>
+
+# ── Security headers ──────────────────────────────────────────────────────────
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "same-origin"
+</IfModule>
+
+# ── Pages and scripts are re-checked on every visit, so an upload shows up for everyone straight away (no stale orders.js) ──
+<IfModule mod_headers.c>
+    <FilesMatch "\.(html|js|css)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+</IfModule>
+
+# ── Disable directory listing ─────────────────────────────────────────────────
+Options -Indexes
+
+# ── PHP error display off (errors go to server log, not page output) ──────────
+<IfModule mod_php.c>
+    php_flag display_errors Off
+    php_flag log_errors On
+</IfModule>
+
+# ── Mobile app: pass the "Authorization: Bearer ..." header on to PHP (some Apache / CGI setups drop it; see app-auth.php) ──
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+</IfModule>

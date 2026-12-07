@@ -1,0 +1,59 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/config/flavor.dart';
+import '../auth/data/models.dart';
+
+/// Every page of the web portal (the goal is all of them, decided 3 Dec 2026). The SERVER decides which pages a user has (auth.php `pages`);
+/// this list says which of them the app has built and in which phase each is built (docs/phases.md). Unbuilt pages: dev builds show a
+/// placeholder, staging / production hide them.
+class PageDef {
+  const PageDef(this.icon, this.phase, this.shortLabel, {this.built = false});
+  final IconData icon;
+
+  /// The phase of the plan that builds the page (docs/phases.md).
+  final int phase;
+
+  /// The bottom bar's label (the full name, from the server, is the page title).
+  final String shortLabel;
+  final bool built;
+}
+
+const pageRegistry = <String, PageDef>{
+  'dashboard': PageDef(Icons.bar_chart_outlined, 10, 'Dashboard'),
+  'rawdata': PageDef(Icons.table_rows_outlined, 10, 'Raw Data'),
+  'mis': PageDef(Icons.grid_on_outlined, 10, 'MIS'),
+  'entry': PageDef(Icons.post_add_outlined, 11, 'Data Entry'),
+  'admin': PageDef(Icons.admin_panel_settings_outlined, 11, 'Admin'),
+  'neworder': PageDef(Icons.add_shopping_cart, 3, 'New Order', built: true),
+  'myorders': PageDef(Icons.receipt_long, 4, 'My Orders', built: true),
+  'approvals': PageDef(Icons.fact_check_outlined, 4, 'Approvals', built: true),
+  'allorders': PageDef(Icons.list_alt, 4, 'Orders', built: true),
+  'returns': PageDef(Icons.assignment_return_outlined, 5, 'Returns', built: true),
+  'inventory': PageDef(Icons.inventory_2_outlined, 8, 'Inventory', built: true),
+  'foc': PageDef(Icons.redeem_outlined, 8, 'FOC', built: true),
+  'sap': PageDef(Icons.storefront_outlined, 7, 'SAP Nos.', built: true),
+  'roreport': PageDef(Icons.analytics_outlined, 7, 'RO Report', built: true),
+  'perms': PageDef(Icons.tune, 8, 'Permissions', built: true),
+  'zones': PageDef(Icons.manage_accounts_outlined, 9, 'Users'),
+  'team': PageDef(Icons.groups_outlined, 9, 'Regional Officers'),
+  'outlets': PageDef(Icons.store_mall_directory_outlined, 9, 'Outlets'),
+  'officers': PageDef(Icons.badge_outlined, 7, 'Officers', built: true),
+};
+
+/// The pages to show in the menu, in the server's order: built ones always, planned ones only in dev builds.
+List<AppPage> visiblePages(List<AppPage> serverPages, {bool? includePlanned}) {
+  final planned = includePlanned ?? showPlannedPages;
+  return [
+    for (final p in serverPages)
+      if (pageRegistry[p.id] case final d? when d.built || planned) p,
+  ];
+}
+
+/// The bottom bar and "More": the bar holds the first [maxTabs] BUILT pages in the server's order; "More" holds the rest of the built
+/// pages, then (dev builds) the planned ones. The app opens on the first built page.
+({List<AppPage> tabs, List<AppPage> more}) menuOf(List<AppPage> serverPages, {int maxTabs = 4, bool? includePlanned}) {
+  final all = visiblePages(serverPages, includePlanned: includePlanned);
+  final built = all.where((p) => pageRegistry[p.id]!.built).toList();
+  final planned = all.where((p) => !pageRegistry[p.id]!.built).toList();
+  return (tabs: built.take(maxTabs).toList(), more: [...built.skip(maxTabs), ...planned]);
+}

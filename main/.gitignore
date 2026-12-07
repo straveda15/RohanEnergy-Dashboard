@@ -1,0 +1,54 @@
+# ── Windows-only preview kit (not project code) ───────────────────────────────
+# bundled PHP 8.2 for Windows (php.exe, DLLs, php.ini rewritten on every start)
+/php/
+# bundled MySQL 5.7 for Windows
+/mysql/
+# Windows launchers
+/START.bat
+/STOP.bat
+/scripts/start.ps1
+/scripts/stop.ps1
+
+# ── Database data directories and dumps ───────────────────────────────────────
+# Windows MySQL data dir: client data AND generated TLS/RSA private keys (*.pem)
+/data/
+# seed dump = copy of client data (outlets with GSTIN/PAN/phone, orders): kept on disk, not in git
+/db/*.sql
+# Mac dev MySQL data dir (dev/mac/setup.sh)
+/.devdb/
+
+# ── Logs and runtime files ────────────────────────────────────────────────────
+/logs/
+*.log
+*.pid
+
+# ── Secrets: the real DB config and the real user list (see *.sample.php) ─────
+/site/config.php
+/site/users.php
+
+# ── Runtime files written by the portal ───────────────────────────────────────
+# uploaded receipts / PODs / invoices
+/site/pod-files/
+/site/mis-data/users.lock
+/site/mis-data/users.tmp.*
+/site/users.tmp.*
+
+# ── Generic secrets ───────────────────────────────────────────────────────────
+.env
+.env.*
+!.env.sample
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+
+# ── OS / editor ───────────────────────────────────────────────────────────────
+.DS_Store
+.idea/
+.vscode/
+.dart_tool/
+
+# dev test logins and passwords (docs/TEST-ACCOUNTS.md): never in git
+TEST-ACCOUNTS.md
+**/TEST-ACCOUNTS.md
