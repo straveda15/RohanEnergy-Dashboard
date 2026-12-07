@@ -1,0 +1,3 @@
+# dev test logins and passwords: never in git (applies if this folder or docs/ ever becomes a repository)
+docs/TEST-ACCOUNTS.md
+**/TEST-ACCOUNTS.md
