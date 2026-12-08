@@ -48,6 +48,7 @@ class _ZonePickerState extends State<ZonePicker> {
         children: [
           for (final z in widget.zones) ...[
             InkWell(
+              key: Key('zp-open-${z.name}'),
               onTap: () => setState(() => open.contains(z.name) ? open.remove(z.name) : open.add(z.name)),
               child: Row(
                 children: [
