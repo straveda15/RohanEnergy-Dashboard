@@ -14,6 +14,7 @@
  */
 
 require_once __DIR__ . '/app-js.php';
+require_once __DIR__ . '/app-ssf.php';
 
 final class AppSheetError extends RuntimeException {}
 
@@ -86,34 +87,135 @@ final class AppSheet {
         return ['ref' => $ws['ref'], 'r0' => $rg['s']['r'], 'aoa' => self::toAoa($ws['cells'], $rg)];
     }
 
+    /**
+     * The whole workbook, as XLSX.read gives it to the web: ['names' => sheet names, 'sheets' => [sheet | null (no cells for the web)],
+     * 'fmt' => the number formats (SheetJS's format table after the file's own were loaded), 'xf' => each cell style's format id | null].
+     * Throws AppSheetError when the file cannot be read at all.
+     */
+    public static function book(string $bytes): array {
+        try {
+            return self::read($bytes, null, true);
+        } catch (AppSheetError $e) {
+            throw $e;
+        } catch (Throwable $e) {
+            throw new AppSheetError($e->getMessage(), 0, $e);
+        }
+    }
+
+    /**
+     * sheet_to_json(ws, {header: 1, raw, defval}) with blank rows kept: rows of values from the sheet's range. raw = false gives each cell's
+     * text as the web shows it (its number format applied, AppSsf). $book is book()'s answer (its format table fills in as cells use it).
+     */
+    public static function rows(?array $ws, array &$book, bool $raw, $defval): array {
+        if ($ws === null || ($ws['ref'] ?? '') === '') return [];
+        $rg = self::decodeRange($ws['ref']);
+        $out = [];
+        for ($R = $rg['s']['r']; $R <= $rg['e']['r']; ++$R) {
+            $row = [];
+            for ($C = $rg['s']['c']; $C <= $rg['e']['c']; ++$C) {
+                $cell = $ws['cells'][self::encodeCell($R, $C)] ?? null;
+                if ($cell === null) { $row[] = $defval; continue; }
+                [$t, $v] = $cell;
+                if ($t === 'e') { $row[] = $v === 0 ? null : $defval; continue; }   // #NULL! is null, other errors the default
+                if ($v === null) { $row[] = $defval; continue; }
+                $row[] = $raw ? $v : self::text($cell, $book);
+            }
+            $out[] = $row;
+        }
+        return $out;
+    }
+
+    /** a cell's text (SheetJS safe_format when it reads the cell; General where that fails, as format_cell then does) */
+    private static function text(array $cell, array &$book): string {
+        [$t, $v] = $cell;
+        if (isset($cell[3])) return $cell[3];   // CSV: the text as written (numbers) or SheetJS's date text
+        $id = 0;
+        $s = $cell[2] ?? null;
+        if (is_array($book['xf']) && $s !== null && preg_match('/^(0|[1-9]\d*)$/', (string)$s)) $id = $book['xf'][(int)$s] ?? 0;
+        if ($id === null) $id = 0;
+        return AppSsf::cellText($id, $v, $book['fmt']);
+    }
+
+    /** SSF "m/d/yy": how the web writes a date it found in a CSV */
+    private static function mdyy(float $serial): string {
+        try { return AppSsf::format(AppSsf::TABLE[14], $serial); } catch (Throwable $e) { return AppSsf::general($serial); }
+    }
+
+    /**
+     * parse_sty_xml (number formats and cell styles only): [format table, numFmtId of each cell style (null: none) | null when the file has
+     * no cell styles]. A format id over 392 moves to a free id at or under 392, as in SheetJS.
+     */
+    private static function styles(?string $x): array {
+        $table = AppSsf::TABLE;
+        if ($x === null || $x === '') return [$table, null];
+        $x = preg_replace('/<!--([\s\S]*?)-->/', '', $x);
+        $x = preg_replace('/<!DOCTYPE[^\[]*\[[^\]]*\]>/', '', $x);
+        $fmts = $table;   // the styles' own NumberFmt list
+        $tag = '/<[\/\?]?[a-zA-Z0-9:_-]+(?:\s+[^"\s?>\/]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\'">\s=]+))*\s*[\/\?]?>/';
+        $name = function (string $t): string {
+            $n = strcspn($t, " \n\r");
+            return preg_replace('/<(\/?)\w+:/', '<$1', substr($t, 0, $n), 1);
+        };
+        if (preg_match('/<(?:\w+:)?numFmts([^>]*)>[\S\s]*?<\/(?:\w+:)?numFmts>/', $x, $m)) {
+            preg_match_all($tag, $m[0], $tm);
+            foreach ($tm[0] as $t) {
+                if ($name($t) !== '<numFmt') continue;
+                $a = self::attrs($t);
+                $l = self::unescape((string)($a['formatCode'] ?? ''));
+                $o = self::jsParseInt((string)($a['numFmtId'] ?? ''), null);
+                if ($o === null) continue;
+                $fmts[$o] = $l;
+                if ($o > 0) {
+                    if ($o > 392) { for ($o = 392; $o > 60; --$o) if (!isset($fmts[$o])) break; $fmts[$o] = $l; }
+                    $table[$o] = $l;
+                }
+            }
+        }
+        $xf = null;
+        if (preg_match('/<(?:\w+:)?cellXfs([^>]*)>[\S\s]*?<\/(?:\w+:)?cellXfs>/', $x, $m)) {
+            $xf = [];
+            preg_match_all($tag, $m[0], $tm);
+            foreach ($tm[0] as $t) {
+                $n = $name($t);
+                if ($n !== '<xf' && $n !== '<xf/>') continue;
+                $a = self::attrs($t);
+                $id = isset($a['numFmtId']) && $a['numFmtId'] !== '' ? self::jsParseInt($a['numFmtId'], null) : null;
+                if ($id !== null && $id > 392) { for ($s = 392; $s > 60; --$s) if (($fmts[$id] ?? null) === ($fmts[$s] ?? null)) { $id = $s; break; } }
+                $xf[] = $id;
+            }
+        }
+        return [$table, $xf];
+    }
+
     /* ── XLSX.read: what kind of file is it (SheetJS $o: the first bytes decide) ── */
-    private static function read(string $d, ?callable $pick = null): ?array {
+    private static function read(string $d, ?callable $pick = null, bool $all = false): ?array {
         $n = array_map('ord', str_split(substr($d . "\0\0\0\0\0\0\0\0", 0, 8)));
         switch ($n[0]) {
             case 0xD0: if ($n[1] === 0xCF && $n[2] === 0x11 && $n[3] === 0xE0) throw new AppSheetError('old Excel / encrypted file (the web cannot read it either)'); break;
             case 0x09: if ($n[1] <= 8) throw new AppSheetError('old Excel file'); break;
             case 0x3C: throw new AppSheetError('XML / HTML spreadsheet');
-            case 0x49: if ($n[1] === 0x49 && $n[2] === 0x2A && $n[3] === 0) throw new AppSheetError('TIFF'); if ($n[1] === 0x44) return self::csv($d); break;   // SYLK is tried, then text
+            case 0x49: if ($n[1] === 0x49 && $n[2] === 0x2A && $n[3] === 0) throw new AppSheetError('TIFF'); if ($n[1] === 0x44) return self::csv($d, $all); break;   // SYLK is tried, then text
             case 0x54: if ($n[1] === 0x41 && $n[2] === 0x42 && $n[3] === 0x4C) throw new AppSheetError('DIF file'); break;
-            case 0x50: return $n[1] === 0x4B && $n[2] < 9 && $n[3] < 9 ? self::xlsx($d, $pick) : self::csv($d);
-            case 0xEF: if ($n[3] === 0x3C) throw new AppSheetError('XML spreadsheet'); return self::csv($d);
+            case 0x50: return $n[1] === 0x4B && $n[2] < 9 && $n[3] < 9 ? self::xlsx($d, $pick, $all) : self::csv($d, $all);
+            case 0xEF: if ($n[3] === 0x3C) throw new AppSheetError('XML spreadsheet'); return self::csv($d, $all);
             case 0xFF: if ($n[1] === 0xFE) throw new AppSheetError('UTF-16 text'); if ($n[1] === 0 && $n[2] === 2 && $n[3] === 0) throw new AppSheetError('Lotus file'); break;
             case 0x00: if ($n[1] === 0 && (($n[2] >= 2 && $n[3] === 0) || ($n[2] === 0 && ($n[3] === 8 || $n[3] === 9)))) throw new AppSheetError('Lotus file'); break;
             case 0x03: case 0x83: case 0x8B: case 0x8C: throw new AppSheetError('dBASE file');
             case 0x7B: if ($n[1] === 0x5C && $n[2] === 0x72 && $n[3] === 0x74) throw new AppSheetError('RTF'); break;
-            case 0x0A: case 0x0D: case 0x20: return self::csv($d);
+            case 0x0A: case 0x0D: case 0x20: return self::csv($d, $all);
             case 0x89: if ($n[1] === 0x50 && $n[2] === 0x4E && $n[3] === 0x47) throw new AppSheetError('PNG'); break;
         }
         if (in_array($n[0], [0x02, 0x03, 0x30, 0x31, 0x83, 0x8B, 0x8C, 0xF5], true) && $n[2] <= 12 && $n[3] <= 31) throw new AppSheetError('dBASE file');
-        return self::csv($d);
+        return self::csv($d, $all);
     }
 
     /* ── .xlsx (SheetJS parse_zip, parse_ws_xml) ── */
-    private static function xlsx(string $d, ?callable $pick = null): ?array {
+    /** One sheet (the first, or the one $pick chooses), or with $all the whole workbook (see book()). */
+    private static function xlsx(string $d, ?callable $pick = null, bool $all = false): ?array {
         $z = new AppZip($d);
         if (!$z->has('[Content_Types].xml')) throw new AppSheetError('Unsupported ZIP file');
         $ct = (string)$z->get('[Content_Types].xml');
-        $wb = ''; $sst = '';
+        $wb = ''; $sst = ''; $sty = '';
         if (!preg_match('/<(?:\w+:)?Types\b[^>]*xmlns(?::\w+)?=["\']http:\/\/schemas\.openxmlformats\.org\/package\/2006\/content-types["\']/', $ct)) throw new AppSheetError('Unknown Namespace');
         preg_match_all('/<(?:\w+:)?Override\b[^>]*>/', $ct, $m);
         foreach ($m[0] as $tag) {
@@ -121,6 +223,7 @@ final class AppSheet {
             $type = $a['ContentType'] ?? '';
             if ($wb === '' && preg_match('/\.(sheet\.main|sheet\.macroEnabled\.main|template\.main|addin\.macroEnabled\.main|template\.macroEnabled\.main)\+xml$/', $type)) $wb = ltrim($a['PartName'] ?? '', '/');
             if ($sst === '' && preg_match('/sharedStrings\+xml$/', $type)) $sst = ltrim($a['PartName'] ?? '', '/');
+            if ($sty === '' && preg_match('/\.styles\+xml$/', $type)) $sty = ltrim($a['PartName'] ?? '', '/');
             if (preg_match('/sheet\.binary\.macroEnabled\.main$/', $type)) throw new AppSheetError('XLSB file');
         }
         if ($wb === '') { if ($z->has('xl/workbook.xml')) $wb = 'xl/workbook.xml'; else throw new AppSheetError('Could not find workbook'); }
@@ -128,39 +231,50 @@ final class AppSheet {
         if ($sst !== '') { try { $strings = self::sst((string)$z->get($sst)); } catch (Throwable $e) { $strings = []; } }
         $wbx = (string)$z->get($wb);
         preg_match_all('/<(?:\w+:)?sheet\b[^>]*>/', $wbx, $m);
-        if (!$m[0]) return null;
-        $at = 0;
-        if ($pick !== null) foreach ($m[0] as $k => $tag) { if ($pick(self::unescape((string)(self::attrs($tag)['name'] ?? '')))) { $at = $k; break; } }
-        $first = self::attrs($m[0][$at]);
-        $rid = $first['id'] ?? ($first['strRelID'] ?? '');
+        $tags = $m[0];
+        $book = ['names' => [], 'sheets' => [], 'fmt' => AppSsf::TABLE, 'xf' => null];
+        if ($all && $sty !== '') { try { [$book['fmt'], $book['xf']] = self::styles($z->get($sty)); } catch (Throwable $e) {} }
+        if (!$tags) return $all ? $book : null;
         $slash = strrpos($wb, '/');
         $dir = $slash === false ? '' : substr($wb, 0, $slash + 1);
         $relsPath = $dir . '_rels/' . substr($wb, $slash === false ? 0 : $slash + 1) . '.rels';
         if (!$z->has($relsPath)) $relsPath = 'xl/_rels/workbook.xml.rels';
-        $path = null; $kind = 'sheet';
+        // SheetJS safe_parse_wbrels: each sheet's target and type through its relationship id; one sheet without one = none of them has one
+        $rel = [];
         $rels = $z->get($relsPath);
         if ($rels !== null) {
             preg_match_all('/<(?:\w+:)?Relationship\b[^>]*>/', $rels, $rm);
-            foreach ($rm[0] as $tag) {
-                $a = self::attrs($tag);
-                if (($a['Id'] ?? null) !== $rid) continue;
-                $t = $a['Target'] ?? '';
+            foreach ($rm[0] as $tag) { $a = self::attrs($tag); if (isset($a['Id'])) $rel[$a['Id']] = [$a['Target'] ?? '', $a['Type'] ?? '']; }   // (the last one of an id wins, as in SheetJS)
+        }
+        $ids = [];
+        foreach ($tags as $tag) { $a = self::attrs($tag); $rid = $a['id'] ?? ($a['strRelID'] ?? ''); $ids[] = isset($rel[$rid]) ? $rel[$rid] : null; }
+        $byRel = $rels !== null && !in_array(null, $ids, true);
+        $nmode = $z->has('xl/worksheets/sheet.xml') ? 1 : 0;
+        $sheetAt = function (int $k) use ($z, $ids, $byRel, $nmode, $relsPath, $strings): ?array {
+            if ($byRel) {
+                [$t, $type] = $ids[$k];
                 $path = 'xl/' . preg_replace('/^[\/]?xl\//', '', $t);
                 if (!$z->has($path)) $path = $t;
                 if (!$z->has($path)) $path = preg_replace('/_rels\/.*$/', '', $relsPath) . $t;
-                $type = $a['Type'] ?? '';
-                if (!preg_match('/\/worksheet$/', $type)) $kind = 'other';   // a chart / dialog / macro sheet first: no cells for the web
+                if (!preg_match('/\/worksheet$/', $type)) return null;   // a chart / dialog / macro sheet: no cells for the web
+            } else {
+                $path = str_replace('sheet0.', 'sheet.', 'xl/worksheets/sheet' . ($k + 1 - $nmode) . '.xml');
             }
+            try {
+                $xml = $z->get($path);
+                if ($xml === null) return null;
+                return self::worksheet($xml, $strings);
+            } catch (Throwable $e) {
+                return null;   // SheetJS skips a sheet it cannot parse: the web then says "The sheet is empty."
+            }
+        };
+        if ($all) {
+            foreach ($tags as $k => $tag) { $book['names'][] = self::unescape((string)(self::attrs($tag)['name'] ?? '')); $book['sheets'][] = $sheetAt($k); }
+            return $book;
         }
-        if ($path === null) $path = $z->has('xl/worksheets/sheet.xml') ? 'xl/worksheets/sheet.xml' : 'xl/worksheets/sheet1.xml';
-        if ($kind !== 'sheet') return null;
-        try {
-            $xml = $z->get($path);
-            if ($xml === null) return null;
-            return self::worksheet($xml, $strings);
-        } catch (Throwable $e) {
-            return null;   // SheetJS skips a sheet it cannot parse: the web then says "The sheet is empty."
-        }
+        $at = 0;
+        if ($pick !== null) foreach ($tags as $k => $tag) { if ($pick(self::unescape((string)(self::attrs($tag)['name'] ?? '')))) { $at = $k; break; } }
+        return $sheetAt($at);
     }
 
     /** parsexmltag: the attributes of a tag, namespace prefixes dropped */
@@ -328,17 +442,18 @@ final class AppSheet {
                     default:
                         throw new AppSheetError('unrecognized type ' . $x['t']);
                 }
-                $cells[$addr] = [$x['t'], $x['v']];
+                $cells[$addr] = [$x['t'], $x['v'], $A['s'] ?? null];   // + the style (its number format: the text the web shows, book() / rows())
             }
         }
     }
 
     /* ── CSV / text (SheetJS PRN.to_workbook -> dsv_to_sheet_str) ── */
-    private static function csv(string $d): array {
+    private static function csv(string $d, bool $all = false): array {
         if (strncmp($d, "\xEF\xBB\xBF", 3) === 0) $t = substr($d, 3);   // UTF-8 with a BOM: decoded
         else $t = mb_convert_encoding($d, 'UTF-8', 'ISO-8859-1');      // no BOM: the web reads byte by byte (each byte one character)
         if (strncmp($t, 'socialcalc:version:', 19) === 0) throw new AppSheetError('SocialCalc file');
-        return self::dsv($t);
+        $ws = self::dsv($t);
+        return $all ? ['names' => ['Sheet1'], 'sheets' => [$ws], 'fmt' => AppSsf::TABLE, 'xf' => null] : $ws;
     }
     private static function sep(string $e): string {
         $count = []; $q = false;
@@ -397,9 +512,9 @@ final class AppSheet {
         if ($r === 'TRUE') return ['b', true];
         if ($r === 'FALSE') return ['b', false];
         $num = self::fuzzyNum($r);
-        if (!is_nan($num)) return ['n', $num];
+        if (!is_nan($num)) return ['n', $num, null, $r];                    // w = the text as written
         $date = self::fuzzyDate($r);
-        if ($date !== null) return ['n', $date];
+        if ($date !== null) return ['n', $date, null, self::mdyy($date)];  // w = SSF "m/d/yy"
         return ['s', $r];
     }
     /** SheetJS fuzzynum */

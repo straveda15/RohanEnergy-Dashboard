@@ -100,6 +100,36 @@ final class AppJs {
         [$i, $fr] = self::expand(abs($x));
         return ($neg ? '-' : '') . self::roundDec(ltrim($i, '0') ?: '0', $fr, $f);
     }
+    /** the first $n significant digits of a positive number, the exact value rounded with halves up: [digits, decimal exponent of the first one] */
+    private static function sig(float $a, int $n): array {
+        [$i, $fr] = self::expand($a);
+        $i = ltrim($i, '0');
+        if ($i !== '') { $e = strlen($i) - 1; $d = $i . $fr; }
+        else { $lead = strspn($fr, '0'); $e = -($lead + 1); $d = substr($fr, $lead); }
+        $d = str_pad($d, $n + 1, '0');
+        $keep = substr($d, 0, $n);
+        if ($d[$n] >= '5') { $keep = self::inc($keep); if (strlen($keep) > $n) { $keep = substr($keep, 0, $n); $e++; } }
+        return [$keep, $e];
+    }
+    /** Number.prototype.toExponential(f) */
+    public static function toExponential(float $x, int $f): string {
+        if (is_nan($x) || is_infinite($x)) return self::numStr($x);
+        if ($x == 0.0) { $keep = str_repeat('0', $f + 1); $e = 0; }
+        else [$keep, $e] = self::sig(abs($x), $f + 1);
+        return ($x < 0 ? '-' : '') . $keep[0] . ($f > 0 ? '.' . substr($keep, 1) : '') . 'e' . ($e < 0 ? '-' : '+') . abs($e);
+    }
+    /** Number.prototype.toPrecision(p) */
+    public static function toPrecision(float $x, int $p): string {
+        if (is_nan($x) || is_infinite($x)) return self::numStr($x);
+        if ($x == 0.0) { $keep = str_repeat('0', $p); $e = 0; }
+        else [$keep, $e] = self::sig(abs($x), $p);
+        $s = $x < 0 ? '-' : '';
+        if ($e < -6 || $e >= $p) return $s . $keep[0] . ($p > 1 ? '.' . substr($keep, 1) : '') . 'e' . ($e < 0 ? '-' : '+') . abs($e);
+        if ($e >= 0) return $s . substr($keep, 0, $e + 1) . ($e + 1 < $p ? '.' . substr($keep, $e + 1) : '');
+        return $s . '0.' . str_repeat('0', -$e - 1) . $keep;
+    }
+    /** (v|0) === v: a whole number that fits in 32 bits */
+    public static function isInt32(float $x): bool { return is_finite($x) && floor($x) == $x && $x >= -2147483648 && $x <= 2147483647; }
     /** toLocaleString('en-US', {minimumFractionDigits: d, maximumFractionDigits: d}) (ICU: shortest digits first, then halves away from zero) */
     public static function locale(float $x, int $d): string {
         if (is_nan($x)) return 'NaN';
