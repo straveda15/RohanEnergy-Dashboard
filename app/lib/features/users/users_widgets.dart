@@ -322,65 +322,77 @@ Future<bool> runUserAction(BuildContext context, WidgetRef ref, String action, J
 
 /// orders.js openUserPw / saveUserPw.
 Future<bool> resetPasswordDialog(BuildContext context, WidgetRef ref, String u) async {
-  final c = TextEditingController();
-  String? err;
-  var busy = false, hide = true;
   final m = ScaffoldMessenger.of(context);
-  final ok = await showDialog<bool>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, set) => AlertDialog(
-        title: Text('Reset password — $u'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const Key('reset-pw'),
-              controller: c,
-              obscureText: hide,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: 'New password',
-                hintText: 'Min 8 characters',
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined), onPressed: () => set(() => hide = !hide)),
-              ),
-            ),
-            ErrText(err ?? ''),
-          ],
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(
-            key: const Key('reset-pw-save'),
-            onPressed: busy
-                ? null
-                : () async {
-                    final p = c.text.trim();
-                    if (p.length < 8) return set(() => err = passwordShort);
-                    set(() {
-                      busy = true;
-                      err = null;
-                    });
-                    try {
-                      await ref.read(usersRepositoryProvider).act('update_user_password', {'username': u, 'password': p});
-                      if (ctx.mounted) Navigator.pop(ctx, true);
-                    } on ApiException catch (e) {
-                      set(() {
-                        busy = false;
-                        err = e.message;
-                      });
-                    }
-                  },
-            child: const Text('Reset password'),
-          ),
-        ],
-      ),
-    ),
-  );
-  c.dispose();
+  final ok = await showDialog<bool>(context: context, builder: (_) => _ResetPwDialog(u));
   if (ok == true) m.showSnackBar(const SnackBar(content: Text('Password reset')));
   return ok == true;
+}
+
+/// The dialog owns its text box, so the box lives as long as the dialog (also while it closes).
+class _ResetPwDialog extends ConsumerStatefulWidget {
+  const _ResetPwDialog(this.u);
+  final String u;
+  @override
+  ConsumerState<_ResetPwDialog> createState() => _ResetPwDialogState();
+}
+
+class _ResetPwDialogState extends ConsumerState<_ResetPwDialog> {
+  final c = TextEditingController();
+  String? err;
+  bool busy = false, hide = true;
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final p = c.text.trim();
+    if (p.length < 8) return setState(() => err = passwordShort);
+    setState(() {
+      busy = true;
+      err = null;
+    });
+    try {
+      await ref.read(usersRepositoryProvider).act('update_user_password', {'username': widget.u, 'password': p});
+      if (mounted) Navigator.pop(context, true);
+    } on ApiException catch (e) {
+      if (mounted) {
+        setState(() {
+          busy = false;
+          err = e.message;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text('Reset password — ${widget.u}'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          key: const Key('reset-pw'),
+          controller: c,
+          obscureText: hide,
+          autofocus: true,
+          decoration: InputDecoration(
+            labelText: 'New password',
+            hintText: 'Min 8 characters',
+            border: const OutlineInputBorder(),
+            suffixIcon: IconButton(icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined), onPressed: () => setState(() => hide = !hide)),
+          ),
+        ),
+        ErrText(err ?? ''),
+      ],
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+      FilledButton(key: const Key('reset-pw-save'), onPressed: busy ? null : _save, child: const Text('Reset password')),
+    ],
+  );
 }
 
 /// orders.js deleteUser.

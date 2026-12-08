@@ -37,6 +37,7 @@ class _FormFrame extends ConsumerWidget {
       body: f == null
           ? (a.hasError ? ErrorView(message: ErrorView.messageOf(a.error!), onRetry: () => ref.invalidate(userFormProvider(k))) : const LoadingView())
           : ListView(
+              key: const Key('form-list'),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
               children: [
                 body(f),
