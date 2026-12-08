@@ -9,12 +9,14 @@ import '../../core/widgets/common.dart';
 import '../auth/application/session_controller.dart';
 import '../auth/data/models.dart';
 import '../orders/application/order_list_controller.dart';
+import '../outlets/outlets_page.dart';
 import '../orders/presentation/new_order_page.dart';
 import '../orders/presentation/order_list_page.dart';
 import '../orders/presentation/returns_page.dart';
 import '../people/people_screens.dart';
 import '../reports/ro_report_page.dart';
 import '../sap/sap_page.dart';
+import '../users/users_page.dart';
 import 'page_registry.dart';
 
 /// Who the user is, as the web shows it in the top bar (display only).
@@ -127,6 +129,9 @@ Widget pageBody(AppPage p) => switch (p.id) {
       'inventory' => const InventoryPage(),
       'foc' => const FocPage(),
       'perms' => const PermsPage(),
+      'zones' => const UsersZonesPage(),
+      'team' => const TeamPage(),
+      'outlets' => const OutletsPage(),
       _ => PlaceholderPage(page: p),
     };
 

@@ -34,9 +34,9 @@ const pageRegistry = <String, PageDef>{
   'sap': PageDef(Icons.storefront_outlined, 7, 'SAP Nos.', built: true),
   'roreport': PageDef(Icons.analytics_outlined, 7, 'RO Report', built: true),
   'perms': PageDef(Icons.tune, 8, 'Permissions', built: true),
-  'zones': PageDef(Icons.manage_accounts_outlined, 9, 'Users'),
-  'team': PageDef(Icons.groups_outlined, 9, 'Regional Officers'),
-  'outlets': PageDef(Icons.store_mall_directory_outlined, 9, 'Outlets'),
+  'zones': PageDef(Icons.manage_accounts_outlined, 9, 'Users', built: true),
+  'team': PageDef(Icons.groups_outlined, 9, 'Regional Officers', built: true),
+  'outlets': PageDef(Icons.store_mall_directory_outlined, 9, 'Outlets', built: true),
   'officers': PageDef(Icons.badge_outlined, 7, 'Officers', built: true),
 };
 

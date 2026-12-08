@@ -16,11 +16,14 @@ import 'core/util/json.dart';
 import 'features/changelog/change_log_screen.dart';
 import 'features/files/documents_section.dart';
 import 'features/orders/presentation/order_detail_page.dart';
+import 'features/outlets/outlet_import.dart';
 import 'features/people/people_screens.dart';
 import 'features/reports/ro_report_page.dart';
 import 'features/sap/sap_form_screen.dart';
 import 'features/shell/home_shell.dart';
 import 'features/shell/page_registry.dart';
+import 'features/users/officer_import.dart';
+import 'features/users/user_forms.dart';
 
 /// Screens follow the session: starting -> splash, too old -> update, signed out -> sign-in, default password -> change it, else home.
 final routerProvider = Provider<GoRouter>((ref) {
@@ -69,6 +72,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         final x = st.extra is (J, J) ? st.extra as (J, J) : (const J({}), const J({}));
         return RoOfficerScreen(g: x.$1, o: x.$2);
       }),
+      GoRoute(path: '/users/zo', builder: (_, st) => ZoneOfficerForm(username: st.uri.queryParameters['u'] ?? '')),
+      GoRoute(path: '/users/ro', builder: (_, st) => RegionalOfficerForm(username: st.uri.queryParameters['u'] ?? '', parent: st.uri.queryParameters['parent'] ?? '')),
+      GoRoute(path: '/users/sa', builder: (_, st) => SuperAdminForm(username: st.uri.queryParameters['u'] ?? '')),
+      GoRoute(path: '/users/import', builder: (_, _) => const OfficerImportScreen()),
+      GoRoute(path: '/outlets/import', builder: (_, _) => const OutletImportScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen(), routes: [
         GoRoute(path: 'password', builder: (_, _) => const ChangePasswordScreen(forced: false)),
         GoRoute(path: 'profile', builder: (_, _) => const ProfileScreen()),
