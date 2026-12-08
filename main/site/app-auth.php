@@ -273,6 +273,23 @@ function appTokenBoot(): void {
             } catch (Throwable $e) { error_log('app-auth password change: ' . $e->getMessage()); }
         });
     }
+    // A Super Admin renaming their own account (auth.php update_super_admin with new_username): the web keeps that browser signed in under the new name,
+    // so THIS app sign-in (and its notifications) follows the new username too. Other sign-ins of the old name end, as other browsers do on the web.
+    if ($script === 'auth.php' && $action === 'update_super_admin' && !$t['is_outlet']) {
+        $b = json_decode((string)file_get_contents('php://input'), true);
+        $old = (string)$t['user_key'];
+        $new = is_array($b) ? trim((string)($b['new_username'] ?? '')) : '';
+        if ($new !== '' && $new !== $old && is_array($b) && (string)($b['username'] ?? '') === $old) {
+            register_shutdown_function(function () use ($t, $pdo, $old, $new) {
+                try {
+                    $users = usersLoad();
+                    if (isset($users[$old]) || !isset($users[$new])) return;   // not renamed
+                    $pdo->prepare("UPDATE `" . APP_T_TOKENS . "` SET user_key = ? WHERE family = ? AND is_outlet = 0 AND revoked_at IS NULL")->execute([$new, $t['family']]);
+                    $pdo->prepare("UPDATE `" . APP_T_DEVICES . "` SET user_key = ? WHERE family = ? AND is_outlet = 0")->execute([$new, $t['family']]);
+                } catch (Throwable $e) { error_log('app-auth rename: ' . $e->getMessage()); }
+            });
+        }
+    }
 }
 
 appTokenBoot();

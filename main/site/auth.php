@@ -182,37 +182,7 @@ switch ($action) {
         // The super admin sees every account; a Zone Officer sees only the Regional Officers they created.
         $users = usersLoad();
         [$actorName, $actorData, $isSuper] = actor($users, 'any');
-        $list = [];
-        foreach ($users as $uname => $udata) {
-            // super admin (Rohan Energy): everyone. HPCL super admin: only the HPCL Zone / Regional Officers. Zone Officer: their own Regional Officers.
-            if (!($isSuper && !isHpclSuper($actorData)) && !canManage($actorName, $isSuper, $udata, $actorData)) continue;
-            $see = canViewPassword($actorName, $isSuper, (string)$uname, $udata, $actorData);
-            $list[$uname] = [
-                'label'       => $udata['label'],
-                'role'        => $udata['role'],
-                'filter'      => $udata['filter'],
-                'hidden_cols' => $udata['hidden_cols'] ?? [],
-                'hidden_pages' => $udata['hidden_pages'] ?? [],
-                'org'         => $udata['org'] ?? null,
-                'ros'         => $udata['ros'] ?? [],
-                'sheet_zone'  => $udata['sheet_zone'] ?? '',
-                'states'      => ($udata['role'] ?? '') === 'superadmin' ? approvalStates($udata) : [],   // the states a super admin approves (none = all)
-                'sheet_zones' => userSheetZones($udata),   // every zone an officer / HPCL super admin covers (an officer made before multi-zone has just the one)
-                'zones'       => userZones($udata),
-                'level'       => userLevel($udata),
-                'created_by'  => $udata['created_by'] ?? '',
-                'sales_areas' => $udata['sales_areas'] ?? [],   // Regional Officer: the sales areas (SA) handled
-                'email'       => $udata['email'] ?? '',
-                'mobile'      => $udata['mobile'] ?? '',
-                // The stored hash never leaves the server. The readable copy of a password goes only to the people above the account
-                // (super admin: every account except a super admin; Zone Officer: the Regional Officers they made) - never to the owner.
-                'can_see_pw'  => $see,
-                'password'    => $see ? (passView($udata) ?? '') : '',
-                'pass_by'     => $see ? (string)($udata['pass_by'] ?? '') : '',
-                'pass_at'     => $see ? (string)($udata['pass_at'] ?? '') : '',
-            ];
-        }
-        echo json_encode(['ok' => true, 'users' => $list]);
+        echo json_encode(['ok' => true, 'users' => listUsersOf($users, $actorName, $actorData, $isSuper)]);
         break;
 
     case 'list_sales_areas':
@@ -754,9 +724,64 @@ switch ($action) {
         }
         break;
 
+    case 'users_view':
+    case 'user_form':
+    case 'officer_read':
+    case 'officer_import':
+    case 'officer_logins_xlsx':
+    case 'outlet_view':
+    case 'outlet_hint':
+    case 'outlet_read':
+    case 'outlet_logins_xlsx':
+        // Mobile app only: the Users & Zones, Regional Officers and Outlet Profiles pages as the web draws them, an uploaded officer / outlet sheet read the way
+        // the web reads it, and the login sheets as Excel (app-users.php). The accounts are still made and changed by the actions above.
+        require_once __DIR__ . '/app-users.php';
+        $users = usersLoad();
+        try { AppUsers::handle($action, $body, $users); }
+        catch (PDOException $e) {
+            error_log('auth.php ' . $action . ': ' . $e->getMessage());
+            denyJson(500, 'The outlet profiles could not be loaded (database error). Please try again.');
+        }
+        break;
+
     default:
         http_response_code(400);
         echo json_encode(['ok' => false, 'error' => 'Unknown action.']);
+}
+
+/** list_users: the accounts this user may see and manage, with what the user pages show of each (also the mobile app's user pages, app-users.php). */
+function listUsersOf(array $users, string $actorName, ?array $actorData, bool $isSuper): array {
+    $list = [];
+    foreach ($users as $uname => $udata) {
+        // super admin (Rohan Energy): everyone. HPCL super admin: only the HPCL Zone / Regional Officers. Zone Officer: their own Regional Officers.
+        if (!($isSuper && !isHpclSuper($actorData)) && !canManage($actorName, $isSuper, $udata, $actorData)) continue;
+        $see = canViewPassword($actorName, $isSuper, (string)$uname, $udata, $actorData);
+        $list[$uname] = [
+            'label'       => $udata['label'],
+            'role'        => $udata['role'],
+            'filter'      => $udata['filter'],
+            'hidden_cols' => $udata['hidden_cols'] ?? [],
+            'hidden_pages' => $udata['hidden_pages'] ?? [],
+            'org'         => $udata['org'] ?? null,
+            'ros'         => $udata['ros'] ?? [],
+            'sheet_zone'  => $udata['sheet_zone'] ?? '',
+            'states'      => ($udata['role'] ?? '') === 'superadmin' ? approvalStates($udata) : [],   // the states a super admin approves (none = all)
+            'sheet_zones' => userSheetZones($udata),   // every zone an officer / HPCL super admin covers (an officer made before multi-zone has just the one)
+            'zones'       => userZones($udata),
+            'level'       => userLevel($udata),
+            'created_by'  => $udata['created_by'] ?? '',
+            'sales_areas' => $udata['sales_areas'] ?? [],   // Regional Officer: the sales areas (SA) handled
+            'email'       => $udata['email'] ?? '',
+            'mobile'      => $udata['mobile'] ?? '',
+            // The stored hash never leaves the server. The readable copy of a password goes only to the people above the account
+            // (super admin: every account except a super admin; Zone Officer: the Regional Officers they made) - never to the owner.
+            'can_see_pw'  => $see,
+            'password'    => $see ? (passView($udata) ?? '') : '',
+            'pass_by'     => $see ? (string)($udata['pass_by'] ?? '') : '',
+            'pass_at'     => $see ? (string)($udata['pass_at'] ?? '') : '',
+        ];
+    }
+    return $list;
 }
 
 // ── Outlet profiles ───────────────────────────────────────────────────────────────────
