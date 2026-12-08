@@ -1,7 +1,7 @@
 # Handover: how to continue this project in a new session
 
 Read this first, then `phases.md` (plan + status), `TEST-ACCOUNTS.md` (every dev login and which to use), `api-contract.md` (every endpoint the app uses), `regression-checklist.md` (what to re-run), `security-findings.md`.
-State on 4 Dec 2026: phases 0-8 done (7 approved; 8 awaiting the user's approval), goal = **all web features**, next = Phase 9 (Users & Zones, Outlet Profiles, Regional Officers). Push notifications moved to Phase 12 (user's decision, 4 Dec 2026).
+State on 8 Dec 2026: phases 0-9 done (8 approved 8 Dec; 9 awaiting the user's approval), goal = **all web features**, next = Phase 10 (Dashboard, Raw Data, MIS). Push notifications moved to Phase 12 (user's decision, 4 Dec 2026).
 
 ## 1. Working rules (from the user's brief and later decisions)
 - Phase by phase; each phase ends with exit-test results + actionables, and waits for the user's approval. "Implement next phase" = the next number, never skip.
@@ -11,15 +11,15 @@ State on 4 Dec 2026: phases 0-8 done (7 approved; 8 awaiting the user's approval
 - The user is strong in Flutter / REST, not PHP: explain PHP changes in plain terms.
 - Real-phone testing: all of it in Phase 12; phases 5-11 exit on the iOS simulator + Android emulator.
 - Keep `docs/phases.md` updated at the end of every phase (status, checklist, % done). Update `regression-checklist.md` and `api-contract.md` too.
-- Commit after each completed step (message ending with the Co-Authored-By line the system gives); push `app/` to `main` and `main/` to branch `backend` of the private repo `Hollow3k/Rohan-energy-HPCL` (gh is logged in). Watch CI (`gh run watch`); a cancelled Android job was a GitHub runner problem once (re-run fixed it).
+- Commit after each completed step from the project root (message ending with the Co-Authored-By line the system gives). Since 7 Dec 2026 `app/`, `main/` and `docs/` are **one repo** (`origin` = github.com/straveda15/RohanEnergy-Dashboard, branch `main`). The remote is **public by the user's choice**: do not suggest making it private; before a push, check that no client data (officer e-mails in `main/site/orders.php`, `main/site/mis-data/seed.json`) or vulnerability write-ups go out. Push only when the user asks.
 
 ## 2. Where things are
 | Path | What | Git |
 |---|---|---|
-| `main/` | the PHP portal (kit UPDATE 24) + `dev/mac/*` scripts + `tools/contract_check` + `db/migrations` | local repo, pushed to branch `backend` |
+| `main/` | the PHP portal (kit UPDATE 24) + `dev/mac/*` scripts + `tools/contract_check` + `db/migrations` | root repo |
 | `main/site/app-auth.php`, `app.php` | the app's token sign-in (new files) | |
-| `app/` | Flutter app (package `portal`, bundle `com.rohanenergy.portal`, flavors dev/staging/prod) | pushed to `main`, CI in `.github/workflows/ci.yml` |
-| `docs/` | these documents | **not in git** (consider committing them) |
+| `app/` | Flutter app (package `portal`, bundle `com.rohanenergy.portal`, flavors dev/staging/prod) | root repo |
+| `docs/` | these documents | root repo (`TEST-ACCOUNTS.md` is gitignored) |
 
 ## 3. Running things
 ```bash
@@ -27,10 +27,14 @@ main/dev/mac/start.sh            # MySQL 8.0 (3307) + PHP 8.2 (8100); --lan for 
 cd main && dart run tools/contract_check/bin/contract_check.dart --fixtures --write --e2e   # ~11k checks, all roles, cookie + token, probes, e2e
 python3 main/tools/sheet_compare/run.py; python3 main/tools/sheet_compare/ro_compare.py   # macOS: uploads read and RO Report made as the web does (after changes to app-sheet / app-report / orders.js / SheetJS)
 python3 main/tools/doc_compare/run.py --real   # macOS: server Sales Order / Tax Invoice = the web's (after ANY change to salesorder.js / jsPDF / qrcode.js / app-docs*.php)
+cd main/tools/admin_compare && python3 users_compare.py   # macOS: Phase 9 (after changes to app-users.php / orders.js user or outlet code); makes and removes 110 temporary outlet profiles
+cd main && dart run tools/contract_check/bin/contract_check.dart --fixtures --admin fx_rsuper:Fixture#2026 --e2e-only phase9   # --admin replaces superadmin (its password was changed by hand on 8 Dec); --e2e-only runs only the named e2e parts (phase8 e2e changes live settings)
 cd main/tools/admin_compare && python3 correct_compare.py --cases 12 [--stock] && python3 misc_compare.py && python3 sheets_compare.py   # macOS: Phase 8 (after changes to app-orders.php / app-sheet.php / orders.js); the real web page in WebKit (webrun.swift, built into .build/)
-cd app && flutter analyze && flutter test                                                  # 76 unit/widget tests
-cd app && flutter test integration_test/<auth_flow|order_flow|lifecycle|files_flow|documents_flow|phase7_flow|phase8_flow>_test.dart --flavor dev -d <device>
+cd app && flutter analyze && flutter test                                                  # 88 unit/widget tests
+cd app && flutter test integration_test/<auth_flow|order_flow|lifecycle|files_flow|documents_flow|phase7_flow|phase8_flow|phase9_flow>_test.dart --flavor dev -d <device>
 #   iOS simulator: 92655392-01BE-43D5-9D8B-74D7C9C01B99 (iPhone 18 Pro)   Android emulator: emulator-5554
+#   When those run the user's own `flutter run`: iPhone 17 C2A505A3-ED39-45EA-BB1D-A2F97E3D9B75, and AVD Phase9_Test on port 5556
+#   (~/Library/Android/sdk/emulator/emulator -avd Phase9_Test -port 5556 -no-window -no-snapshot; a second instance of the same AVD is refused)
 cd app && flutter run --flavor dev  # integration tests uninstall the app: reinstall after them for the user
 ```
 Logs: `main/logs/php_errors.log` (PHP fatals show as a blank 500), `main/logs/mysqld.log`.
@@ -44,7 +48,8 @@ Fixtures made by `contract_check --fixtures` (password `Fixture#2026` unless not
 | `fx_hsuper` | hpcl | HPCL Super Admin | decides fx_rohan_ro's orders |
 | `41000048` | sap | outlet login | |
 | `41000049` / `fxruleoutlet_123` | sap | outlet on the rule password | tests the forced change; tests put the password back |
-The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zone Officer, HPCL Regional Officer (no answer yet). Returns are decided by the Rohan super admin (`superadmin` / `Admin#12345`, forced change in the app UI).
+| `fx_rsuper` | rohan | Rohan Energy Super Admin (no forced change) | Phase 9 tests; contract check `--admin fx_rsuper:Fixture#2026` |
+The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zone Officer, HPCL Regional Officer (no answer yet). Returns are decided by the Rohan super admin (`superadmin` / `Admin#12345`, forced change in the app UI). **8 Dec 2026, 14:04: someone signed in to the app as `superadmin` and chose a new password at the forced change; `Admin#12345` no longer works** and the phases 2-8 suites need it (the user decides: put it back, or move the suites to `fx_rsuper`).
 
 ## 5. Backend additions so far (all additive)
 - `app-auth.php`: a bearer token fills the PHP session of that request in memory (custom session handler); no token = nothing happens (web). Tokens hashed (SHA-256); access 1 h, refresh 30 d with rotation and reuse detection; a password-fingerprint change or deleted account revokes; `auth.php logout` with a bearer revokes. Fallback header `X-App-Authorization`; `.htaccess` passes `Authorization`.
@@ -54,6 +59,7 @@ The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zo
 - `orders.php` `doc_pdf` (Phase 6): the Sales Order / Tax Invoice PDF, drawn by `app-docs.php` (port of `salesorder.js` + jsPDF 2.5.1 subset, fonts in `app-docs-fonts.php`, QR in `app-docs-qr.php`); `can.sales_order` / `can.tax_invoice`. Optional `APP_PUBLIC_URL` in config.php for the QR link.
 - Phase 7: `sap_import` takes the file (read by `app-sheet.php` = SheetJS + sapuRead copy) and returns `rows` in preview; `ro_report&view=1` (filters / totals of the web, `app-report.php`); `ro_report_xlsx`. `app-js.php` = shared JavaScript-behaviour helpers.
 - Phase 8 (`app-orders.php`, the copies of the web's form code; see api-contract 6.6e): `quote` for the Super Admin's corrections; `get&figures=1`; `can.edit_invoice`, `invoice_form`, `edit_invoice` with the whole `form`; `meta.app_caps`, `prices_form`, `set_prices` with `dlp`; `min_hint`; `foc_page`, `foc_view`, `foc_read`, `foc_template`; `bulk` with a file (read like bulkRead), display texts and `client_ref` (table `portal_bulk_refs`). `app-js.php` gained JavaScript `parseFloat` / `parseInt` / `Number` / en-IN `toLocaleString`; `app-report.php`'s writer `book()` is public and writes formula cells.
+- Phase 9 (`app-users.php`; see api-contract 6.6f): `users_view`, `user_form`, `officer_read` / `officer_import` / `officer_logins_xlsx`, `outlet_view` / `outlet_hint` / `outlet_read` / `outlet_logins_xlsx`; accounts change through the web's own auth.php actions. `auth.php list_users` loop moved into `listUsersOf()` (same answer). `app-auth.php`: a Rohan Super Admin renaming itself keeps this app sign-in.
 - Dev only: `APP_TEST_HOOKS` in dev config.php (short token TTL for tests). Never on live.
 - Tables (auto-created): `portal_app_tokens`, `portal_app_devices`, `portal_order_refs`, `portal_bulk_refs`; SQL also in `main/db/migrations/`.
 
@@ -77,6 +83,10 @@ The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zo
 - **Copy the web's DOM quirks only where the app can produce the input.** The web's price / minimum boxes are `type=number` (the browser blanks what is not a number: the app sends `numberBoxValue()`); its quantity / FOC boxes strip non-digits after its own handler ran (the app's boxes take digits only). The FOC note of the correction form uses the GST % as the rows were last drawn (`gst0`), copied.
 - webrun (WebKit) runs the real page: buttons are delegated `data-act` clicks; `XLSX.writeFile` must be patched after loading `xlsx.mini.min.js` yourself; restore any setting a run changes (`correct_compare --stock` and `misc_compare` do).
 - The order page is a lazily built list: integration tests scroll to the review card, then fling back up before tapping the actions at the top.
+- Phase 9: the web's officer import fires a check per change; when two answers race the web can show the older one. The app shows only the newest check (sequence number), and users_compare applies one change at a time.
+- A dialog that owns a TextEditingController must dispose it in its own State (a StatefulWidget dialog), not right after `showDialog` returns: the closing animation still draws the box (found by phase9_flow).
+- Users & Zones: the zone cards near the top have their own lists; an integration test's drag that starts on them scrolls the card, not the page. phase9_flow drags from near the bottom of the page.
+- Integration tests uninstall / replace the app on the device: when the user is running the app on the usual simulators, use other devices (see section 3).
 - Integration tests that place an order the signed-in user decides: the 10 s check's "N new orders are waiting" notice can sit over a button at the bottom (the tap then misses). phase8_flow sets `pollIntervalProvider` to null and clears notices before each tap; close the keyboard too (`FocusManager.instance.primaryFocus?.unfocus()`).
 
 ## 7. App structure (Flutter)
@@ -87,6 +97,7 @@ The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zo
 - `lib/features/files`: upload checks (`upload_prep.dart`), file source (camera / photo / file; fake in tests), Files section (open, upload with retry), `documents_section.dart` (Documents card, `DocumentScreen` route `/order/:id/doc/:doc`, `docActionsProvider` = viewer (printing PdfPreview) / share / save, fake in tests).
 - Phase 7: `lib/core/util/json.dart` (`J`, typed reads of server JSON for the wide answers), `features/sap` (page, form, upload + review), `features/changelog`, `features/reports` (RO Report + officer screen), `features/people` (profile, superiors, my officers), `features/files/file_actions.dart` (Open / Share / Save of any download, share_plus).
 - Phase 8: `features/admin`: `admin_data.dart` (AdminRepository), `correct_order.dart` + `correct_order_screen.dart` (route `/order/:id/correct`; the texts of the boxes, `sync` = the box typed in last, the server fills the others), `invoice_edit_screen.dart` (`/order/:id/invoice`), `prices.dart` (PricesEditor + `/prices`), `inventory_page.dart`, `foc_page.dart`, `perms_page.dart`, `bulk_screen.dart` (`/bulk`), `admin_widgets.dart` (SyncField: a box the server may fill in, unless it is being typed in). The order page shows `figures` (and the review table); `ApiClient.download` takes a POST body.
+- Phase 9: `features/users`: `users_data.dart` (UsersRepository; the web's form steps: zone / state pickers, `zoneBody`, `statesPicked`, `pagesPicked`, OutletTotals), `users_page.dart` (Users & Zones, Regional Officers), `user_forms.dart` (`/users/zo`, `/users/ro`, `/users/sa`, query `u` = edit, `parent`), `officer_import.dart` (`/users/import`), `users_widgets.dart` (pickers, password line, tiles, reset / remove); `features/outlets`: `outlets_page.dart`, `outlet_import.dart` (`/outlets/import`). Screens pushed with `context.push<bool>` return true when something changed (the page reloads).
 - `lib/features/shell/live_updates.dart`: the web's 10 s check (foreground only, at once on resume): invalidates `ordersMetaProvider`, bumps `pollTickProvider` (pages listen and reload quietly), "N new orders waiting" via `rootMessengerKey`; `pollIntervalProvider` null = off.
 - To build a new page: add its screen, set `built: true` in the registry, map it in `pageBody()`, add tests (unit/widget with `test/support/fake_portal.dart`; integration against the dev backend), extend the contract check for any new endpoint (shape, per-role probes, web-way = app-way).
 
@@ -94,9 +105,9 @@ The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zo
 Web code: `main/site/index.html` (3,623 lines: Dashboard, Raw Data, Data Entry, Admin), `orders.js` (3,986: order pages, SAP, users, outlets, FOC, inventory, permissions, RO report), `mis.js`, `dash-reports.js` (Excel reports), `salesorder.js` + jsPDF (Sales Order PDF), `invoice.html` + `qrcode.js` (Tax Invoice), `xlsx.mini.min.js` (Excel in the browser).
 - `api.php` (Dashboard / Raw Data / Data Entry / Admin tab): sales, add, update, delete, import, ro_lookup, ref_lists, add_pending, list_pending, my_pending, approve, reject, edit_pending, delete_pending, audit_log, pending_count, save_note, get_targets, save_target. Errors are `{error}` without `ok`.
 - `mis.php`: get, ver, download, outlet, save_row, delete_row, delete_rows, import.
-- `auth.php` admin: list_users, list_sales_areas, update_user_access, update_user_password, update_contact, add_user, add_regional_officer, update_regional_officer, delete_user, add_super_admin, update_super_admin, import_officers, convert_to_sales_areas, outlet_list / lookup / add / update / delete / import. **These have no CSRF check (security finding #3).**
+- (Done in Phase 9) `auth.php` admin: list_users, list_sales_areas, update_user_access, update_user_password, update_contact, add_user, add_regional_officer, update_regional_officer, delete_user, add_super_admin, update_super_admin, import_officers, convert_to_sales_areas, outlet_list / lookup / add / update / delete / import. **These have no CSRF check (security finding #3).**
 - `orders.php` not yet in the app: sap_list (used read-only), sap_save, sap_history, sap_import, ro_report, bulk, bulk_template, set_min_order, set_perms, set_prices, set_stock, add_product, delete_product, save_foc_list, edit_invoice, change_log, outlet_officers, profile, superiors, public_invoice; the super admin's review edits (save with rates / FOC on others' orders: `can.correct`).
 - Browser-only work that needs a decision per phase (server endpoint vs Dart): Sales Order / Tax Invoice PDFs, Excel imports (the browser parses and sends rows), Excel / CSV / PDF exports, dashboard figures (the browser aggregates every raw sales row).
 
 ## 9. Open items with the user
-Phase 8 approval; Firebase project + Apple push key (Phase 12); extra fixtures; early order-flow pilot (yes/no); staging copy on cPanel (verify the Authorization header); deploy decision; security fixes (`security-findings.md`).
+Phase 9 approval; the `superadmin` password (changed by hand 8 Dec); Firebase project + Apple push key (Phase 12); extra fixtures; early order-flow pilot (yes/no); staging copy on cPanel (verify the Authorization header); deploy decision; security fixes (`security-findings.md`).

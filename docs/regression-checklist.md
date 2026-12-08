@@ -108,6 +108,15 @@ Note: the submit tests leave a few pending orders (remarks `itest-...`) in the d
 | 8.8 | Phases 2-7 integration suites again | all `integration_test/*` | PASS iOS + Android 2026-12-04 |
 | 8.9 | CI (analyse, test, Android + iOS builds) | GitHub Actions | PASS 2026-12-04 (run 47340909795) |
 
+## Phase 9: Users & Zones, Regional Officers, Outlet Profiles (simulators)
+| # | Test | How | Last result |
+|---|---|---|---|
+| 9.1 | The server's users_view / user_form / officer import / outlet_view = what the real web pages show and send (WebKit, 4 accounts: fx_rsuper, fx_hsuper, rohan_c1, hpcl_c1): zone cards, groups, filters, search, Super Admins, every form (zones, regions, states, parents, sales areas, page access), the officer import table and texts (one change at a time), Outlet Profiles with 110 temporary profiles (filters, pages, hints, sheet reading) | `python3 main/tools/admin_compare/users_compare.py` (`--only zones,team,forms,officer,outlets`) | PASS 2026-12-08 (132 + 28 + 144 + 144 + 429, 0 differences) |
+| 9.2 | Per role: users_view / user_form / officer_* / outlet_* allowed or refused as the web's pages; shapes. e2e: a Zone Officer made the app's way (web lists it, same pages web / app), a Regional Officer by it, page access off, password reset (old one refused), refusals of who may manage whom, an HPCL Super Admin with 2 states, a Rohan Super Admin renaming itself (this sign-in carries on, another device must sign in again), an outlet profile (SAP No. tab, same pages), rename, a real officer import + logins workbook; all removed | `dart run tools/contract_check/bin/contract_check.dart --fixtures --admin fx_rsuper:Fixture#2026 --e2e-only phase9` (in `main/`) | PASS 2026-12-08 (11,394 / 0) |
+| 9.3 | Form steps (zones / regions left out, states kept in step, page access); Zone Officer form (checks, add_user body, server refusal shown); Super Admin form (all states = none sent); officer import (a slow old check is not shown; Create sends the same choices); outlets (hint fills unless typed, add -> list filtered to it, delete selected / all with the filters, edit checks, import in slices of 150 with totals) | widget tests `test/phase9_test.dart` | PASS (88 tests in all) |
+| 9.4 | Real backend through the screens: Super Admin adds an HPCL Zone Officer, resets its password; the officer signs in (same pages as the web), adds a Regional Officer and an outlet profile, deletes the profile; each account signs in on web and app with the same pages; refusal by the server; all removed | `integration_test/phase9_flow_test.dart` (needs `fx_rsuper`) | PASS iOS (iPhone 17) + Android (Phase9_Test, emulator-5556) 2026-12-08 |
+| 9.5 | Phases 2-8 integration suites again | all `integration_test/*` | NOT RUN: they sign in as `superadmin` / `Admin#12345`, changed by hand 2026-12-08 14:04 |
+
 ## Web portal (after every backend change), for each seed role
 | Role | Sign in | Tabs as before | Place / approve | Upload | Sign out |
 |---|---|---|---|---|---|

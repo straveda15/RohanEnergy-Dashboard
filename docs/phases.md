@@ -1,6 +1,6 @@
 # Rohan Portal mobile app: phases and progress
 
-Last updated: **4 Dec 2026** (Phase 8 done on simulators, awaiting your approval). Updated at the end of every phase. Goal: a Flutter version of the web portal with ALL its features (same features, no new ones), on Android and iOS, using the existing PHP backend with small additive changes.
+Last updated: **8 Dec 2026** (Phase 8 approved; Phase 9 done on simulators, awaiting your approval). Updated at the end of every phase. Goal: a Flutter version of the web portal with ALL its features (same features, no new ones), on Android and iOS, using the existing PHP backend with small additive changes.
 
 | Phase | What | Status | Done |
 |---|---|---|---|
@@ -12,14 +12,14 @@ Last updated: **4 Dec 2026** (Phase 8 done on simulators, awaiting your approval
 | 5 | Files and returns | **Complete** (approved 3 Dec 2026; real phones: Phase 12) | 100% |
 | 6 | Documents and live badges | **Complete** (approved 4 Dec 2026; real phones: Phase 12) | 100% |
 | 7 | SAP Numbers, RO Report and people pages | **Complete** (approved 4 Dec 2026; real phones: Phase 12) | 100% |
-| 8 | Order administration (Super Admin and settings) | **Complete on simulators, awaiting your approval** | 100% |
-| 9 | Users & Zones, Outlet Profiles, Regional Officers | Not started | 0% |
+| 8 | Order administration (Super Admin and settings) | **Complete** (approved 8 Dec 2026; real phones: Phase 12) | 100% |
+| 9 | Users & Zones, Outlet Profiles, Regional Officers | **Complete on simulators, awaiting your approval** | 100% |
 | 10 | Dashboard, Raw Data and MIS | Not started | 0% |
 | 11 | Data Entry and the Admin tab (sales entries) | Not started | 0% |
 | 12 | Push notifications, hardening, real phones and pilot | Not started | 0% |
 
 **Goal changed on 3 Dec 2026: every feature of the web portal goes into the app** (it was: the order flow first, the rest only if the client asks).
-Overall: phases 0-8 are done; by effort about 58% of the whole.
+Overall: phases 0-9 are done; by effort about 65% of the whole.
 
 ---
 
@@ -104,7 +104,7 @@ Overall: phases 0-8 are done; by effort about 58% of the whole.
 - Notes: an old .xls cannot be read (the web cannot either); in a CSV, dates follow Safari's reading (browsers differ; the SAP sheet has no dates)
 - Real phones (Files / Drive pickers for the Excel file, share / save of the report, big lists on a small screen): **Phase 12**
 
-## Phase 8: Order administration. Complete on simulators, awaiting approval
+## Phase 8: Order administration. Complete (approved 8 Dec 2026)
 - [x] Same approach as Phases 6-7: the **server** works out every figure and check of these screens (new `site/app-orders.php`: copies of the web's form code), reads the uploaded sheets as the web does, and makes the FOC sheet format; the app only shows the server's texts
 - [x] The Super Admin's corrections of other people's pending orders ("Edit order & rates"): quantity and FOC of every line (the FOC follows the FOC list until typed by hand), and for an order HPCL placed the rate, final rate and GST % (each worked out from the others as the web does); the order stays pending, the change is in its history. The order page now shows the web's figures (rates, amounts, the "DLP × qty = … after FOC" notes) and, for the one who decides, the review table
 - [x] Tax Invoice corrections ("Edit invoice"): every field of the web's form (e-Invoice, invoice details, consignee, buyer, rates / GST % per item); only what differs from the generated invoice is kept; "Put back as generated". (The manual Tax Invoice upload / replace was done in Phase 5.)
@@ -117,11 +117,17 @@ Overall: phases 0-8 are done; by effort about 58% of the whole.
 - [x] Exit (simulators): iOS + Android, as the Super Admin through the app's screens: a pending order's FOC corrected (the review figures shown), the minimum, a permission, a FOC row, a Tax Invoice correction and "Put back as generated", a price set by its DLP, a bulk upload (draft); each read back from the server the web uses, all put back. All earlier suites pass again; CI green (run 47340909795)
 - Real phones (Files / Drive pickers for the bulk and FOC sheets, the big FOC chart on a small screen): **Phase 12**
 
-## Phase 9: Users & Zones, Outlet Profiles, Regional Officers. Not started
-- [ ] Users & Zones: Zone Officers and Super Admins (add, edit, zones / regions / states, page access, column access), passwords (set, view where allowed), delete; officer import from Excel; convert to sales areas
-- [ ] Regional Officers (Zone Officers): add / edit with region and sales areas, passwords
-- [ ] Outlet Profiles: list, add, edit, delete, passwords, Excel import
-- Exit: accounts made or changed in the app sign in on the web and the app with the same pages; the rules of who may manage whom are the server's
+## Phase 9: Users & Zones, Outlet Profiles, Regional Officers. Complete on simulators, awaiting approval
+- [x] Same approach as Phases 6-8: the **server** works out what the web's pages show (new `site/app-users.php`: users_view, user_form, officer_read / officer_import / officer_logins_xlsx, outlet_view / outlet_hint / outlet_read / outlet_logins_xlsx); accounts are made, changed and removed with the web's **own** auth.php actions, so the rules of who may manage whom stay in one place
+- [x] Users & Zones (Super Admins): zone cards, every Zone Officer with the Regional Officers under them (search, organisation / zone filters, open / close all), Super Admins; add / edit a Zone Officer (organisation, zones and the regions left out, page access, e-mail, mobile, new username; the "move N Regional Officers" warning), a Regional Officer under any Zone Officer (region, sales areas), a Super Admin (Rohan Energy Super Admin only: type, the states it approves, page access); readable passwords (eye, copy), Reset password, Remove; convert to sales areas
+- [x] Officer import from Excel: the file read by the server as the web reads it, the level of each sheet, organisation, sales areas by sheet / whole region, the check before creating (only the newest check is shown while choices change), Create, the logins workbook
+- [x] Regional Officers (Zone Officers): their team, add / edit with region and sales areas, passwords, remove
+- [x] Outlet Profiles: list (search, Zone Officer, region, pager), add with the SAP number hint (name and password filled in unless typed), edit, delete one / selected / all shown, readable passwords, login sheet (Excel), import from the outlet Excel in slices of 150 with the web's totals
+- [x] Not here: **column access** (the web edits it on the Admin tab: Phase 11)
+- [x] Proof: the real web pages run in WebKit against the server: Users & Zones 132, Regional Officers 28, the forms 144, the officer import 144, Outlet Profiles 429 comparisons: 0 differences; contract check 11,394 / 0 incl. Phase 9 e2e (a Zone Officer, a Regional Officer by it, page access off, password reset, refusals, an HPCL Super Admin with 2 states, a Rohan Super Admin renaming itself keeps this sign-in / the other device must sign in again, an outlet profile signs in on the SAP No. tab, a real officer import and its logins workbook)
+- [x] Exit (simulators): iOS (iPhone 17) + Android (a second emulator, Phase9_Test), through the app's screens: the Rohan Super Admin adds an HPCL Zone Officer and resets its password; that officer signs in to the app (the same pages as the web), adds a Regional Officer and an outlet profile, deletes the profile; each new account signs in on the web and in the app with the same pages; the server refuses the Zone Officer removing a Super Admin; everything removed
+- [ ] Earlier simulator suites (phases 2-8) not re-run: they sign in as `superadmin` with the seed password, which someone changed by hand on 8 Dec at 14:04 (see the report). The 88 unit / widget tests all pass
+- Real phones (Files / Drive pickers for the officer and outlet sheets, the long user lists on a small screen): **Phase 12**
 
 ## Phase 10: Dashboard, Raw Data and MIS. Not started
 - [ ] Dashboard: the figures, the six charts (daily, cumulative, by product, by state, by region, trend / heatmap), top outlets, target progress, zone / state breakdowns, filters (months, products, status...), notes / notifications
