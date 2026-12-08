@@ -9,6 +9,10 @@
 //   --fixtures        first create the dev-only test accounts the seed lacks (HPCL Super Admin, Regional Officer, 2 outlet logins),
 //                     through the portal's own admin actions. Safe to repeat. Dev DB only (reset.sh removes them).
 //   --mode M          cookie | token | both (default both)
+//   --e2e-only L      with --e2e: only these end-to-end runs (comma list of lifecycle, docperms, sapimport, phase8, phase9), e.g. while
+//                     someone is using the dev copy and settings must not change under them
+//   --admin U:P       sign in as this Rohan Energy Super Admin instead of the seed "superadmin" (e.g. fx_rsuper:Fixture#2026 when the seed
+//                     account's password was changed by hand on the dev copy)
 //   --e2e             also run the order life cycle across roles (create, submit, approve / reject, resubmit, confirm payment) the web's way
 //                     and the app's way, and compare the end states. Leaves approved orders in the dev database (reset.sh clears them).
 //
@@ -18,7 +22,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 // ── seed logins (README.txt "TEST LOGINS"): [username, password, sign-in tab, expected role] ─────────────────────────────
-const seeds = <List<String>>[
+final seeds = <List<String>>[
   ['superadmin', 'Admin#12345', 'rohan', 'admin'],
   ['cz_manager', 'Legacy#12345', 'rohan', 'legacy'],
   ['rohan_c1', 'Rohan#12345', 'rohan', 'rohan_zone'],
@@ -38,6 +42,8 @@ const fixtures = <List<String>>[
   ['41000048', fxPass, 'sap', 'outlet'],
   ['41000049', 'fxruleoutlet_123', 'sap', 'outlet_rule'],   // made without a password: gets the "name_123" rule password -> must change
 ];
+/// A second Rohan Energy Super Admin (made by --fixtures): the Phase 9 checks rename and manage Super Admins without touching the seed one.
+const fxRsuper = ['fx_rsuper', fxPass, 'rohan', 'admin'];
 
 /// The pages each role sees on the web (index.html + orders.js), in order. auth.php "check" must return exactly these.
 const expectedPages = <String, List<String>>{
@@ -219,6 +225,24 @@ class Session {
     return Res(res.statusCode, text, res.headers.contentType?.mimeType ?? '');
   }
 
+  /// POST (JSON + csrf) returning the raw bytes (the app's Excel downloads that send a body).
+  Future<(int, List<int>, String, String)> postBytes(String path, Map<String, Object?> body) async {
+    final req = await _client.openUrl('POST', base.resolve(path));
+    if (bearer != null) {
+      req.headers.set(bearerHeader, 'Bearer $bearer');
+    } else if (_cookies.isNotEmpty) {
+      req.headers.set(HttpHeaders.cookieHeader, _cookies.entries.map((e) => '${e.key}=${e.value}').join('; '));
+    }
+    req.headers.contentType = ContentType.json;
+    req.write(jsonEncode({...body, 'csrf': csrf}));
+    final res = await req.close();
+    final out = <int>[];
+    await for (final c in res) {
+      out.addAll(c);
+    }
+    return (res.statusCode, out, res.headers.contentType?.mimeType ?? '', res.headers.value('content-disposition') ?? '');
+  }
+
   /// GET returning the raw bytes (file downloads).
   Future<(int, List<int>, String)> bytes(String path, Map<String, String> q) async {
     final req = await _client.openUrl('GET', base.resolve(path).replace(queryParameters: q));
@@ -315,6 +339,7 @@ Future<void> roleChecks(Uri base, List<String> seed, {required bool write, requi
   check((r.json as Map?)?['must_change_password'] == expectMustChange(seed), '$who must_change_password == ${expectMustChange(seed)}');
 
   r = await s.get('orders.php', {'action': 'meta'});
+  await phase9Checks(s, who, role, token: token);
   if (role == 'legacy') {
     check(r.status == 403, '$who orders.meta -> 403 (no order access)', 'got ${r.status}');
     expectShape('error(403)', r.json, errorShape);
@@ -588,10 +613,10 @@ String canonPdf(List<int> bytes) {
 /// (manual) invoice, so doc_pdf makes only its Sales Order. Leaves one approved outlet order in the dev database (reset.sh clears it).
 Future<void> docPermsE2E(Uri base) async {
   stdout.writeln('documents and permissions e2e');
-  final su = await login(base, seeds.firstWhere((f) => f[0] == 'superadmin'));
+  final su = await login(base, seeds.first);
   final hp = await tokenLogin(base, seeds.firstWhere((f) => f[0] == 'hpcl_c1'));
   final ol = await tokenLogin(base, fixtures.firstWhere((f) => f[0] == '41000048'));
-  final sut = await tokenLogin(base, seeds.firstWhere((f) => f[0] == 'superadmin'));
+  final sut = await tokenLogin(base, seeds.first);
   if (su == null || hp == null || ol == null || sut == null) return;
   final meta = (await su.get('orders.php', {'action': 'meta'})).json as Map? ?? {};
   final orig = <String, Object?>{for (final e in (meta['perms'] as Map? ?? {}).entries) if (e.value is bool) '${e.key}': e.value};   // every switch (set_perms wants them all)
@@ -811,7 +836,7 @@ Future<void> phase8Checks(Session s, String who, String role, Map meta, List ord
 /// Phase 8 end to end: every setting the app makes shows on the web and changes the web's behaviour the same way; each is put back.
 Future<void> phase8E2E(Uri base) async {
   stdout.writeln('Phase 8 e2e (settings made the app\'s way, seen the web\'s way, put back)');
-  final sa = seeds.firstWhere((f) => f[0] == 'superadmin'), hz = seeds.firstWhere((f) => f[0] == 'hpcl_c1');
+  final sa = seeds.first, hz = seeds.firstWhere((f) => f[0] == 'hpcl_c1');
   final app = await tokenLogin(base, sa), web = await login(base, sa), hweb = await login(base, hz);
   if (app == null || web == null || hweb == null) return;
   Future<Map> meta(Session s) async => ((await s.get('orders.php', {'action': 'meta'})).json as Map?) ?? {};
@@ -942,6 +967,390 @@ Future<Object?> webSheetRows(List<int> bytes, String name) async {
   }
 }
 
+// ── Phase 9: Users & Zones, Regional Officers, Outlet Profiles ──────────────────────────────────────────────────────────────
+const usersZonesShape = {
+  'ok': 'b', 'page': 's', 'me': 'm', 'convert': 'm?', 'cards': 'l', 'filters': 'm', 'title': 's', 'summary': 'l', 'groups': 'l', 'orphans': 'm?', 'empty': 's',
+  'add_regional': 'm', 'super_admins': 'm?',
+};
+const userRowShape = {
+  'username': 's', 'label': 's', 'org': 's', 'org_short': 's', 'level': 's', 'email': 's', 'mobile': 's', 'region': 's', 'region_name': 's', 'sales_areas': 'l',
+  'sales_areas_text': 's', 'sales_areas_count': 's', 'zone_line': 's', 'reg_line': 's', 'created_by': 's', 'password': 'm?',
+};
+const userPwShape = {'value': 's', 'recorded': 'b', 'who': 's', 'own': 'b', 'when': 's', 'hint': 's'};
+const pickZoneShape = {'name': 's', 'zone': 's', 'regions': 'l'};
+const pickBoxShape = {'value': 's', 'name': 's', 'on': 'b'};
+const pageBoxShape = {'id': 's', 'label': 's', 'on': 'b'};
+const outletRowShape = {'sap_code': 's', 'label': 's', 'region': 's', 'sales_area': 's', 'under': 's', 'under_all': 's', 'password': 'm?'};
+
+void userRowChecks(String name, Object? row) {
+  expectShape(name, row, userRowShape);
+  final p = (row as Map?)?['password'];
+  if (p != null) expectShape('$name.password', p, userPwShape);
+}
+
+void pickerChecks(String name, Object? zones) {
+  for (final z in ((zones as List?) ?? []).take(2)) {
+    expectShape('$name[]', z, pickZoneShape);
+    for (final b in (((z as Map)['regions'] as List?) ?? []).take(2)) {
+      expectShape('$name[].regions[]', b, pickBoxShape);
+    }
+  }
+}
+
+void pagesChecks(String name, Object? pages) {
+  for (final p in ((pages as List?) ?? []).take(2)) {
+    expectShape('$name[]', p, pageBoxShape);
+  }
+}
+
+bool isXlsx(List<int> b) => b.length > 100 && b[0] == 0x50 && b[1] == 0x4b;
+
+/// Phase 9, per role: who may read each user page, form, sheet and login sheet (the web's own rules: Users & Zones = the Super Admins, Regional
+/// Officers = a Zone Officer's own list, Super Admin forms = the Rohan Energy Super Admin, Outlet Profiles = the Super Admins and HPCL Zone Officers),
+/// the answers' shapes, and the security token on every POST. Read-only.
+Future<void> phase9Checks(Session s, String who, String role, {required bool token}) async {
+  final pages = expectedPages[role]!;
+  final superA = role == 'admin' || role == 'hpcl_super', rsuper = role == 'admin';
+  final anyU = superA || role == 'rohan_zone' || role == 'hpcl_zone';   // a Super Admin or a Zone Officer (with an organization): list_users' own rule
+  final outletsOk = superA || role == 'hpcl_zone';
+  check(pages.contains('zones') == superA, '$who has Users & Zones exactly when a Super Admin');
+  check(pages.contains('outlets') == outletsOk, '$who has Outlet Profiles exactly when the server lets them manage outlets');
+
+  var r = await s.get('auth.php', {'action': 'users_view', 'page': 'zones'});
+  check(superA ? r.status == 200 : r.status == 403, '$who users_view zones -> ${superA ? 200 : 403}', '${r.status}');
+  if (r.status == 200) {
+    final j = r.json as Map;
+    expectShape('auth.users_view(zones)', j, usersZonesShape);
+    for (final c in (j['cards'] as List).take(1)) {
+      expectShape('auth.users_view.cards[]', c, {'zone': 's', 'count': 's', 'officers': 'l', 'more': 's', 'warnings': 'l'});
+    }
+    for (final g in (j['groups'] as List).take(3)) {
+      expectShape('auth.users_view.groups[]', g, {'zone_officer': 'm', 'open': 'b', 'regionals': 'l', 'empty': 's'});
+      userRowChecks('auth.users_view.groups[].zone_officer', (g as Map)['zone_officer']);
+      for (final x in (g['regionals'] as List).take(2)) {
+        userRowChecks('auth.users_view.groups[].regionals[]', x);
+      }
+    }
+    expectShape('auth.users_view.filters', j['filters'], {'orgs': 'l?', 'zones': 'l', 'org': 's', 'zone': 's', 'q': 's'});
+    check(((j['filters'] as Map)['orgs'] == null) == (role == 'hpcl_super'), '$who: no Organization filter for the HPCL Super Admin only');
+    check((j['super_admins'] != null) == rsuper, '$who: the Super Admins list only for the Rohan Energy Super Admin');
+    if (j['super_admins'] != null) {
+      for (final x in ((j['super_admins'] as Map)['list'] as List).take(2)) {
+        expectShape('auth.users_view.super_admins.list[]', x,
+            {'username': 's', 'label': 's', 'org': 's', 'type': 's', 'states': 's', 'states_more': 's', 'states_all': 's', 'created_by': 's', 'you': 'b'});
+      }
+    }
+    if (role == 'hpcl_super') {
+      final orgs = {for (final g in j['groups'] as List) ((g as Map)['zone_officer'] as Map)['org']};
+      check(!orgs.contains('rohan'), '$who sees no Rohan Energy officer', '$orgs');
+    }
+    r = await s.get('auth.php', {'action': 'users_view', 'page': 'zones', 'q': 'zz-nobody-zz'});
+    final e = r.json as Map? ?? {};
+    check((e['groups'] as List?)?.isEmpty == true && '${e['empty']}'.isNotEmpty, '$who users_view search for nobody -> no groups, the empty text');
+  }
+  r = await s.get('auth.php', {'action': 'users_view', 'page': 'team'});
+  check(anyU ? r.status == 200 : r.status == 403, '$who users_view team -> ${anyU ? 200 : 403}', '${r.status}');
+  if (r.status == 200) {
+    expectShape('auth.users_view(team)', r.json, {'ok': 'b', 'page': 's', 'me': 'm', 'intro': 's', 'title': 's', 'empty': 's', 'regionals': 'l'});
+    for (final x in ((r.json as Map)['regionals'] as List).take(2)) {
+      userRowChecks('auth.users_view(team).regionals[]', x);
+    }
+  }
+  for (final (form, ok) in [('zo', superA), ('ro', anyU), ('sa', rsuper), ('xx', anyU)]) {
+    r = await s.get('auth.php', {'action': 'user_form', 'form': form});
+    final want = form == 'xx' ? (ok ? 400 : 403) : (ok ? 200 : 403);
+    check(r.status == want, '$who user_form $form -> $want', '${r.status} ${r.body.length > 120 ? r.body.substring(0, 120) : r.body}');
+    if (r.status != 200) continue;
+    final j = r.json as Map;
+    if (form == 'zo') {
+      expectShape('auth.user_form(zo)', j, {'ok': 'b', 'form': 's', 'user': 'm?', 'orgs': 'l', 'zones': 'l', 'send_ros': 's', 'kids': 'i', 'org_hint': 's', 'zones_hint': 's', 'org_confirm': 'm?', 'pages': 'l?'});
+      pickerChecks('auth.user_form(zo).zones', j['zones']);
+      check(j['send_ros'] == (role == 'hpcl_super' ? 'always' : 'partial'), '$who zone form: regions sent ${role == 'hpcl_super' ? 'always' : 'when some are left out'}');
+    } else if (form == 'ro') {
+      expectShape('auth.user_form(ro)', j, {'ok': 'b', 'form': 's', 'user': 'm?', 'sales_areas': 'm', 'regions': 'l?', 'parents': '*', 'orgs': 'l?', 'parent': 's', 'pages': 'l?'});
+      check(superA ? j['parents'] is List : j['regions'] is List, '$who Regional Officer form: ${superA ? 'the Zone Officers to choose' : 'their own regions'}');
+    } else {
+      expectShape('auth.user_form(sa)', j, {'ok': 'b', 'form': 's', 'user': 'm?', 'types': 'l', 'states': 'l', 'pages': 'l?'});
+      pickerChecks('auth.user_form(sa).states', j['states']);
+    }
+  }
+  if (superA) {
+    r = await s.get('auth.php', {'action': 'user_form', 'form': 'zo', 'username': 'zz_nobody_zz'});
+    check(r.status == 404, '$who user_form for someone not in their list -> 404', '${r.status}');
+  }
+  // officer import (the Super Admins)
+  final csv = utf8.encode('Employee Name,Email ID,BU Code Description\nCC Probe,cc.probe@example.com,Nowhere RO\n');
+  var up = await s.upload('auth.php', {'action': 'officer_read'}, 'officers.csv', csv);
+  check(superA ? up.status == 200 : up.status == 403, '$who officer_read -> ${superA ? 200 : 403}', '${up.status} ${up.body.length > 160 ? up.body.substring(0, 160) : up.body}');
+  if (up.status == 200) {
+    expectShape('auth.officer_read', up.json, {'ok': 'b', 'sheets': 'l', 'levels': 'l', 'error': 's'});
+    for (final sh in ((up.json as Map)['sheets'] as List).take(1)) {
+      expectShape('auth.officer_read.sheets[]', sh, {'name': 's', 'level': 's', 'label': 's', 'rows': 'l'});
+      for (final x in ((sh as Map)['rows'] as List).take(1)) {
+        expectShape('auth.officer_read.sheets[].rows[]', x, {'name': 's', 'email': 's', 'mobile': 's', 'regionText': 's', 'ro': 's', 'zoneNames': 'l', 'sales_area': 's', 'states': 'l'});
+      }
+    }
+    final noTok = await s.upload('auth.php', {'action': 'officer_read'}, 'officers.csv', csv, withCsrf: false);
+    check(noTok.status == 403, '$who officer_read without the security token -> 403', '${noTok.status}');
+    r = await s.post('auth.php', {'action': 'officer_import', 'dry_run': true, 'org': 'hpcl', 'sheets': (up.json as Map)['sheets']});
+    check(r.status == 200, '$who officer_import (dry run) -> 200', r.body.length > 200 ? r.body.substring(0, 200) : r.body);
+    expectShape('auth.officer_import', r.json, {'ok': 'b', 'sent': 'l', 'result': 'm?', 'table': 'l', 'note': 's', 'warn': 'b', 'confirm': 's', 'button': 's'});
+    for (final t in (((r.json as Map?)?['table'] as List?) ?? []).take(1)) {
+      expectShape('auth.officer_import.table[]', t, {'name': 's', 'email': 's', 'role': 's', 'region': 's', 'region_bad': 'b', 'parent': 's', 'sales_areas': 's', 'sales_areas_all': 's',
+          'sales_area': 's', 'username': 's', 'password': 's', 'status': 's', 'status_label': 's', 'note': 's'});
+    }
+  } else {
+    r = await s.post('auth.php', {'action': 'officer_import', 'dry_run': true, 'sheets': []});
+    check(r.status == 403, '$who officer_import refused', '${r.status}');
+  }
+  var (st, by, ct, cd) = await s.postBytes('auth.php', {'action': 'officer_logins_xlsx', 'result': {'results': []}, 'sent': []});
+  check(superA ? (st == 200 && isXlsx(by) && cd.contains('Officer logins.xlsx')) : st == 403, '$who officer_logins_xlsx -> ${superA ? 'the workbook' : 403}', '$st $ct $cd');
+  // outlet profiles (the Super Admins and HPCL Zone Officers)
+  r = await s.post('auth.php', {'action': 'outlet_view', 'page': 1});
+  check(outletsOk ? r.status == 200 : r.status == 403, '$who outlet_view -> ${outletsOk ? 200 : 403}', '${r.status}');
+  if (r.status == 200) {
+    expectShape('auth.outlet_view', r.json, {'ok': 'b', 'title': 's', 'total': 'i', 'page': 'i', 'pages': 'i', 'per': 'i', 'rows': 'l', 'pager': 's', 'empty': 's', 'regions': 'l', 'zos': 'l?',
+        'filters': 'm', 'delete_all': 's', 'import_note': 's'});
+    for (final x in ((r.json as Map)['rows'] as List).take(2)) {
+      expectShape('auth.outlet_view.rows[]', x, outletRowShape);
+      final p = (x as Map)['password'];
+      if (p != null) expectShape('auth.outlet_view.rows[].password', p, {'value': 's', 'own': 'b', 'who': 's', 'when': 's'});
+    }
+    check(((r.json as Map)['zos'] == null) == !superA, '$who: the Zone Officer filter for the Super Admins only');
+    final nt = await s.post('auth.php', {'action': 'outlet_view', 'page': 1}, withCsrf: false);
+    check(nt.status == 403, '$who outlet_view without the security token -> 403', '${nt.status}');
+  }
+  r = await s.post('auth.php', {'action': 'outlet_hint', 'sap_code': '12345'});
+  check(outletsOk ? (r.status == 200 && (r.json as Map?)?['ok_hint'] == false) : r.status == 403, '$who outlet_hint (bad number) -> ${outletsOk ? 'not ok' : 403}', '${r.status} ${r.body}');
+  if (outletsOk) expectShape('auth.outlet_hint', r.json, {'ok': 'b', 'ok_hint': 'b', 'text': 's'});
+  up = await s.upload('auth.php', {'action': 'outlet_read'}, 'outlets.csv', utf8.encode('SAP_CODE,NAME\n41000050,CC Probe\n41000050,dup\nabc,bad\n'));
+  check(outletsOk ? up.status == 200 : up.status == 403, '$who outlet_read -> ${outletsOk ? 200 : 403}', '${up.status} ${up.body.length > 160 ? up.body.substring(0, 160) : up.body}');
+  if (up.status == 200) {
+    expectShape('auth.outlet_read', up.json, {'ok': 'b', 'sheet': 's', 'rows': 'l', 'dup': 'i', 'bad': 'i', 'summary': 's', 'example': 's', 'blocks': 's', 'button': 's'});
+    final j = up.json as Map;
+    check((j['rows'] as List).length == 1 && j['dup'] == 1 && j['bad'] == 1, '$who outlet_read: 1 row, 1 repeated, 1 bad', '${j['rows']} ${j['dup']} ${j['bad']}');
+  }
+  (st, by, ct, cd) = await s.postBytes('auth.php', {'action': 'outlet_logins_xlsx', 'q': 'zz-nobody-zz'});
+  check(outletsOk ? (st == 200 && isXlsx(by) && cd.contains('Outlet logins.xlsx')) : st == 403, '$who outlet_logins_xlsx -> ${outletsOk ? 'the workbook' : 403}', '$st $ct');
+}
+
+/// Can this login sign in (without counting a refusal as a failed check)?
+Future<bool> canSignIn(Uri base, String u, String p, String org) async {
+  final s = Session(base);
+  final r = await s.post('auth.php', {'action': 'login', 'username': u, 'password': p, 'org': org}, withCsrf: false);
+  s.close();
+  return r.status == 200 && (r.json as Map?)?['ok'] == true;
+}
+
+/// Phase 9 end to end: accounts made and changed the app's way (token sessions, the forms the server gives) sign in on the web and in the app with the
+/// same pages; page access, password resets and renames take effect on both; the server refuses what the web would not offer. Everything made is removed.
+Future<void> phase9E2E(Uri base) async {
+  stdout.writeln('Phase 9 e2e (accounts made the app\'s way, signed in on the web and in the app)');
+  final admin = seeds.first;
+  final app = await tokenLogin(base, admin), web = await login(base, admin);
+  if (app == null || web == null) return;
+  final stamp = DateTime.now().millisecondsSinceEpoch % 1000000;
+  final zo = 'cc_zo$stamp', ro = 'cc_ro$stamp', hsa = 'cc_hsa$stamp', rs = 'cc_rs$stamp';
+  const pw = 'Phase9#2026', pw2 = 'Phase9#2027';
+  final made = <String>[], outlets = <String>[];
+  final hpclZonePages = expectedPages['hpcl_zone']!;
+  Future<List<String>> pagesOf(List<String> who, {required bool token}) async {
+    final s = token ? await tokenLogin(base, who, device: 'cc_phase9') : await login(base, who);
+    if (s == null) return ['<no sign-in>'];
+    final r = await s.get('auth.php', {'action': 'check'});
+    s.close();
+    return pageIds((r.json as Map?)?['pages']);
+  }
+  Future<void> samePages(List<String> who, List<String> want, String what) async {
+    final w = await pagesOf(who, token: false), a = await pagesOf(who, token: true);
+    check(w.join(',') == a.join(','), '$what: the same pages on the web and in the app', 'web $w / app $a');
+    check(w.join(',') == want.join(','), '$what: the pages of this kind of user', 'got $w, want $want');
+  }
+  Future<Map?> zoneRow(Session s, String u) async {
+    final j = (await s.get('auth.php', {'action': 'users_view', 'page': 'zones'})).json as Map? ?? {};
+    for (final g in (j['groups'] as List? ?? []).cast<Map>()) {
+      if ((g['zone_officer'] as Map)['username'] == u) return g['zone_officer'] as Map;
+      for (final x in (g['regionals'] as List).cast<Map>()) {
+        if (x['username'] == u) return x;
+      }
+    }
+    return null;
+  }
+  Map<String, Object?> zoBody(Map f, {required String username, required String label, Map<String, Object?> extra = const {}}) {
+    final on = [for (final z in (f['zones'] as List).cast<Map>()) if ((z['regions'] as List).any((x) => (x as Map)['on'] == true)) z];
+    final partial = on.any((z) => (z['regions'] as List).any((x) => (x as Map)['on'] != true));
+    return {'username': username, 'label': label, 'role': 'zone', 'sheet_zones': [for (final z in on) z['name']],
+      if (partial || f['send_ros'] == 'always') 'ros': [for (final z in on) for (final x in (z['regions'] as List).cast<Map>()) if (x['on'] == true) x['value']], ...extra};
+  }
+  try {
+    // 1. an HPCL Zone Officer, the app's way, for the zone of an outlet that has no profile yet (step 8 makes one)
+    var f = (await app.get('auth.php', {'action': 'user_form', 'form': 'zo'})).json as Map;
+    String? sap, sapRo;
+    for (var pg = 1; pg <= 5 && sap == null; pg++) {
+      for (final x in (((await app.get('orders.php', {'action': 'sap_list', 'page': '$pg'})).json as Map?)?['rows'] as List? ?? []).cast<Map>()) {
+        final h = (await app.post('auth.php', {'action': 'outlet_hint', 'sap_code': x['sap_code']})).json as Map? ?? {};
+        if (h['ok_hint'] == true) {
+          sap = '${x['sap_code']}';
+          sapRo = '${x['ro']}';
+          break;
+        }
+      }
+    }
+    check(sap != null, 'an outlet without a profile');
+    final z0 = (f['zones'] as List).cast<Map>().firstWhere((z) => (z['regions'] as List).any((x) => (x as Map)['value'] == sapRo), orElse: () => (f['zones'] as List).first as Map);
+    for (final z in (f['zones'] as List).cast<Map>()) {
+      for (final x in (z['regions'] as List).cast<Map>()) {
+        x['on'] = identical(z, z0);
+      }
+    }
+    var r = await app.post('auth.php', {'action': 'add_user', ...zoBody(f, username: zo, label: 'CC Zone Officer'), 'password': pw, 'org': 'hpcl'});
+    check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'add an HPCL Zone Officer (app)', r.body);
+    made.add(zo);
+    final lu = (((await web.get('auth.php', {'action': 'list_users'})).json as Map?)?['users'] as Map?)?[zo] as Map?;
+    check(lu != null && lu['org'] == 'hpcl' && (lu['sheet_zones'] as List).join() == z0['name'], 'the web lists the new Zone Officer with its zone', '$lu');
+    await samePages([zo, pw, 'hpcl', 'hpcl_zone'], hpclZonePages, 'new HPCL Zone Officer');
+    final zrow = await zoneRow(app, zo);
+    check(zrow?['zone_line'] == z0['name'] && (zrow?['password'] as Map?)?['value'] == pw, 'Users & Zones shows it with its zone and the readable password', '$zrow');
+    // 2. a Regional Officer under it, made by the Zone Officer in the app (their own regions and sales areas)
+    final zs = await tokenLogin(base, [zo, pw, 'hpcl', 'hpcl_zone']);
+    if (zs == null) return;
+    f = (await zs.get('auth.php', {'action': 'user_form', 'form': 'ro'})).json as Map;
+    final reg = (f['regions'] as List).cast<Map>().any((x) => x['value'] == sapRo) ? sapRo! : ((f['regions'] as List).first as Map)['value'] as String;
+    final sas = (((f['sales_areas'] as Map)[reg] as List?) ?? []).cast<String>();
+    r = await zs.post('auth.php', {'action': 'add_regional_officer', 'username': ro, 'password': pw, 'label': 'CC Regional', 'ro': reg, 'sales_areas': sas.take(2).toList()});
+    check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'the Zone Officer adds a Regional Officer (app)', r.body);
+    made.insert(0, ro);
+    final hpclRegPages = [for (final p in hpclZonePages) if (!['team', 'roreport', 'outlets'].contains(p)) p];
+    await samePages([ro, pw, 'hpcl', 'x'], hpclRegPages, 'new HPCL Regional Officer');
+    var team = (await zs.get('auth.php', {'action': 'users_view', 'page': 'team'})).json as Map? ?? {};
+    var mine = (team['regionals'] as List? ?? []).cast<Map>().where((x) => x['username'] == ro).firstOrNull;
+    check(mine != null && mine['region'] == reg && (mine['sales_areas'] as List).length == sas.take(2).length && (mine['password'] as Map?)?['value'] == pw,
+        'the Zone Officer\'s list shows it (region, sales areas, password)', '$mine');
+    // 3. page access switched off in the app: gone on the web and in the app
+    f = (await app.get('auth.php', {'action': 'user_form', 'form': 'zo', 'username': zo})).json as Map;
+    final hidden = ['roreport'];
+    r = await app.post('auth.php', {'action': 'update_user_access', ...zoBody(f, username: zo, label: 'CC Zone Officer', extra: {'org': 'hpcl', 'email': '', 'mobile': '', 'hidden_pages': hidden})});
+    check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'switch a page off (app)', r.body);
+    await samePages([zo, pw, 'hpcl', 'hpcl_zone'], [for (final p in hpclZonePages) if (!hidden.contains(p)) p], 'Zone Officer without RO Report');
+    f = (await app.get('auth.php', {'action': 'user_form', 'form': 'zo', 'username': zo})).json as Map;
+    check((f['pages'] as List).cast<Map>().any((p) => p['id'] == 'roreport' && p['on'] == false), 'the form shows RO Report unticked');
+    // 4. a password reset in the app: the new one signs in on both, the old one does not; the people above read it
+    r = await app.post('auth.php', {'action': 'update_user_password', 'username': ro, 'password': pw2});
+    check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'reset a password (app)', r.body);
+    check(!await canSignIn(base, ro, pw, 'hpcl'), 'the old password no longer signs in');
+    await samePages([ro, pw2, 'hpcl', 'x'], hpclRegPages, 'Regional Officer with the new password');
+    final rrow = await zoneRow(app, ro);
+    check((rrow?['password'] as Map?)?['value'] == pw2 && (rrow?['password'] as Map?)?['who'] == 'Set by you', 'Users & Zones: the new password, "Set by you"', '$rrow');
+    team = (await zs.get('auth.php', {'action': 'users_view', 'page': 'team'})).json as Map? ?? {};
+    mine = (team['regionals'] as List? ?? []).cast<Map>().where((x) => x['username'] == ro).firstOrNull;
+    check((mine?['password'] as Map?)?['value'] == pw2, 'the Zone Officer reads the new password too', '$mine');
+    // 5. who may manage whom is the server's: refusals change nothing
+    r = await zs.post('auth.php', {'action': 'update_user_password', 'username': 'fx_rohan_ro', 'password': fxPass});
+    check(r.status != 200 || (r.json as Map?)?['ok'] != true, 'a Zone Officer cannot reset another Zone Officer\'s officer', '${r.status} ${r.body}');
+    r = await zs.post('auth.php', {'action': 'delete_user', 'username': 'hpcl_c2'});
+    check(r.status != 200 || (r.json as Map?)?['ok'] != true, 'a Zone Officer cannot remove another Zone Officer', '${r.status} ${r.body}');
+    check(await canSignIn(base, 'hpcl_c2', 'Hpcl#12345', 'hpcl'), '... who still signs in');
+    r = await zs.get('auth.php', {'action': 'users_view', 'page': 'zones'});
+    check(r.status == 403, 'a Zone Officer has no Users & Zones', '${r.status}');
+    final rs0 = await tokenLogin(base, [ro, pw2, 'hpcl', 'x']);
+    if (rs0 != null) {
+      r = await rs0.post('auth.php', {'action': 'add_regional_officer', 'username': '${ro}x', 'password': pw, 'label': 'x', 'ro': reg, 'sales_areas': sas.take(1).toList()});
+      check(r.status != 200 || (r.json as Map?)?['ok'] != true, 'a Regional Officer cannot add officers', '${r.status} ${r.body}');
+      r = await rs0.get('auth.php', {'action': 'users_view', 'page': 'team'});
+      check(r.status == 403, 'a Regional Officer has no officer list', '${r.status}');
+      rs0.close();
+    }
+    final hs = await tokenLogin(base, fixtures.firstWhere((x) => x[0] == 'fx_hsuper'));
+    if (hs != null) {
+      r = await hs.post('auth.php', {'action': 'update_user_password', 'username': 'rohan_c1', 'password': 'Rohan#12345'});
+      check(r.status != 200 || (r.json as Map?)?['ok'] != true, 'the HPCL Super Admin cannot reset a Rohan Energy officer', '${r.status} ${r.body}');
+      r = await hs.get('auth.php', {'action': 'user_form', 'form': 'sa'});
+      check(r.status == 403, 'the HPCL Super Admin has no Super Admin form', '${r.status}');
+      r = await hs.post('auth.php', {'action': 'add_super_admin', 'username': '${hsa}x', 'password': pw, 'label': 'x', 'org': 'hpcl'});
+      check(r.status != 200 || (r.json as Map?)?['ok'] != true, 'the HPCL Super Admin cannot add Super Admins', '${r.status} ${r.body}');
+      hs.close();
+    }
+    // 6. an HPCL Super Admin for two states, the app's way: its pages, and the states it approves
+    f = (await app.get('auth.php', {'action': 'user_form', 'form': 'sa'})).json as Map;
+    final states = [for (final z in (f['states'] as List).cast<Map>()) for (final x in (z['regions'] as List).cast<Map>()) x['value'] as String].toSet().take(2).toList();
+    r = await app.post('auth.php', {'action': 'add_super_admin', 'username': hsa, 'password': pw, 'label': 'CC HPCL Super Admin', 'org': 'hpcl', 'states': states});
+    check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'add an HPCL Super Admin for two states (app)', r.body);
+    made.add(hsa);
+    await samePages([hsa, pw, 'hpcl', 'hpcl_super'], expectedPages['hpcl_super']!, 'new HPCL Super Admin');
+    f = (await app.get('auth.php', {'action': 'user_form', 'form': 'sa', 'username': hsa})).json as Map;
+    final on = {for (final z in (f['states'] as List).cast<Map>()) for (final x in (z['regions'] as List).cast<Map>()) if (x['on'] == true) x['value']};
+    check(on.length == states.length && on.containsAll(states), 'its form ticks exactly those states', '$on');
+    final sl = (((await app.get('auth.php', {'action': 'users_view', 'page': 'zones'})).json as Map?)?['super_admins'] as Map?)?['list'] as List? ?? [];
+    final sx = sl.cast<Map>().where((x) => x['username'] == hsa).firstOrNull;
+    check(sx?['states'] == states.join(', ') && sx?['type'] == 'HPCL Super Admin', 'the Super Admins list shows it', '$sx');
+    // 7. a Rohan Energy Super Admin renames itself in the app: this sign-in follows the new name, another device signs in again
+    r = await app.post('auth.php', {'action': 'add_super_admin', 'username': rs, 'password': pw, 'label': 'CC Rohan Super Admin', 'org': 'rohan'});
+    check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'add a Rohan Energy Super Admin (app)', r.body);
+    made.add(rs);
+    final me1 = await tokenLogin(base, [rs, pw, 'rohan', 'admin'], device: 'cc_phase9_a'), me2 = await tokenLogin(base, [rs, pw, 'rohan', 'admin'], device: 'cc_phase9_b');
+    if (me1 != null && me2 != null) {
+      r = await me1.post('auth.php', {'action': 'update_super_admin', 'username': rs, 'label': 'CC Rohan Super Admin', 'all_states': true, 'email': '', 'mobile': '', 'new_username': '${rs}b'});
+      check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'the Super Admin renames itself (app)', r.body);
+      if (r.status == 200) made[made.indexOf(rs)] = '${rs}b';
+      r = await me1.get('auth.php', {'action': 'check'});
+      check(r.status == 200 && ((r.json as Map?)?['user'] as Map?)?['username'] == '${rs}b', 'this app sign-in carries on under the new name', '${r.status} ${r.body.length > 160 ? r.body.substring(0, 160) : r.body}');
+      r = await me1.get('auth.php', {'action': 'users_view', 'page': 'zones'});
+      check(r.status == 200, '... and can still use Users & Zones', '${r.status}');
+      r = await me2.get('orders.php', {'action': 'meta'});
+      check(r.status == 401, 'another device of the old name has to sign in again', '${r.status}');
+      await samePages(['${rs}b', pw, 'rohan', 'admin'], expectedPages['admin']!, 'renamed Rohan Energy Super Admin');
+      me1.close();
+      me2.close();
+    }
+    // 8. an outlet profile made by the Zone Officer in the app signs in on the SAP No. tab (web) and in the app with the same pages
+    if (sap != null) {
+      final h = (await zs.post('auth.php', {'action': 'outlet_hint', 'sap_code': sap})).json as Map? ?? {};
+      check(h['ok_hint'] == true && '${h['text']}'.contains('CC Zone Officer'), 'the SAP number hint: the outlet goes under the new Zone Officer', '$h');
+      r = await zs.post('auth.php', {'action': 'outlet_add', 'sap_code': sap, 'label': 'CC Outlet', 'password': pw});
+      check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'the Zone Officer adds an outlet profile (app)', r.body);
+      outlets.add(sap);
+      await samePages([sap, pw, 'sap', 'outlet'], expectedPages['outlet']!, 'new outlet login');
+      var v = (await zs.post('auth.php', {'action': 'outlet_view', 'q': sap, 'page': 1})).json as Map? ?? {};
+      var row = (v['rows'] as List? ?? []).cast<Map>().firstOrNull;
+      check(row?['label'] == 'CC Outlet' && (row?['password'] as Map?)?['value'] == pw && '${row?['under_all']}'.contains('CC Zone Officer'), 'Outlet Profiles shows it under the Zone Officer', '$row');
+      r = await zs.post('auth.php', {'action': 'outlet_update', 'sap_code': sap, 'label': 'CC Outlet 2', 'password': ''});
+      check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'rename the outlet profile (app)', r.body);
+      v = (await web.post('auth.php', {'action': 'outlet_list', 'q': sap, 'page': 1, 'per': 50})).json as Map? ?? {};
+      row = (v['rows'] as List? ?? []).cast<Map>().firstOrNull;
+      check(row?['label'] == 'CC Outlet 2', 'the web\'s list shows the new name', '$row');
+    }
+    // 9. officers imported for real from a sheet (the app's upload), and their logins workbook
+    final csv = 'Employee Name,Email ID,Mobile,BU Code Description\nCC IMPORT ONE,cc.imp1.$stamp@example.com,9000000001,$reg\nCC Import Two,cc.imp2.$stamp@example.com,9000000002,$reg\n';
+    final rd = await app.upload('auth.php', {'action': 'officer_read'}, 'officers.csv', utf8.encode(csv));
+    final sheets = ((rd.json as Map?)?['sheets'] as List?) ?? [];
+    check(sheets.length == 1 && ((sheets.first as Map)['rows'] as List).length == 2, 'officer_read: one sheet, two people', rd.body.length > 200 ? rd.body.substring(0, 200) : rd.body);
+    if (sheets.isNotEmpty) {
+      var j = (await app.post('auth.php', {'action': 'officer_import', 'dry_run': true, 'org': 'hpcl', 'areas_by': 'sales_area', 'sheets': sheets})).json as Map? ?? {};
+      check(((j['result'] as Map?)?['counts'] as Map?)?['created'] == 2, 'the dry run will create both', '${j['note']}');
+      j = (await app.post('auth.php', {'action': 'officer_import', 'dry_run': false, 'org': 'hpcl', 'areas_by': 'sales_area', 'sheets': sheets})).json as Map? ?? {};
+      final res = (j['result'] as Map?)?['results'] as List? ?? [];
+      final names = [for (final x in res.cast<Map>()) if (x['status'] == 'created') '${x['username']}'];
+      check(names.length == 2, 'both accounts created', '${j['note']}');
+      made.insertAll(0, names);
+      final (st, by, _, cd) = await app.postBytes('auth.php', {'action': 'officer_logins_xlsx', 'result': j['result'], 'sent': j['sent']});
+      check(st == 200 && isXlsx(by) && cd.contains('Officer logins.xlsx'), 'the logins workbook downloads', '$st $cd');
+      if (names.isNotEmpty) await samePages([names.first, 'Rohan@123', 'hpcl', 'x'], hpclRegPages, 'imported Regional Officer');
+    }
+    zs.close();
+  } finally {
+    for (final sap in outlets) {
+      final r = await app.post('auth.php', {'action': 'outlet_delete', 'sap_codes': [sap]});
+      check(r.status == 200 && (r.json as Map?)?['deleted'] == 1, 'clean up: outlet profile $sap removed', r.body);
+    }
+    for (final u in made) {
+      final r = await app.post('auth.php', {'action': 'delete_user', 'username': u});
+      check(r.status == 200 && (r.json as Map?)?['ok'] == true, 'clean up: $u removed', r.body);
+    }
+    app.close();
+    web.close();
+  }
+}
+
 /// Phase 7 end to end: a Zone Officer changes one outlet's phone number with an Excel (CSV) upload the app's way (file -> preview -> apply with the rows,
 /// like the web); the SAP list and the change log show it; then the web's form (sap_save, cookie) puts every field back as it was.
 Future<void> sapImportE2E(Uri base) async {
@@ -989,7 +1398,7 @@ Future<void> lifecycleE2E(Uri base) async {
   final placer = fixtures.firstWhere((f) => f[0] == 'fx_rohan_ro');
   final approver = fixtures.firstWhere((f) => f[0] == 'fx_hsuper');
   final outlet = fixtures.firstWhere((f) => f[0] == '41000048');
-  final superadmin = seeds.firstWhere((f) => f[0] == 'superadmin');
+  final superadmin = seeds.first;
   const sap = '41000048';
   final marker = 'cc-e2e-${DateTime.now().millisecondsSinceEpoch}';
 
@@ -1402,6 +1811,9 @@ Future<void> makeFixtures(Uri base) async {
     check(r.status == 200 && (j['ok'] == true || exists), 'fixture $what', r.body);
   }
   await ok(await su.post('auth.php', {'action': 'add_super_admin', 'username': 'fx_hsuper', 'password': fxPass, 'label': 'FX HPCL Super Admin', 'org': 'hpcl'}), 'HPCL Super Admin');
+  if (seeds.first[0] != fxRsuper[0]) {
+    await ok(await su.post('auth.php', {'action': 'add_super_admin', 'username': fxRsuper[0], 'password': fxPass, 'label': 'FX Rohan Super Admin', 'org': 'rohan'}), 'Rohan Energy Super Admin');
+  }
   await ok(await su.post('auth.php', {'action': 'add_regional_officer', 'parent': 'rohan_c1', 'username': 'fx_rohan_ro', 'password': fxPass, 'label': 'FX Rohan Regional',
       'ro': 'BHOPAL RET RO', 'sales_areas': ['BHOPAL RETAIL SA']}), 'Rohan Regional Officer');
   await ok(await su.post('auth.php', {'action': 'outlet_add', 'sap_code': '41000048', 'password': fxPass, 'label': 'FX Outlet'}), 'outlet login');
@@ -1413,6 +1825,7 @@ Future<void> makeFixtures(Uri base) async {
 Future<void> main(List<String> args) async {
   var base = 'http://127.0.0.1:8100/';
   var write = false, makeFx = false, e2e = false;
+  Set<String>? e2eOnly;
   var mode = 'both';
   String? shapesFile;
   final allowed = {'127.0.0.1', 'localhost', '10.0.2.2'};
@@ -1432,6 +1845,12 @@ Future<void> main(List<String> args) async {
         e2e = true;
       case '--mode':
         mode = args[++i];
+      case '--e2e-only':
+        e2e = true;
+        e2eOnly = args[++i].split(',').toSet();
+      case '--admin':
+        final a = args[++i], k = a.indexOf(':');
+        seeds[0] = [a.substring(0, k), a.substring(k + 1), 'rohan', 'admin'];
       default:
         stderr.writeln('Unknown option ${args[i]}');
         exit(2);
@@ -1454,10 +1873,12 @@ Future<void> main(List<String> args) async {
       }
     }
     if (mode != 'cookie') await tokenChecks(uri, write: write && makeFx);
-    if (e2e) await lifecycleE2E(uri);
-    if (e2e) await docPermsE2E(uri);
-    if (e2e) await sapImportE2E(uri);
-    if (e2e) await phase8E2E(uri);
+    bool run(String name) => e2e && (e2eOnly == null || e2eOnly.contains(name));
+    if (run('lifecycle')) await lifecycleE2E(uri);
+    if (run('docperms')) await docPermsE2E(uri);
+    if (run('sapimport')) await sapImportE2E(uri);
+    if (run('phase8')) await phase8E2E(uri);
+    if (run('phase9')) await phase9E2E(uri);
   } on SocketException catch (e) {
     stderr.writeln('Cannot reach $base (${e.message}). Is the dev server running? (main/dev/mac/start.sh)');
     exit(3);

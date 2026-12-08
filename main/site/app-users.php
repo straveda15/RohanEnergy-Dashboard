@@ -340,7 +340,7 @@ final class AppUsers {
         if ($kind !== 'ro') denyJson(400, 'Unknown form.');
         $zos = array_values(array_filter($ou, fn($u) => $u['level'] === 'zone'));
         $within = fn(array $rs) => array_values(array_filter($rs, fn($r) => in_array($r, $keys, true)));
-        $out = ['form' => 'ro', 'user' => $user, 'sales_areas' => $sas, 'regions' => null, 'parents' => null, 'orgs' => null, 'parent' => '',
+        $out = ['form' => 'ro', 'user' => $user, 'sales_areas' => $sas ?: new stdClass(), 'regions' => null, 'parents' => null, 'orgs' => null, 'parent' => '',
             'pages' => $x === null || $x['username'] === $me ? null : self::pages(false, $x['org'], 'regional', $x['hiddenPages'])];
         if (!$super) {   // a Zone Officer: their own regions
             $out['regions'] = self::regionOpts($keys);
@@ -421,7 +421,7 @@ final class AppUsers {
     }
     private static function officerRead(string $bytes): array {
         try { $book = AppSheet::book($bytes); }
-        catch (Throwable $e) { return ['sheets' => [], 'error' => 'Could not read the file: ' . $e->getMessage()]; }
+        catch (Throwable $e) { return ['sheets' => [], 'levels' => self::levels(), 'error' => 'Could not read the file: ' . $e->getMessage()]; }
         $sheets = [];
         $s = fn($v) => AppJs::str(AppJs::truthy($v) ? $v : '');
         foreach ($book['names'] as $k => $name) {
@@ -464,10 +464,11 @@ final class AppUsers {
             }
             if ($rows) $sheets[] = ['name' => $name, 'level' => ($zoneSheet || preg_match('/^(rm|zo)\z|' . self::NW_B . 'rms?' . self::NW_A . '|manager|zone|zonal|coordinator/iu', $name)) ? 'zone' : 'regional', 'rows' => $rows];
         }
-        if (!$sheets) return ['sheets' => [], 'error' => 'No people were found in this file. It needs a header row with Employee Name, Email ID and a Region (or BU Code Description) column.'];
+        if (!$sheets) return ['sheets' => [], 'levels' => self::levels(), 'error' => 'No people were found in this file. It needs a header row with Employee Name, Email ID and a Region (or BU Code Description) column.'];
         return ['sheets' => array_map(fn($x) => $x + ['label' => 'Sheet “' . $x['name'] . '” — ' . count($x['rows']) . ' people'], $sheets),
-            'levels' => array_map(fn($k) => ['value' => $k, 'label' => self::IMP_LEVEL[$k]], array_keys(self::IMP_LEVEL)), 'error' => ''];
+            'levels' => self::levels(), 'error' => ''];
     }
+    private static function levels(): array { return array_map(fn($k) => ['value' => $k, 'label' => self::IMP_LEVEL[$k]], array_keys(self::IMP_LEVEL)); }
     /** impRows: everybody on the sheets that are not skipped, with the level of their sheet */
     private static function impRows(array $sheets): array {
         $out = [];
@@ -481,7 +482,7 @@ final class AppUsers {
     }
     private static function officerImport(array $users, string $an, array $ad, array $body): array {
         $sent = self::impRows(is_array($body['sheets'] ?? null) ? $body['sheets'] : []);
-        if (!$sent) return ['sent' => [], 'result' => null, 'table' => [], 'note' => '', 'confirm' => ''];
+        if (!$sent) return ['sent' => [], 'result' => null, 'table' => [], 'note' => '', 'warn' => false, 'confirm' => '', 'button' => ''];
         $res = importOfficers($users, __DIR__ . '/users.php', $an, $ad, ['dry_run' => !empty($body['dry_run']), 'org' => $body['org'] ?? 'hpcl', 'areas_by' => $body['areas_by'] ?? 'sales_area',
             'rows' => array_map(fn($r) => ['name' => $r['name'], 'email' => $r['email'], 'mobile' => $r['mobile'], 'level' => $r['level'], 'ro' => $r['ro'], 'zones' => $r['zones'], 'states' => $r['states'], 'sales_area' => $r['sales_area']], $sent)]);
         if (empty($res['ok'])) denyJson(422, (string)($res['error'] ?? 'The import failed.'));
@@ -541,7 +542,7 @@ final class AppUsers {
         $rows = array_map(function ($r) {
             $zo = array_map(fn($z) => (string)$z['label'], $r['zone_officers'] ?? []);
             $own = $r['pass_by'] === $r['sap_code'];
-            return ['sap_code' => $r['sap_code'], 'label' => $r['label'], 'region' => $r['ro'] !== '' ? self::roName($r['ro']) : '', 'sales_area' => $r['sales_area'],
+            return ['sap_code' => (string)$r['sap_code'], 'label' => (string)$r['label'], 'region' => (string)$r['ro'] !== '' ? self::roName($r['ro']) : '', 'sales_area' => (string)$r['sales_area'],
                 'under' => $zo ? (count($zo) <= 2 ? implode(' + ', $zo) : $zo[0] . ' + ' . (count($zo) - 1) . ' more') : '', 'under_all' => implode(', ', $zo),
                 'password' => $r['password'] !== '' ? ['value' => $r['password'], 'own' => $own, 'who' => $own ? 'Changed by the outlet' : 'Set by ' . $r['pass_by'], 'when' => self::pwWhen($r['pass_at'])] : null];
         }, $j['rows']);
