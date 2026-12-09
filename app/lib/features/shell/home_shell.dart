@@ -1,4 +1,5 @@
 import '../admin/foc_page.dart';
+import '../dash/dash_page.dart';
 import '../admin/inventory_page.dart';
 import '../admin/perms_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -52,15 +53,17 @@ class HomeShell extends ConsumerWidget {
     // waiting for this user's decision. LiveUpdates reads them again every 10 s, like the web.
     final meta = pages.any((p) => const {'myorders', 'approvals', 'returns'}.contains(p.id)) ? ref.watch(ordersMetaProvider).value : null;
     final badge = {'myorders': meta?.counts.pending.count ?? 0, 'approvals': meta?.awaiting.count ?? 0, 'returns': meta?.ret.awaiting ?? 0};
+    final moreCount = menu.more.fold<int>(0, (t, p) => t + (badge[p.id] ?? 0));
 
     return Scaffold(
       appBar: AppBar(
         title: Text(current?.label ?? 'More'),
         actions: [
+          if (current != null && const {'dashboard', 'rawdata'}.contains(current.id)) ...[const DashActivityButton(), const DashExportButton()],
           IconButton(key: const Key('open-account'), tooltip: 'Account', icon: const Icon(Icons.account_circle_outlined), onPressed: () => context.push('/account')),
         ],
       ),
-      body: current != null ? pageBody(current) : MorePage(pages: menu.more, user: s.session.user),
+      body: current != null ? pageBody(current) : MorePage(pages: menu.more, user: s.session.user, badges: badge),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selected,
         onDestinationSelected: (i) => context.go(i < tabs.length ? '/home/${tabs[i].id}' : '/home/more'),
@@ -76,7 +79,12 @@ class HomeShell extends ConsumerWidget {
               label: pageRegistry[p.id]!.shortLabel,
               tooltip: p.label,
             ),
-          const NavigationDestination(key: Key('tab-more'), icon: Icon(Icons.menu), label: 'More'),
+          // a page in "More" with a badge (Approvals behind Dashboard / Raw Data...): its count shows on "More"
+          NavigationDestination(
+            key: const Key('tab-more'),
+            icon: Badge(isLabelVisible: moreCount > 0, label: Text('$moreCount', key: const Key('more-badge')), child: const Icon(Icons.menu)),
+            label: 'More',
+          ),
         ],
       ),
     );
@@ -85,9 +93,12 @@ class HomeShell extends ConsumerWidget {
 
 /// The pages that do not fit in the bottom bar, then the account.
 class MorePage extends ConsumerWidget {
-  const MorePage({super.key, required this.pages, required this.user});
+  const MorePage({super.key, required this.pages, required this.user, this.badges = const {}});
   final List<AppPage> pages;
   final PortalUser user;
+
+  /// the bottom bar's badges (My Orders, Approvals, Returns), shown here for the pages in "More"
+  final Map<String, int> badges;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => ListView(children: [
@@ -104,7 +115,10 @@ class MorePage extends ConsumerWidget {
             leading: Icon(pageRegistry[p.id]!.icon),
             title: Text(p.label),
             subtitle: pageRegistry[p.id]!.built ? null : Text('Coming in Phase ${pageRegistry[p.id]!.phase}'),
-            trailing: const Icon(Icons.chevron_right),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if ((badges[p.id] ?? 0) > 0) Badge(label: Text('${badges[p.id]}', key: Key('${p.id}-badge'))),
+              const Icon(Icons.chevron_right),
+            ]),
             onTap: () => context.go('/home/${p.id}'),
           ),
         if (pages.isNotEmpty) const Divider(),
@@ -120,6 +134,8 @@ class MorePage extends ConsumerWidget {
 
 /// The screen of a page: the built ones, or a placeholder (dev builds only list unbuilt pages).
 Widget pageBody(AppPage p) => switch (p.id) {
+      'dashboard' => const DashboardPage(),
+      'rawdata' => const RawDataPage(),
       'neworder' => const NewOrderPage(),
       'myorders' || 'approvals' || 'allorders' => OrderListPage(key: ValueKey(p.id), page: p.id),
       'returns' => const ReturnsPage(),

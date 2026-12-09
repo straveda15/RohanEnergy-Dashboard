@@ -154,8 +154,8 @@ void main() {
         child: const PortalApp(),
       ));
       await t.pumpAndSettle();
-      expect(find.byKey(const Key('approvals-badge')), findsOneWidget);
-      expect(find.text('1'), findsWidgets);
+      // Approvals is in "More" (Dashboard and Raw Data come first): its count shows on "More"
+      expect((t.widget(find.byKey(const Key('more-badge'))) as Text).data, '1');
       expect(find.byKey(const Key('myorders-badge')), findsOneWidget);   // My Orders = pending orders, as on the web
 
       awaiting = 3;
@@ -165,8 +165,11 @@ void main() {
       await t.pumpAndSettle();
       expect(portal.count('meta'), greaterThan(metas));
       expect(find.text('2 new orders are waiting for your approval'), findsOneWidget);
-      expect((t.widget(find.byKey(const Key('approvals-badge'))) as Text).data, '3');
+      expect((t.widget(find.byKey(const Key('more-badge'))) as Text).data, '3');
       expect((t.widget(find.byKey(const Key('myorders-badge'))) as Text).data, '4');
+      await t.tap(find.byKey(const Key('tab-more')));
+      await t.pumpAndSettle();
+      expect((t.widget(find.byKey(const Key('approvals-badge'))) as Text).data, '3');   // and on Approvals in the list
 
       // in the background nothing is asked; coming back asks at once
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);

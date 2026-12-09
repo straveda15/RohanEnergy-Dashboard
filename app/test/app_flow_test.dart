@@ -84,10 +84,11 @@ void main() {
     await signIn(t, 'Rohan#12345');
     expect(store.tokens?.access, 'access1');
     expect(portal.requests.firstWhere((r) => r.action == 'token_issue').headers['Cookie'], 'PHPSESSID=abc');
-    for (final label in ['New Order', 'My Orders', 'Approvals', 'Returns', 'More']) {
+    // the server's order: Dashboard and Raw Data (Phase 10) come first; Approvals and the rest are in "More"
+    for (final label in ['Dashboard', 'Raw Data', 'New Order', 'My Orders', 'More']) {
       expect(find.text(label), findsWidgets);
     }
-    expect(find.text('Dashboard'), findsNothing);
+    expect(find.byKey(const Key('tab-approvals')), findsNothing);
     expect(find.text('MIS'), findsNothing);
   });
 

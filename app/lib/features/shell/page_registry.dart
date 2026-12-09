@@ -19,8 +19,8 @@ class PageDef {
 }
 
 const pageRegistry = <String, PageDef>{
-  'dashboard': PageDef(Icons.bar_chart_outlined, 10, 'Dashboard'),
-  'rawdata': PageDef(Icons.table_rows_outlined, 10, 'Raw Data'),
+  'dashboard': PageDef(Icons.bar_chart_outlined, 10, 'Dashboard', built: true),
+  'rawdata': PageDef(Icons.table_rows_outlined, 10, 'Raw Data', built: true),
   'mis': PageDef(Icons.grid_on_outlined, 10, 'MIS'),
   'entry': PageDef(Icons.post_add_outlined, 11, 'Data Entry'),
   'admin': PageDef(Icons.admin_panel_settings_outlined, 11, 'Admin'),
