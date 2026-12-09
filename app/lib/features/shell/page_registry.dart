@@ -21,7 +21,7 @@ class PageDef {
 const pageRegistry = <String, PageDef>{
   'dashboard': PageDef(Icons.bar_chart_outlined, 10, 'Dashboard', built: true),
   'rawdata': PageDef(Icons.table_rows_outlined, 10, 'Raw Data', built: true),
-  'mis': PageDef(Icons.grid_on_outlined, 10, 'MIS'),
+  'mis': PageDef(Icons.grid_on_outlined, 10, 'MIS', built: true),
   'entry': PageDef(Icons.post_add_outlined, 11, 'Data Entry'),
   'admin': PageDef(Icons.admin_panel_settings_outlined, 11, 'Admin'),
   'neworder': PageDef(Icons.add_shopping_cart, 3, 'New Order', built: true),

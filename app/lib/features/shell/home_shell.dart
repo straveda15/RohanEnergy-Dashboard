@@ -1,5 +1,6 @@
 import '../admin/foc_page.dart';
 import '../dash/dash_page.dart';
+import '../mis/mis_page.dart';
 import '../admin/inventory_page.dart';
 import '../admin/perms_page.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -136,6 +137,7 @@ class MorePage extends ConsumerWidget {
 Widget pageBody(AppPage p) => switch (p.id) {
       'dashboard' => const DashboardPage(),
       'rawdata' => const RawDataPage(),
+      'mis' => const MisPage(),
       'neworder' => const NewOrderPage(),
       'myorders' || 'approvals' || 'allorders' => OrderListPage(key: ValueKey(p.id), page: p.id),
       'returns' => const ReturnsPage(),

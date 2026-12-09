@@ -89,7 +89,6 @@ void main() {
       expect(find.text(label), findsWidgets);
     }
     expect(find.byKey(const Key('tab-approvals')), findsNothing);
-    expect(find.text('MIS'), findsNothing);
   });
 
   testWidgets('default password -> forced change screen, no way past it', (t) async {

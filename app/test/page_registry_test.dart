@@ -12,8 +12,8 @@ void main() {
     expect(ids, ['dashboard', 'rawdata', 'neworder', 'myorders', 'approvals', 'returns', 'sap', 'team', 'roreport', 'mis']);
   });
 
-  test('staging / production: only built pages (Phase 10: + Dashboard, Raw Data)', () {
-    expect(visiblePages(server, includePlanned: false).map((p) => p.id), ['dashboard', 'rawdata', 'neworder', 'myorders', 'approvals', 'returns', 'sap', 'team', 'roreport']);
+  test('staging / production: only built pages (Phase 10: + Dashboard, Raw Data, MIS)', () {
+    expect(visiblePages(server, includePlanned: false).map((p) => p.id), ['dashboard', 'rawdata', 'neworder', 'myorders', 'approvals', 'returns', 'sap', 'team', 'roreport', 'mis']);
   });
 
   test('a page the server does not give is never shown; an unknown page id is never shown', () {
