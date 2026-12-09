@@ -25,7 +25,7 @@ $me = misUser();
 $pdo = misDB();
 try { $warn = misEnsureSchema($pdo); }
 catch (Exception $e) { error_log('mis.php schema: ' . $e->getMessage()); if ($pdo->inTransaction()) $pdo->rollBack(); misFail(500, 'Could not prepare the MIS tables. Check that the database user may create tables.'); }
-if ($_SERVER['REQUEST_METHOD'] === 'POST') misRequireCsrf($body);
+if ($_SERVER['REQUEST_METHOD'] === 'POST') misRequireCsrf($body ?: $_POST);   // (a file upload of the mobile app sends csrf as a form field)
 session_write_close();   // nothing below writes the session: parallel requests of the same user do not queue up
 try {
     if (in_array($action, ['get', 'ver', 'download'], true)) misSync($pdo);
@@ -39,6 +39,17 @@ try {
         case 'delete_row': misDeleteRow($pdo, $me, $body); break;
         case 'delete_rows': misDeleteRows($pdo, $me, $body); break;
         case 'import':   misImport($pdo, $me, $body); break;
+        case 'read_upload': {   // mobile app: an Excel upload read as the web's browser reads it (app-mis.php); nothing is saved
+            if ($_SERVER['REQUEST_METHOD'] !== 'POST') misFail(405, 'Use POST for this action.');
+            if (!$me['edit']) misFail(403, 'Only the Super Admin and Rohan Energy officers can edit the MIS.');
+            $f = $_FILES['file'] ?? null;
+            if (!$f || !is_array($f) || ($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) misFail(422, 'Choose the Excel file to upload.');
+            require_once __DIR__ . '/app-mis.php';
+            $u = AppMisUpload::read((string)file_get_contents($f['tmp_name']), (string)($f['name'] ?? ''), (int)($f['size'] ?? 0));
+            if (isset($u['error'])) misFail(422, $u['error']);
+            $u['view'] = AppMisUpload::view($u, array_sum(array_map(fn($r) => (int)$r['n'], misMonths($pdo))), $me['admin']);
+            misOut($u);
+        }
         default:         misFail(400, 'Unknown action.');
     }
 } catch (Throwable $e) {
