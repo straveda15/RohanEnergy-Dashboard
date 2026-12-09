@@ -77,6 +77,9 @@ switch ($action) {
     case 'save_note':      saveNote($pdo, $body);       break;
     case 'get_targets':    getTargets($pdo);            break;
     case 'save_target':    saveTarget($pdo, $body);     break;
+    // mobile app: the Dashboard / Raw Data worked out on the server as the web page works them out (app-dash.php); read only
+    case 'dash_view': case 'dash_sig': case 'raw_view': case 'outlet_dive': case 'dash_csv': case 'dash_report': case 'exec_html':
+        require_once __DIR__ . '/app-dash.php'; AppDash::handle($pdo, $action); break;
     default:
         http_response_code(400);
         echo json_encode(['error' => 'Unknown action: ' . htmlspecialchars($action)]);
@@ -283,8 +286,15 @@ function saveTarget(PDO $pdo, array $body): void {
 /** Rows of the dashboard = rows of the MIS (approved orders are brought in first, exactly as the MIS page does). */
 function getSales(PDO $pdo): void {
     if (empty($_SESSION['hpcl_user']['username'])) { http_response_code(401); echo json_encode(['error' => 'Not authenticated. Please sign in again.']); return; }
+    $p = salesPayload($pdo);
+    if ($p === null) return;   // the error has been sent
+    echo json_encode($p, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+}
+
+/** What "sales" answers: the rows, their count, the order pipeline and the MIS revision. Also read by app-dash.php (the mobile app's dashboard). Null = an error was sent. */
+function salesPayload(PDO $pdo): ?array {
     try { misEnsureSchema($pdo); misSync($pdo); }
-    catch (Exception $e) { error_log('api.php sales: ' . $e->getMessage()); if ($pdo->inTransaction()) $pdo->rollBack(); http_response_code(500); echo json_encode(['error' => 'Could not prepare the MIS rows.']); return; }
+    catch (Exception $e) { error_log('api.php sales: ' . $e->getMessage()); if ($pdo->inTransaction()) $pdo->rollBack(); http_response_code(500); echo json_encode(['error' => 'Could not prepare the MIS rows.']); return null; }
 
     $ord = portalOrdersExist($pdo);
     [$ssql, $sp] = misScopeSql($pdo, 'm.');   // the user's own zone / regions only (the super admins see everything)
@@ -335,7 +345,7 @@ function getSales(PDO $pdo): void {
         unset($r);
     }
 
-    echo json_encode(['data' => $rows, 'count' => count($rows), 'orders' => $orderSummary, 'rev' => (int)misMeta($pdo, 'rev')], JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR);
+    return ['data' => $rows, 'count' => count($rows), 'orders' => $orderSummary, 'rev' => (int)misMeta($pdo, 'rev')];
 }
 
 /**

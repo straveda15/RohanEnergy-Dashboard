@@ -1275,7 +1275,7 @@ if ($method === 'POST' && !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'
 if ($method === 'POST') ordRequireCsrf($body);
 
 // The HPCL super admin reads everything, places orders like an HPCL officer, decides Rohan Energy's orders and maintains the SAP numbers - nothing else.
-if (!empty($me['hsuper']) && !in_array($action, ['meta', 'outlet', 'save', 'quote', 'sap_list', 'sap_save', 'sap_import', 'sap_history', 'ro_report', 'ro_report_xlsx', 'list', 'get', 'doc_pdf', 'history', 'submit', 'delete', 'approve', 'reject', 'pod_download', 'file_download', 'return_request', 'return_list', 'return_decide', 'change_log', 'outlet_officers', 'profile', 'superiors'], true)) {
+if (!empty($me['hsuper']) && !in_array($action, ['meta', 'outlet', 'save', 'quote', 'sap_list', 'sap_save', 'sap_import', 'sap_history', 'ro_report', 'ro_report_xlsx', 'list', 'dash_pending_xlsx', 'get', 'doc_pdf', 'history', 'submit', 'delete', 'approve', 'reject', 'pod_download', 'file_download', 'return_request', 'return_list', 'return_decide', 'change_log', 'outlet_officers', 'profile', 'superiors'], true)) {
     ordFail(403, 'This action is not available to an HPCL super admin.');
 }
 
@@ -1306,6 +1306,7 @@ try {
         case 'foc_view':     require_once __DIR__ . '/app-orders.php'; appFocView($pdo, $me, $body); break;       // mobile app: an FOC card's figures as it is edited
         case 'foc_read':     require_once __DIR__ . '/app-orders.php'; appFocRead($me); break;                     // mobile app: an FOC list upload read from the file
         case 'foc_template': require_once __DIR__ . '/app-orders.php'; appFocTemplate($pdo, $me, $body); break;   // mobile app: the FOC page's sheet format
+        case 'dash_pending_xlsx': require_once __DIR__ . '/app-dash.php'; appDashPendingXlsx($pdo, $me); break;   // mobile app: the dashboard's "Orders pending approval" Excel
         case 'submit':  ordSubmit($pdo, $me, $body);         break;
         case 'delete':  ordDelete($pdo, $me, $body);         break;
         case 'bulk':    if (!empty($_FILES['file']) || !empty($body['client_ref'])) { require_once __DIR__ . '/app-orders.php'; $GLOBALS['ORD_BULK_FILE'] = appBulkFile($body); appBulkRef($pdo, $me, $body); }   // mobile app
