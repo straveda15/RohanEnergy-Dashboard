@@ -114,7 +114,7 @@ def main():
     ap.add_argument('--real', action='store_true')
     ap.add_argument('--base', default='http://127.0.0.1:8100/')
     ap.add_argument('--user', default='superadmin')
-    ap.add_argument('--password', default=os.environ.get('DOC_COMPARE_PASSWORD', 'Admin#12345'))
+    ap.add_argument('--password', default=os.environ.get('DOC_COMPARE_PASSWORD', os.environ.get('SA_PASS', 'Admin#12345')))
     a = ap.parse_args()
     if sys.platform != 'darwin': sys.exit('macOS only (JavaScriptCore via osascript)')
     cases = synthetic(a.synthetic, a.seed) + (real_orders(a.base, a.user, a.password) if a.real else [])

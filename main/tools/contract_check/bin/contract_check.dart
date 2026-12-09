@@ -23,7 +23,7 @@ import 'dart:typed_data';
 
 // ── seed logins (README.txt "TEST LOGINS"): [username, password, sign-in tab, expected role] ─────────────────────────────
 final seeds = <List<String>>[
-  ['superadmin', 'Admin#12345', 'rohan', 'admin'],
+  ['superadmin', saPass, 'rohan', 'admin'],
   ['cz_manager', 'Legacy#12345', 'rohan', 'legacy'],
   ['rohan_c1', 'Rohan#12345', 'rohan', 'rohan_zone'],
   ['rohan_c2', 'Rohan#12345', 'rohan', 'rohan_zone'],
@@ -57,7 +57,10 @@ const expectedPages = <String, List<String>>{
   'outlet_rule': ['dashboard', 'rawdata', 'approvals', 'allorders', 'returns', 'neworder', 'sap', 'officers', 'mis'],
 };
 /// Signed in with a published / rule-based password -> the app must force a password change.
-bool expectMustChange(List<String> seed) => seed[1] != fxPass;
+/// superadmin's dev password: the kit's, unless SA_PASS says otherwise (it was changed by hand on 8 Dec 2026; docs/TEST-ACCOUNTS.md)
+final saPass = Platform.environment['SA_PASS'] ?? 'Admin#12345';
+const kitPasswords = {'Admin#12345', 'Rohan#12345', 'Hpcl#12345', 'Legacy#12345'};   // the kit's published passwords: the app asks for a new one
+bool expectMustChange(List<String> seed) => seed[1] != fxPass && (seed[0] != 'superadmin' || kitPasswords.contains(seed[1]));
 
 // ── shapes (docs/api-contract.md). Type codes: s=string, i=int, n=num, b=bool, l=list, m=map, ?=nullable, *=any ──────────
 const userShape = {

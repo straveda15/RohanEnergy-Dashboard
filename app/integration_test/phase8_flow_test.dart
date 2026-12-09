@@ -23,7 +23,9 @@ import 'package:portal/features/shell/live_updates.dart' show pollIntervalProvid
 import 'package:portal/main.dart' show noRetry;
 import 'package:portal/router.dart';
 
-const sa = ['superadmin', 'Admin#12345', 'rohan'];
+/// superadmin's dev password: the kit's (the app then asks for a new one first, put back at the end), unless --dart-define=SA_PASS=… says otherwise.
+const sa = ['superadmin', String.fromEnvironment('SA_PASS', defaultValue: 'Admin#12345'), 'rohan'];
+const saForced = String.fromEnvironment('SA_PASS') == '';
 
 class FakeSource implements FileSource {
   PickedFile? next;
@@ -105,11 +107,13 @@ void main() {
     await t.enterText(find.byKey(const Key('login-username')), sa[0]);
     await t.enterText(find.byKey(const Key('login-password')), sa[1]);
     await t.tap(find.byKey(const Key('login-submit')));
-    await pumpUntil(t, find.byKey(const Key('forced-change-notice')));
-    await t.enterText(find.byKey(const Key('pw-current')), sa[1]);
-    await t.enterText(find.byKey(const Key('pw-new')), temp);
-    await t.enterText(find.byKey(const Key('pw-repeat')), temp);
-    await t.tap(find.byKey(const Key('pw-submit')));
+    if (saForced) {
+      await pumpUntil(t, find.byKey(const Key('forced-change-notice')));
+      await t.enterText(find.byKey(const Key('pw-current')), sa[1]);
+      await t.enterText(find.byKey(const Key('pw-new')), temp);
+      await t.enterText(find.byKey(const Key('pw-repeat')), temp);
+      await t.tap(find.byKey(const Key('pw-submit')));
+    }
     await pumpUntil(t, find.byKey(const Key('tab-more')), gone: find.byKey(const Key('forced-change-notice')));
     final api = container.read(apiClientProvider);
     final router = container.read(routerProvider);
@@ -315,7 +319,7 @@ void main() {
         if (made != null) await api.post('orders.php', {'action': 'delete', 'id': made});
       }
     } finally {
-      await api.post('auth.php', {'action': 'change_password', 'current_password': temp, 'new_password': sa[1]}); // the seed password back
+      if (saForced) await api.post('auth.php', {'action': 'change_password', 'current_password': temp, 'new_password': sa[1]}); // the seed password back
     }
   });
 }

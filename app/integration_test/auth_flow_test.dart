@@ -12,9 +12,13 @@ import 'package:portal/features/shell/page_registry.dart';
 import 'package:portal/features/shell/home_shell.dart';
 import 'package:portal/main.dart' show noRetry;
 
+/// superadmin's dev password: the kit's, unless --dart-define=SA_PASS=… says otherwise (docs/TEST-ACCOUNTS.md).
+const saPass = String.fromEnvironment('SA_PASS', defaultValue: 'Admin#12345');
+const kitPasswords = {'Admin#12345', 'Rohan#12345', 'Hpcl#12345', 'Legacy#12345'};   // the kit's published passwords: the app asks for a new one
+
 /// [username, password, tab, role] as in main/tools/contract_check.
 const accounts = <List<String>>[
-  ['superadmin', 'Admin#12345', 'rohan', 'admin'],
+  ['superadmin', saPass, 'rohan', 'admin'],
   ['cz_manager', 'Legacy#12345', 'rohan', 'legacy'],
   ['rohan_c1', 'Rohan#12345', 'rohan', 'rohan_zone'],
   ['rohan_c2', 'Rohan#12345', 'rohan', 'rohan_zone'],
@@ -97,7 +101,7 @@ void main() {
       await pumpUntil(t, signedIn(), gone: loginButton);
       final s = container.read(sessionProvider).value as AuthSignedIn;
       expect(s.session.pages.map((p) => p.id).toList(), expectedPages[a[3]], reason: 'server pages = web tabs');
-      final mustChange = a[1] != 'Fixture#2026';
+      final mustChange = a[1] != 'Fixture#2026' && (a[0] != 'superadmin' || kitPasswords.contains(a[1]));
       expect(s.session.mustChangePassword, mustChange);
 
       if (mustChange) {

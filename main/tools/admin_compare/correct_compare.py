@@ -6,6 +6,7 @@ or the exact request it sends.
 Makes a few pending orders placed by the outlet login (HPCL orders: rate mode) and uses the pending Rohan orders of the dev data (FOC mode).
 usage: correct_compare.py [--seed N] [--cases N] [--keep]   exit code 0 = identical"""
 import argparse, copy, json, os, random, subprocess, sys, tempfile
+SA_PASS = os.environ.get('SA_PASS', 'Admin#12345')   # superadmin's dev password: the kit's, unless SA_PASS says otherwise (docs/TEST-ACCOUNTS.md)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from portal import BASE, session, call, webrun
 
@@ -14,7 +15,7 @@ ap.add_argument('--stock', action='store_true', help='switch stock limits on (ra
 A = ap.parse_args()
 rnd = random.Random(A.seed)
 
-adm, csrf = session('superadmin', 'Admin#12345', 'rohan')
+adm, csrf = session('superadmin', SA_PASS, 'rohan')
 meta = call(adm, {'action': 'meta'})[1]
 items = meta['items']
 prods = {p['name']: p for p in meta['products']}
@@ -67,7 +68,7 @@ def gen_actions(oid):
 
 cases = [{'id': oid, 'actions': gen_actions(oid)} for oid in targets][:A.cases]
 work = tempfile.mkdtemp(prefix='correct_compare_')
-web = webrun('superadmin', 'Admin#12345', 'rohan', 'web_correct.js', {'cases': cases}, work)
+web = webrun('superadmin', SA_PASS, 'rohan', 'web_correct.js', {'cases': cases}, work)
 
 # the app's way: texts of the form, sent to quote with the box typed in; the boxes the server works out are taken from its answer
 LINE_KEYS = ['qty', 'foc', 'rate', 'final', 'gst', 'vol', 'amount', 'gst_amount', 'list_rate', 'foc_note', 'calc_note', 'over_error', 'min_error', 'ctn_note', 'available', 'manual']

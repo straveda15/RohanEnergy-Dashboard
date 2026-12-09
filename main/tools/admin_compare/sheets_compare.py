@@ -4,20 +4,21 @@ and FOC list files with SheetJS and reads them with its own code (bulkRead: the 
 bytes (orders.php bulk with the file, foc_read). Rows and refusal messages must be equal. Includes the server's own bulk order format, filled in.
 usage: sheets_compare.py [--seed N] [--n N] [--nfoc N]   exit 0 = identical"""
 import argparse, base64, json, os, sys, tempfile
+SA_PASS = os.environ.get('SA_PASS', 'Admin#12345')   # superadmin's dev password: the kit's, unless SA_PASS says otherwise (docs/TEST-ACCOUNTS.md)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from portal import session, call, webrun
 
 ap = argparse.ArgumentParser(); ap.add_argument('--seed', type=int, default=1); ap.add_argument('--n', type=int, default=60); ap.add_argument('--nfoc', type=int, default=40)
 A = ap.parse_args()
-op, csrf = session('superadmin', 'Admin#12345', 'rohan')
+op, csrf = session('superadmin', SA_PASS, 'rohan')
 pid = call(op, {'action': 'foc_page'})[1]['cards'][0]['pid']
 extra = []
-for u, p, org in (('fx_rohan_ro', 'Fixture#2026', 'rohan'), ('superadmin', 'Admin#12345', 'rohan')):
+for u, p, org in (('fx_rohan_ro', 'Fixture#2026', 'rohan'), ('superadmin', SA_PASS, 'rohan')):
     o2, _ = session(u, p, org)
     st, by, hd = call(o2, {'action': 'bulk_template'}, raw=True)
     if st == 200: extra.append({'kind': 'bulk', 'name': f'Bulk Order Format ({u}).xlsx', 'b64': base64.b64encode(by).decode()})
 work = tempfile.mkdtemp(prefix='sheets_compare_')
-web = webrun('superadmin', 'Admin#12345', 'rohan', 'web_sheets.js', {'seed': A.seed, 'n': A.n, 'nfoc': A.nfoc, 'focPid': pid, 'extra': extra, 'saps': ['41000048', '41000049']}, work)
+web = webrun('superadmin', SA_PASS, 'rohan', 'web_sheets.js', {'seed': A.seed, 'n': A.n, 'nfoc': A.nfoc, 'focPid': pid, 'extra': extra, 'saps': ['41000048', '41000049']}, work)
 bad = 0
 for w in web:
     by = base64.b64decode(w['b64'])

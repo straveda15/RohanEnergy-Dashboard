@@ -4,6 +4,7 @@ the order page / review figures (get&figures=1) for four roles, the Edit Tax Inv
 Set prices (prices_form, set_prices with the DLP), the Inventory page's minimum hints (min_hint), and the FOC page (foc_page, foc_view, foc_template).
 Changes made to compare a Save are put back. usage: misc_compare.py [--seed N] [--only figures,invoice,prices,minimum,foc]   exit 0 = identical"""
 import argparse, base64, json, os, random, re, subprocess, sys, tempfile
+SA_PASS = os.environ.get('SA_PASS', 'Admin#12345')   # superadmin's dev password: the kit's, unless SA_PASS says otherwise (docs/TEST-ACCOUNTS.md)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from portal import HERE, session, call, webrun
 
@@ -15,7 +16,7 @@ def diff(where, a, b):
     global bad, n
     n += 1
     if a != b: bad += 1; print(f'{where}: web {a!r}  server {b!r}')
-USERS = {'superadmin': ('Admin#12345', 'rohan'), 'fx_hsuper': ('Fixture#2026', 'hpcl'), 'fx_rohan_ro': ('Fixture#2026', 'rohan'), '41000048': ('Fixture#2026', 'sap')}
+USERS = {'superadmin': (SA_PASS, 'rohan'), 'fx_hsuper': ('Fixture#2026', 'hpcl'), 'fx_rohan_ro': ('Fixture#2026', 'rohan'), '41000048': ('Fixture#2026', 'sap')}
 S = {u: session(u, *USERS[u]) for u in USERS}
 
 if 'figures' in ONLY:

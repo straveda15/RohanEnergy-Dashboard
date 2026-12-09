@@ -2,8 +2,9 @@
 """ro_compare: the RO Report's view (orders.php ro_report&view=1) and Excel (ro_report_xlsx) against the web's own drawRoReport / rrDownload, for several
 roles, filters and date ranges, on the local dev portal. macOS only. Exit code 0 = identical."""
 import http.cookiejar, json, os, re, subprocess, sys, tempfile, urllib.parse, urllib.request, zipfile
+SA_PASS = os.environ.get('SA_PASS', 'Admin#12345')   # superadmin's dev password: the kit's, unless SA_PASS says otherwise (docs/TEST-ACCOUNTS.md)
 HERE = os.path.dirname(os.path.abspath(__file__)); SITE = os.path.normpath(os.path.join(HERE, '..', '..', 'site')); BASE = 'http://127.0.0.1:8100/'
-USERS = [('superadmin', 'Admin#12345', 'rohan'), ('rohan_c1', 'Rohan#12345', 'rohan'), ('hpcl_c1', 'Hpcl#12345', 'hpcl'), ('fx_hsuper', 'Fixture#2026', 'hpcl')]
+USERS = [('superadmin', SA_PASS, 'rohan'), ('rohan_c1', 'Rohan#12345', 'rohan'), ('hpcl_c1', 'Hpcl#12345', 'hpcl'), ('fx_hsuper', 'Fixture#2026', 'hpcl')]
 
 def session(u, p, org):
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))

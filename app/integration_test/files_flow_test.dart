@@ -27,7 +27,8 @@ import 'package:portal/router.dart';
 
 const placer = ['fx_rohan_ro', 'Fixture#2026', 'rohan'];
 const approver = ['fx_hsuper', 'Fixture#2026', 'hpcl'];
-const superadmin = ['superadmin', 'Admin#12345', 'rohan'];
+/// superadmin's dev password: the kit's, unless --dart-define=SA_PASS=… says otherwise (docs/TEST-ACCOUNTS.md).
+const superadmin = ['superadmin', String.fromEnvironment('SA_PASS', defaultValue: 'Admin#12345'), 'rohan'];
 const sap = '41000048';
 
 class FakeSource implements FileSource {
