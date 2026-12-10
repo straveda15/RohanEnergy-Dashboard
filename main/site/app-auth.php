@@ -183,7 +183,8 @@ function appPages(array $u): array {
     $rohanSuper = $role === 'superadmin' && $org !== 'hpcl';
 
     // the pages of the original portal (index.html)
-    $base = $role === 'entry' ? ['dashboard', 'rawdata', 'mis', 'entry'] : ['dashboard', 'rawdata', 'mis'];
+    // (a Data Entry operator: Data Entry first - the web opens on that tab for them, and the app opens on the first page)
+    $base = $role === 'entry' ? ['entry', 'dashboard', 'rawdata', 'mis'] : ['dashboard', 'rawdata', 'mis'];
     if ($rohanSuper && $role !== 'entry') $base[] = 'admin';
     if (!$kind) return array_map(fn($id) => ['id' => $id, 'label' => $L[$id]], $base);   // no order access: hidden_pages are not applied (as on the web)
 

@@ -3,6 +3,9 @@ import '../dash/dash_page.dart';
 import '../mis/mis_page.dart';
 import '../admin/inventory_page.dart';
 import '../admin/perms_page.dart';
+import '../admintab/admin_tab_page.dart';
+import '../entry/entry_page.dart';
+import '../entry/entry_watch.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -53,7 +56,9 @@ class HomeShell extends ConsumerWidget {
     // the web's badges (orders.js refreshMeta): My Orders = pending orders, Approvals = waiting for this user's decision, Returns = return requests
     // waiting for this user's decision. LiveUpdates reads them again every 10 s, like the web.
     final meta = pages.any((p) => const {'myorders', 'approvals', 'returns'}.contains(p.id)) ? ref.watch(ordersMetaProvider).value : null;
-    final badge = {'myorders': meta?.counts.pending.count ?? 0, 'approvals': meta?.awaiting.count ?? 0, 'returns': meta?.ret.awaiting ?? 0};
+    // Admin = entries of Data Entry operators waiting for approval (index.html pending-badge; EntryWatch reads it every 60 s)
+    final badge = {'myorders': meta?.counts.pending.count ?? 0, 'approvals': meta?.awaiting.count ?? 0, 'returns': meta?.ret.awaiting ?? 0,
+      'admin': pages.any((p) => p.id == 'admin') ? ref.watch(entryPendingProvider) : 0};
     final moreCount = menu.more.fold<int>(0, (t, p) => t + (badge[p.id] ?? 0));
 
     return Scaffold(
@@ -64,7 +69,7 @@ class HomeShell extends ConsumerWidget {
           IconButton(key: const Key('open-account'), tooltip: 'Account', icon: const Icon(Icons.account_circle_outlined), onPressed: () => context.push('/account')),
         ],
       ),
-      body: current != null ? pageBody(current) : MorePage(pages: menu.more, user: s.session.user, badges: badge),
+      body: EntryWatch(child: current != null ? pageBody(current) : MorePage(pages: menu.more, user: s.session.user, badges: badge)),
       bottomNavigationBar: NavigationBar(
         selectedIndex: selected,
         onDestinationSelected: (i) => context.go(i < tabs.length ? '/home/${tabs[i].id}' : '/home/more'),
@@ -138,6 +143,8 @@ Widget pageBody(AppPage p) => switch (p.id) {
       'dashboard' => const DashboardPage(),
       'rawdata' => const RawDataPage(),
       'mis' => const MisPage(),
+      'entry' => const DataEntryPage(),
+      'admin' => const AdminTabPage(),
       'neworder' => const NewOrderPage(),
       'myorders' || 'approvals' || 'allorders' => OrderListPage(key: ValueKey(p.id), page: p.id),
       'returns' => const ReturnsPage(),
