@@ -84,7 +84,10 @@ void main() {
     await t.enterText(find.byKey(const Key('login-username')), user[0]);
     await t.enterText(find.byKey(const Key('login-password')), user[1]);
     await t.tap(find.byKey(const Key('login-submit')));
-    await pumpUntil(t, find.byKey(const Key('order-sap')), gone: find.byKey(const Key('login-submit')));
+    // since Phase 10 the first tab is the Dashboard (the server's page order): open New Order
+    await pumpUntil(t, find.byKey(const Key('tab-neworder')), gone: find.byKey(const Key('login-submit')));
+    await t.tap(find.byKey(const Key('tab-neworder')));
+    await pumpUntil(t, find.byKey(const Key('order-sap')));
   }
 
   final list = find.descendant(of: find.byKey(const Key('new-order-list')), matching: find.byType(Scrollable)).first;
@@ -268,7 +271,8 @@ void main() {
     expect(drop.dropped, isTrue);
     expect(container.read(newOrderProvider).uncertain, isTrue);
     await show(t, find.byKey(const Key('form-error')));
-    expect(find.textContaining('the order will not be saved twice'), findsOneWidget);
+    // the message is in the form (on Android the page can move after the scroll: look offstage too)
+    expect(t.widget<Text>(find.descendant(of: find.byKey(const Key('form-error'), skipOffstage: false), matching: find.byType(Text), skipOffstage: false)).data, contains('the order will not be saved twice'));
     expect(await ordersWith('$marker drop', 'pending'), hasLength(1), reason: 'the server did save it');
 
     await show(t, find.byKey(const Key('submit-order')));

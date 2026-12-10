@@ -387,11 +387,28 @@ New (app-only, `site/app-users.php`, loaded by auth.php; copies of orders.js's d
 
 Checked by `main/tools/admin_compare/users_compare.py` (the real web pages in WebKit; 0 differences) and by the contract check (per role; `--e2e-only phase9`).
 
+### 6.6g Dashboard, Raw Data and MIS (Phase 10, implemented 9-10 Dec 2026). Captured: yes
+Used as they are (no change; the app sends the web's bodies): `api.php audit_log` (limit 20: the Dashboard's "Recent activity"), `mis.php` `get` (sheet, page, per 100, sort, month, zone, state, q, lists, pivots), `ver`, `outlet`, `save_row` (id, f, ver), `delete_row`, `delete_rows` (ids, or all + the filter), `download` (the workbook), `import` (rows, mode replace | append, name).
+New (app-only; the web's requests answer exactly as before):
+- **`api.php`** (`site/app-dash.php`; read only; every action takes `f`, the filters as JSON: m months, z zones, s states, r regional offices, i items, os order statuses, ps, q search; a month that is not in the data is dropped). The server reads what "sales" gives this user (same rows, same column access: `salesPayload()`, which "sales" now also uses) and works the page out as the web's browser does:
+  - **`dash_view`**: `filters` (options and labels), `selected`, `active_month`, `month_label`, `metrics` (tiles: key, label, value, sub, tone, the Excel key / arg), `targets`, `mom`, `charts` (daily / cumulative, state, product, product by day, regional office, trend, heatmap: labels, series, colours, tips), `top` (outlets), `orders`, `raw_count`, `raw_count_text`, `rev`, `sig`.
+  - **`dash_sig`**: {sig} only: the app checks it every 60 s and reloads when it changes (the web's 60 s refresh).
+  - **`raw_view`** (sort, dir 1 | -1, limit; 300 by default): the Raw Data table: columns the user may see, rows as the web writes them, count, the "Show more" state.
+  - **`outlet_dive`** (name): the outlet details window (meta, cards, rows).
+  - **`dash_csv`** (kind = raw for Raw Data): the CSV the web downloads (BOM, same name).
+  - **`dash_report`** (key, arg): the web's Excel reports (`dash-reports.js`): mtd, item (arg = the item), outlets, proj, transit, delivered, targets, mom, daily, state, product, productDaily, ro, trend, heatmap, top, data, full. 422 "Unknown report." for another key.
+  - **`exec_html`**: {html, title, parts}: the Executive Summary page the web prints, and the same page as data (`parts`: title, sub, brand, kpis [{label, value}], targets [{scope, target, actual, pct, tone green | orange | red}], zones / states [{name, vol, share}], top [{rank, outlet, state, ro, vol}], footer; texts as the page shows them). The app draws `HPCL_DEF_Executive_Summary.pdf` from `parts` (turning the HTML into a PDF through a WebView never finished on Android).
+- **`orders.php dash_pending_xlsx`**: the Dashboard's "Orders pending approval" Excel (the same list the web reads with `list&status=pending`); allowed to the HPCL Super Admin like `list`.
+- **`mis.php read_upload`** (POST multipart `file`, csrf; MIS editors only, else 403): the Excel / CSV read as mis.js reads it in the browser (`site/app-mis.php`): {file, sheet, sheets, rows, skipped, months, missing, view (the texts of the import window)}. 422 with the web's words (not an Excel file, larger than 15 MB, no sheet with the MIS columns, no row with a valid date, too many rows). Nothing is saved: the app then sends the rows with the web's `import`.
+- The Dashboard, Executive Summary and Raw Data PDFs are made on the phone from these answers (data, not a screenshot of the page).
+
+Checked by `main/tools/admin_compare/dash_compare.py` (8,859 comparisons) and `mis_compare.py` (247): the real web page in WebKit against the server, 0 differences; and by the contract check (per role; anonymous calls refused with 401).
+
 ### 6.6a Still to come (later phases)
 Push sending (moved to Phase 12 on 4 Dec 2026, the user's decision; `device_register` already stores the phones). The Admin tab's pending-entries badge (`api.php pending_count`) comes with that tab (Phase 11).
 
 ### 6.7 Deploying to cPanel (when you decide to)
-Upload: `app-auth.php`, `app.php`, `app-js.php`, `app-docs.php`, `app-docs-fonts.php`, `app-docs-qr.php`, `app-sheet.php`, `app-report.php`, `app-orders.php`, `app-users.php` (new), `auth.php`, `orders.php`, `api.php`, `mis.php`, `.htaccess` (changed). Nothing else (`tools/` stays on the Mac). The four new tables create themselves on first use (or run the files in `main/db/migrations/` once in phpMyAdmin). **Do not** set `APP_TEST_HOOKS` in the live `config.php`. Then test the web for every role and run the contract check against staging (`--allow-host`).
+Upload: `app-auth.php`, `app.php`, `app-js.php`, `app-docs.php`, `app-docs-fonts.php`, `app-docs-qr.php`, `app-sheet.php`, `app-report.php`, `app-orders.php`, `app-users.php`, `app-dash.php` (new), `app-mis.php` (new), `auth.php`, `orders.php`, `api.php`, `mis.php`, `.htaccess` (changed). Nothing else (`tools/` stays on the Mac). The four new tables create themselves on first use (or run the files in `main/db/migrations/` once in phpMyAdmin). **Do not** set `APP_TEST_HOOKS` in the live `config.php`. Then test the web for every role and run the contract check against staging (`--allow-host`).
 
 ## 7. Not in the app yet (later phases)
-`api.php` (dashboard / raw data / data entry / Admin tab: Phases 10-11) · `mis.php` (Phase 10).
+`api.php` data entry and the Admin tab (Phase 11).

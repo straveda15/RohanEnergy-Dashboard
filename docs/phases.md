@@ -1,6 +1,6 @@
 # Rohan Portal mobile app: phases and progress
 
-Last updated: **8 Dec 2026** (Phase 8 approved; Phase 9 done on simulators, awaiting your approval). Updated at the end of every phase. Goal: a Flutter version of the web portal with ALL its features (same features, no new ones), on Android and iOS, using the existing PHP backend with small additive changes.
+Last updated: **10 Dec 2026** (Phase 9 approved; Phase 10 done on simulators, awaiting your approval). Updated at the end of every phase. Goal: a Flutter version of the web portal with ALL its features (same features, no new ones), on Android and iOS, using the existing PHP backend with small additive changes.
 
 | Phase | What | Status | Done |
 |---|---|---|---|
@@ -13,13 +13,13 @@ Last updated: **8 Dec 2026** (Phase 8 approved; Phase 9 done on simulators, awai
 | 6 | Documents and live badges | **Complete** (approved 4 Dec 2026; real phones: Phase 12) | 100% |
 | 7 | SAP Numbers, RO Report and people pages | **Complete** (approved 4 Dec 2026; real phones: Phase 12) | 100% |
 | 8 | Order administration (Super Admin and settings) | **Complete** (approved 8 Dec 2026; real phones: Phase 12) | 100% |
-| 9 | Users & Zones, Outlet Profiles, Regional Officers | **Complete on simulators, awaiting your approval** | 100% |
-| 10 | Dashboard, Raw Data and MIS | Not started | 0% |
+| 9 | Users & Zones, Outlet Profiles, Regional Officers | **Complete** (approved 9 Dec 2026; real phones: Phase 12) | 100% |
+| 10 | Dashboard, Raw Data and MIS | **Complete on simulators, awaiting your approval** | 100% |
 | 11 | Data Entry and the Admin tab (sales entries) | Not started | 0% |
 | 12 | Push notifications, hardening, real phones and pilot | Not started | 0% |
 
 **Goal changed on 3 Dec 2026: every feature of the web portal goes into the app** (it was: the order flow first, the rest only if the client asks).
-Overall: phases 0-9 are done; by effort about 65% of the whole.
+Overall: phases 0-10 are done; by effort about 77% of the whole.
 
 ---
 
@@ -117,7 +117,7 @@ Overall: phases 0-9 are done; by effort about 65% of the whole.
 - [x] Exit (simulators): iOS + Android, as the Super Admin through the app's screens: a pending order's FOC corrected (the review figures shown), the minimum, a permission, a FOC row, a Tax Invoice correction and "Put back as generated", a price set by its DLP, a bulk upload (draft); each read back from the server the web uses, all put back. All earlier suites pass again; CI green (run 47340909795)
 - Real phones (Files / Drive pickers for the bulk and FOC sheets, the big FOC chart on a small screen): **Phase 12**
 
-## Phase 9: Users & Zones, Outlet Profiles, Regional Officers. Complete on simulators, awaiting approval
+## Phase 9: Users & Zones, Outlet Profiles, Regional Officers. Complete (approved 9 Dec 2026)
 - [x] Same approach as Phases 6-8: the **server** works out what the web's pages show (new `site/app-users.php`: users_view, user_form, officer_read / officer_import / officer_logins_xlsx, outlet_view / outlet_hint / outlet_read / outlet_logins_xlsx); accounts are made, changed and removed with the web's **own** auth.php actions, so the rules of who may manage whom stay in one place
 - [x] Users & Zones (Super Admins): zone cards, every Zone Officer with the Regional Officers under them (search, organisation / zone filters, open / close all), Super Admins; add / edit a Zone Officer (organisation, zones and the regions left out, page access, e-mail, mobile, new username; the "move N Regional Officers" warning), a Regional Officer under any Zone Officer (region, sales areas), a Super Admin (Rohan Energy Super Admin only: type, the states it approves, page access); readable passwords (eye, copy), Reset password, Remove; convert to sales areas
 - [x] Officer import from Excel: the file read by the server as the web reads it, the level of each sheet, organisation, sales areas by sheet / whole region, the check before creating (only the newest check is shown while choices change), Create, the logins workbook
@@ -126,15 +126,20 @@ Overall: phases 0-9 are done; by effort about 65% of the whole.
 - [x] Not here: **column access** (the web edits it on the Admin tab: Phase 11)
 - [x] Proof: the real web pages run in WebKit against the server: Users & Zones 132, Regional Officers 28, the forms 144, the officer import 144, Outlet Profiles 429 comparisons: 0 differences; contract check 11,394 / 0 incl. Phase 9 e2e (a Zone Officer, a Regional Officer by it, page access off, password reset, refusals, an HPCL Super Admin with 2 states, a Rohan Super Admin renaming itself keeps this sign-in / the other device must sign in again, an outlet profile signs in on the SAP No. tab, a real officer import and its logins workbook)
 - [x] Exit (simulators): iOS (iPhone 17) + Android (a second emulator, Phase9_Test), through the app's screens: the Rohan Super Admin adds an HPCL Zone Officer and resets its password; that officer signs in to the app (the same pages as the web), adds a Regional Officer and an outlet profile, deletes the profile; each new account signs in on the web and in the app with the same pages; the server refuses the Zone Officer removing a Super Admin; everything removed
-- [ ] Earlier simulator suites (phases 2-8) not re-run: they sign in as `superadmin` with the seed password, which someone changed by hand on 8 Dec at 14:04 (see the report). The 88 unit / widget tests all pass
+- [x] Earlier simulator suites (phases 2-8): re-run in Phase 10 with the new `superadmin` password from `SA_PASS` (see Phase 10)
 - Real phones (Files / Drive pickers for the officer and outlet sheets, the long user lists on a small screen): **Phase 12**
 
-## Phase 10: Dashboard, Raw Data and MIS. Not started
-- [ ] Dashboard: the figures, the six charts (daily, cumulative, by product, by state, by region, trend / heatmap), top outlets, target progress, zone / state breakdowns, filters (months, products, status...), notes / notifications
-- [ ] Exports: Dashboard CSV / PDF, Executive PDF, the Excel reports (`dash-reports.js`: summary, state, product, RO, daily, trend, heatmap)
-- [ ] Raw Data: the table with filters, search, the user's column permissions, CSV / PDF export
-- [ ] MIS: the four sheets (data + three pivot reports), edit / add / delete rows (who may), import, Excel download (the original workbook)
-- Exit: every figure equals the web's for the same filters and role
+## Phase 10: Dashboard, Raw Data and MIS. Complete on simulators, awaiting approval
+- [x] Same approach as Phases 6-9: the **server** works out what the web's pages show (new `site/app-dash.php`: dash_view, dash_sig, raw_view, outlet_dive, dash_csv, dash_report, exec_html; `site/app-mis.php`: the MIS Excel read as mis.js reads it). The app draws the server's answers; MIS editing uses mis.php as it is
+- [x] Dashboard: filters (months, zones, states, regional offices, products, order / payment status, search; Reset), the tiles (each with its Excel), target progress, month-over-month, the charts (cumulative daily by state, by state, by product, product by day, by Regional Office, daily trend, state x month heatmap), top outlets, the data table, outlet details, recent activity; the web's 60 s refresh (only when the figures changed)
+- [x] Exports: Dashboard CSV and PDF, the Executive Summary PDF, the full Excel report and every tile / chart Excel (`dash-reports.js`), the "Orders pending approval" Excel. The PDFs are made on the phone from the server's data (not a picture of the page)
+- [x] Raw Data: the table with the user's columns, the same filters and search, sort by a heading, "Show 500 more" / "Show all", outlet details, CSV / Excel / PDF
+- [x] MIS: the four sheets (Data, Region / SA / State wise, Secondary RO_BZR wise), month / zone / state filters, search, sort, pager; for editors (Super Admin, Rohan Energy officers): Edit, tap a field to change it (saved at once with the web's checks and the row's version), + Add row, delete one / selected / all that match; Upload Excel (read on the server, the web's import window, Replace asks first, Add); Download Excel (the workbook); the change log; the web's 20 s check for changes by others. HPCL: view and download only
+- [x] The bottom bar: with Dashboard and Raw Data built, **Dashboard is the first tab** for everyone who has it (the server's page order) and pages such as Approvals moved into More; More shows the sum of its pages' badges
+- [x] Proof: the real web page run in WebKit against the server: Dashboard / Raw Data / exports 8,859 comparisons, the MIS upload reading 247: 0 differences; contract check 13,860 / 0 (all roles, cookie + token; anonymous refused)
+- [x] Exit (simulators): iOS (iPhone 17) + Android (Phase9_Test), through the app's screens: the Rohan Super Admin's tiles = the web's; the newest month picked: tiles, targets and row count = the web's; every export opened (Excel, CSV with the web's header, Executive Summary and Dashboard PDFs, Raw Data CSV / Excel / PDF); Raw Data sort, show more, outlet details; MIS totals, title, pager, a pivot's grand total; a row added and two fields typed (checked on the web), deleted; a 2-row CSV uploaded (Add) and deleted; the Excel downloaded; an HPCL Super Admin: its own tiles = the web's, MIS view only with its totals. Nothing left behind
+- [x] Earlier simulator suites (phases 2-9) again, iOS + Android, with `superadmin`'s new password from `SA_PASS`: all pass. Updated for the new first tab (order_flow, lifecycle open New Order after signing in) and order_flow's connection-drop check reads the message even when the page has just moved (Android)
+- Real phones (the charts and big tables on a small screen, Files / Drive pickers for the MIS upload, saving the PDFs / Excel files): **Phase 12**
 
 ## Phase 11: Data Entry and the Admin tab. Not started
 - [ ] Data Entry (the "entry" role): add a sales entry, Excel template / upload, "My submissions" (edit / delete while pending)

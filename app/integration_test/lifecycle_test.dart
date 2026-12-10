@@ -100,6 +100,8 @@ void main() {
   testWidgets('place -> reject -> edit & resubmit -> approve -> payment rejected -> confirmed, through the app; = the same flow on the web', (t) async {
     // 1. the Regional Officer places and submits the order
     await signIn(t, placer);
+    await t.tap(find.byKey(const Key('tab-neworder')));   // since Phase 10 the first tab is the Dashboard
+    await pumpUntil(t, find.byKey(const Key('new-order-list')));
     final list = find.descendant(of: find.byKey(const Key('new-order-list')), matching: find.byType(Scrollable)).first;
     Future<void> show(Finder f) async {
       if (f.evaluate().isEmpty) await t.scrollUntilVisible(f, 300, scrollable: list);
