@@ -434,11 +434,33 @@ class _EditSheetState extends State<_EditSheet> {
   }
 
   @override
+  // the title and the buttons stay at the top; the fields scroll under them (all built: a sheet holds twenty at most)
   Widget build(BuildContext context) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-        child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 16, 16, 24), children: [
-          Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          const SizedBox(height: 12),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+            child: Row(children: [
+              Expanded(child: Text(widget.title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+              const SizedBox(width: 8),
+              FilledButton(
+                key: const Key('edit-save'),
+                onPressed: () => Navigator.pop(context, {for (final e in _t.entries) e.key: e.value.text, ..._v}),
+                child: Text(widget.button),
+              ),
+            ]),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _fields()),
+            ),
+          ),
+        ]),
+      );
+
+  List<Widget> _fields() => [
           for (final f in widget.fields) ...[
             if (f.options != null)
               DropdownButtonFormField<String>(
@@ -458,17 +480,7 @@ class _EditSheetState extends State<_EditSheet> {
               ),
             const SizedBox(height: 10),
           ],
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-            const SizedBox(width: 8),
-            FilledButton(
-              key: const Key('edit-save'),
-              onPressed: () => Navigator.pop(context, {for (final e in _t.entries) e.key: e.value.text, ..._v}),
-              child: Text(widget.button),
-            ),
-          ]),
-        ]),
-      );
+        ];
 }
 
 /// The web's prompt window (showModal with a text box): the text typed, or null (Cancel). An empty box is refused ("This field is required").
