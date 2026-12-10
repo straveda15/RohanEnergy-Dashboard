@@ -1,6 +1,6 @@
 # Rohan Portal mobile app: phases and progress
 
-Last updated: **10 Dec 2026** (Phase 9 approved; Phase 10 done on simulators, awaiting your approval). Updated at the end of every phase. Goal: a Flutter version of the web portal with ALL its features (same features, no new ones), on Android and iOS, using the existing PHP backend with small additive changes.
+Last updated: **10 Dec 2026** (Phase 10 approved; Phase 11 done on simulators, awaiting your approval). Updated at the end of every phase. Goal: a Flutter version of the web portal with ALL its features (same features, no new ones), on Android and iOS, using the existing PHP backend with small additive changes.
 
 | Phase | What | Status | Done |
 |---|---|---|---|
@@ -14,12 +14,12 @@ Last updated: **10 Dec 2026** (Phase 9 approved; Phase 10 done on simulators, aw
 | 7 | SAP Numbers, RO Report and people pages | **Complete** (approved 4 Dec 2026; real phones: Phase 12) | 100% |
 | 8 | Order administration (Super Admin and settings) | **Complete** (approved 8 Dec 2026; real phones: Phase 12) | 100% |
 | 9 | Users & Zones, Outlet Profiles, Regional Officers | **Complete** (approved 9 Dec 2026; real phones: Phase 12) | 100% |
-| 10 | Dashboard, Raw Data and MIS | **Complete on simulators, awaiting your approval** | 100% |
-| 11 | Data Entry and the Admin tab (sales entries) | Not started | 0% |
+| 10 | Dashboard, Raw Data and MIS | **Complete** (approved 10 Dec 2026; real phones: Phase 12) | 100% |
+| 11 | Data Entry and the Admin tab (sales entries) | **Complete on simulators, awaiting your approval** | 100% |
 | 12 | Push notifications, hardening, real phones and pilot | Not started | 0% |
 
 **Goal changed on 3 Dec 2026: every feature of the web portal goes into the app** (it was: the order flow first, the rest only if the client asks).
-Overall: phases 0-10 are done; by effort about 77% of the whole.
+Overall: phases 0-11 are done; by effort about 85% of the whole.
 
 ---
 
@@ -129,7 +129,7 @@ Overall: phases 0-10 are done; by effort about 77% of the whole.
 - [x] Earlier simulator suites (phases 2-8): re-run in Phase 10 with the new `superadmin` password from `SA_PASS` (see Phase 10)
 - Real phones (Files / Drive pickers for the officer and outlet sheets, the long user lists on a small screen): **Phase 12**
 
-## Phase 10: Dashboard, Raw Data and MIS. Complete on simulators, awaiting approval
+## Phase 10: Dashboard, Raw Data and MIS. Complete (approved 10 Dec 2026)
 - [x] Same approach as Phases 6-9: the **server** works out what the web's pages show (new `site/app-dash.php`: dash_view, dash_sig, raw_view, outlet_dive, dash_csv, dash_report, exec_html; `site/app-mis.php`: the MIS Excel read as mis.js reads it). The app draws the server's answers; MIS editing uses mis.php as it is
 - [x] Dashboard: filters (months, zones, states, regional offices, products, order / payment status, search; Reset), the tiles (each with its Excel), target progress, month-over-month, the charts (cumulative daily by state, by state, by product, product by day, by Regional Office, daily trend, state x month heatmap), top outlets, the data table, outlet details, recent activity; the web's 60 s refresh (only when the figures changed)
 - [x] Exports: Dashboard CSV and PDF, the Executive Summary PDF, the full Excel report and every tile / chart Excel (`dash-reports.js`), the "Orders pending approval" Excel. The PDFs are made on the phone from the server's data (not a picture of the page)
@@ -141,10 +141,15 @@ Overall: phases 0-10 are done; by effort about 77% of the whole.
 - [x] Earlier simulator suites (phases 2-9) again, iOS + Android, with `superadmin`'s new password from `SA_PASS`: all pass. Updated for the new first tab (order_flow, lifecycle open New Order after signing in) and order_flow's connection-drop check reads the message even when the page has just moved (Android)
 - Real phones (the charts and big tables on a small screen, Files / Drive pickers for the MIS upload, saving the PDFs / Excel files): **Phase 12**
 
-## Phase 11: Data Entry and the Admin tab. Not started
-- [ ] Data Entry (the "entry" role): add a sales entry, Excel template / upload, "My submissions" (edit / delete while pending)
-- [ ] Admin tab (Rohan Super Admin): the queue of pending entries (approve / reject / edit), all entries (edit / delete), import, audit log, targets, notes, column permissions
-- Exit: entries made and approved in the app = the same on the web
+## Phase 11: Data Entry and the Admin tab. Complete on simulators, awaiting approval
+- [x] Same approach as Phases 6-10: the **server** works out what the web works out in the browser (new `site/app-entry.php`: entry_form (the form's lists and the state -> zone / regional office maps), entry_dup (the web's duplicate check), entry_read_upload (the Excel / CSV read as the web's entryProcessFile reads it); `app-dash.php`: admin_view (the Admin tab's "All entries" table)). Saving uses the web's **own** api.php / auth.php actions, so the rules stay in one place
+- [x] Data Entry (the "entry" role; its first page, as on the web): the form (date = today, outlet / RO code / district / sales area with the web's suggestions, the RO code look-up that fills the outlet's details, state -> zone and regional offices, EA x 20 = litres), the queue (edit, remove, duplicate warning), Submit for approval; templates (kept on the phone, as the web keeps them in the browser); Upload Excel / CSV (the preview, duplicates marked, edit / remove a row, Submit all); My submissions (edit while pending, Fix & resubmit when rejected, delete); the web's notices: a rejected entry when the page opens, and while the app is open (every 60 s) a newly rejected / approved one
+- [x] Admin tab (Rohan Energy Super Admin): Add single entry (any date) and its queue (an entry the server refuses stays in the queue with the reason); All entries (the dashboard's filters and search, the web's columns, tick / tick all, Order / Payment Status for the ticked rows, note, edit with the web's checks, delete, "Show 500 more" / "Show all"); user accounts (add with the web's checks, role / access / password, column permissions, delete); targets; activity log; the badge with the number of pending entries (a notice when it grows)
+- [x] Not built, as on the web: the **Pending approvals** card and the **Upload Excel data** / **Working month** cards are hidden on the web since 16 Nov 2026 (approve / reject is reachable only through the API). See the open items
+- [x] Proof: the real web page run in WebKit against the server: the entry form, uploads (16 files: the web's template as CSV / Excel, the MIS sheet, SALES_DATA, no header, holes in the header, numbers as headings, a broken file...) and the Admin tab's table (10 filter sets): 156 comparisons, 0 differences; contract check 20,270 / 0 incl. e2e (a new fixture `fx_entry`; entry_form / entry_dup / entry_read_upload / admin_view per role, cookie + token, refused without the security token and when signed out); 107 unit / widget tests
+- [x] Exit (simulators): iOS (iPhone 17) + Android (Phase9_Test), through the app's screens: the Data Entry operator queues two entries and submits them -> the web holds both with the same date, state, regional office, zone, product, EA and litres; edits one; a CSV read into the preview (cancelled); the Rohan Super Admin approves one and rejects the other (web API); the operator sees the rejection, fixes it (pending again on the web), deletes it; the Admin tab shows the approved entry with the web's count and cells; an entry added in the Admin tab, edited, noted and deleted, each checked on the web. Nothing left behind
+- [ ] Earlier simulator suites (phases 2-10) again, iOS + Android: running
+- Real phones (Files / Drive pickers for the upload, the wide Admin table on a small screen): **Phase 12**
 
 ## Phase 12: Push notifications, hardening, real phones and pilot. Not started
 - [ ] **Push notifications** (moved here from Phase 6 on 4 Dec 2026): needs from you a free Firebase project (`google-services.json`, three `GoogleService-Info-*.plist`, a service-account key) and the Apple push key (`.p8`, Key ID, Team ID), in a folder outside the project (e.g. `~/RohanSecrets/`). Backend sending (who gets which notification: the same events as the web's badges / toast; short text, no amounts), app setup (Android + iOS), permission prompt, tap opens the order; `device_register` already stores the phones. Tested in foreground / background / killed on the emulator, simulator and real phones
@@ -161,6 +166,9 @@ Overall: phases 0-10 are done; by effort about 77% of the whole.
 6. Decisions for the new phases (see "What the full-parity goal changes" below).
 5. Security fixes in `security-findings.md`: your decision.
 7. MIS (web and app alike): rows ticked stay ticked when the search or page changes, and "Delete selected" deletes them even when they are no longer shown (the confirm window gives the count). Keep as the web does, or clear the ticks of rows a new search hides (both web and app): your decision.
+8. Data Entry approvals (Phase 11): the web's **Pending approvals** card on the Admin tab is hidden on purpose since 16 Nov 2026, so entries of Data Entry operators can only be approved / rejected through the API, and the app has no such screen either. Show it again on the web (and build it in the app), or keep it hidden: your decision.
+9. Web bug found in Phase 11: every Data Entry upload on the web fails with "File error: Can't find variable: editingUploadIdx" (index.html never declares it). One line fixes it (`let editingUploadIdx=-1;`); the app works as the web was meant to. Fix the web: your approval (it changes index.html).
+10. Web and app alike (Phase 11): the Admin tab's bulk Order / Payment Status and the status / invoice fields of an edit are not saved (api.php `update` keeps only the 11 MIS fields); a note cannot be cleared (the box is required); a CSV upload turns dates into "7/15/26" (also the web's own template saved as CSV); in the MIS sheet "Outlet" matches the "Sale Type" heading first. Keep as the web does, or fix both: your decision.
 
 ## What the full-parity goal changes (3 Dec 2026)
 - **Scope:** about 20 web pages instead of the order flow's 6. Phases 0-5 stay as they are; phases 7-11 are new; hardening / pilot moves from 7 to 12.

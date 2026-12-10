@@ -60,6 +60,7 @@ The server derives the role from the session on every request; `users.php` and t
 | HPCL Regional Officer | `role=zone`, `org=hpcl`, `level=regional` | none: **needs a fixture** |
 | Outlet (SAP No. login) | table `portal_outlet_users`; acts as HPCL Regional Officer limited to one SAP code | none: **needs a fixture** |
 | Legacy dashboard user | `role=zone`, no `org` → no order access (403 on `orders.php`) | `cz_manager` |
+| Data Entry operator | `role=entry` → no order access (403 on `orders.php`); pages Data Entry, Dashboard, Raw Data, MIS; its own submissions only | none in seed: fixture `fx_entry` (Phase 11) |
 
 Which pages (tabs) a user sees is decided **in the browser JS** (`index.html` / `orders.js`) from `user` + `hidden_pages` + `meta.perms`. There is no server endpoint that lists them. → **Phase 1 candidate:** add a computed `pages` list to `auth.php?action=check` (additive) so the app menu is server-driven.
 
@@ -404,11 +405,23 @@ New (app-only; the web's requests answer exactly as before):
 
 Checked by `main/tools/admin_compare/dash_compare.py` (8,859 comparisons) and `mis_compare.py` (247): the real web page in WebKit against the server, 0 differences; and by the contract check (per role; anonymous calls refused with 401).
 
+### 6.6h Data Entry and the Admin tab (Phase 11, implemented 10 Dec 2026). Captured: yes
+Additive. The web works these out in the browser (index.html); the app asks the server, which works them out with the web's own rules (`site/app-entry.php`, and `admin_view` in `site/app-dash.php`). Saving uses the web's existing api.php actions unchanged: `ro_lookup`, `add_pending`, `my_pending`, `edit_pending`, `delete_pending`, `pending_count`, `add`, `update`, `delete`, `save_note`, `get_targets`, `save_target`, `audit_log`; accounts with auth.php `list_users`, `add_user`, `update_user_access`, `update_user_password`, `delete_user`.
+- **`api.php entry_form`** (GET, page = entry | admin; 400 "Unknown page." for another): page=entry for the "entry" role, page=admin for the Rohan Energy Super Admin; anyone else 403 {error: "Access denied"} (api.php's own error form), signed out 401.
+  - Both: {page, lists {outlets, districts, sales_areas, ro_codes} (the web's suggestions: the user's own sales rows, so an operator with none gets empty lists), today_free (false: the Data Entry date is today; true: the Admin tab may pick any date), form {states, zones, ros, items, state_zone, state_ro, all_ros}}.
+  - page=entry adds queue_edit {states, zones, ros, items} (the choices of the queue's edit row).
+  - page=admin adds edit {states, zones, ros, items, order_status, payment_status} (the edit row), bulk {fields [{value, label}], values} (Order / Payment Status for the ticked rows), cols [{key, label}] (column permissions), roles / new_roles [{value, label}], scope {zone, state, ro} (the access choices of each role).
+- **`api.php entry_dup`** (POST {rows: [{outlet, date, vol}]}, csrf; the "entry" role): {dup: [bool]}, the web's checkDuplicate for each row.
+- **`api.php entry_read_upload`** (POST {name, data: base64}, csrf; the "entry" role): the Excel / CSV read as the web's entryProcessFile reads it (the sheet "SECONDARY RO_BZR Wise ", else "SALES_DATA", else the first; the heading row; the same columns): {rows (the 21 fields the web keeps), dup, message "N rows loaded from file (M possible duplicates)"}, or {error} with the web's words ("No header row found in file", "No valid rows found in file", "File error: ..."). 422 when no file / larger than 15 MB. Nothing is saved: the app then sends each row with `add_pending`. (JSON with base64, not multipart: api.php reads the security token from the JSON body.)
+- **`api.php admin_view`** (GET f (the dashboard's filters, as dash_view), limit (300 by default); the Rohan Energy Super Admin, else 403): the Admin tab's "All entries": {cols (the user's visible columns), rows [{id, outlet, notes, state_class, cells (as the web writes them), row (the fields, for edit and bulk)}], ids (every id of the selection, for "tick all"), count, count_text, shown, more_text, month_label, filters, sig (= dash_sig)}. Rows that came from orders are left out, as on the web.
+
+Checked by `main/tools/admin_compare/entry_compare.py` (156 comparisons: the form, 16 upload files, the table with 10 filter sets): the real web page in WebKit against the server, 0 differences; and by the contract check (per role, cookie and token; refused without the security token; anonymous 401).
+
 ### 6.6a Still to come (later phases)
-Push sending (moved to Phase 12 on 4 Dec 2026, the user's decision; `device_register` already stores the phones). The Admin tab's pending-entries badge (`api.php pending_count`) comes with that tab (Phase 11).
+Push sending (moved to Phase 12 on 4 Dec 2026, the user's decision; `device_register` already stores the phones).
 
 ### 6.7 Deploying to cPanel (when you decide to)
-Upload: `app-auth.php`, `app.php`, `app-js.php`, `app-docs.php`, `app-docs-fonts.php`, `app-docs-qr.php`, `app-sheet.php`, `app-report.php`, `app-orders.php`, `app-users.php`, `app-dash.php` (new), `app-mis.php` (new), `auth.php`, `orders.php`, `api.php`, `mis.php`, `.htaccess` (changed). Nothing else (`tools/` stays on the Mac). The four new tables create themselves on first use (or run the files in `main/db/migrations/` once in phpMyAdmin). **Do not** set `APP_TEST_HOOKS` in the live `config.php`. Then test the web for every role and run the contract check against staging (`--allow-host`).
+Upload: `app-auth.php`, `app.php`, `app-js.php`, `app-docs.php`, `app-docs-fonts.php`, `app-docs-qr.php`, `app-sheet.php`, `app-report.php`, `app-orders.php`, `app-users.php`, `app-dash.php` (new), `app-mis.php` (new), `app-entry.php` (new), `auth.php`, `orders.php`, `api.php`, `mis.php`, `.htaccess` (changed). Nothing else (`tools/` stays on the Mac). The four new tables create themselves on first use (or run the files in `main/db/migrations/` once in phpMyAdmin). **Do not** set `APP_TEST_HOOKS` in the live `config.php`. Then test the web for every role and run the contract check against staging (`--allow-host`).
 
 ## 7. Not in the app yet (later phases)
-`api.php` data entry and the Admin tab (Phase 11).
+Nothing of the web's visible pages. Hidden on the web since 16 Nov 2026 and so not in the app: the Admin tab's Pending approvals, Upload Excel data and Working month cards (`list_pending`, `approve`, `reject`, `import` from that tab).
