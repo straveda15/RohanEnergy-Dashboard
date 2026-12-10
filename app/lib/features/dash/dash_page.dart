@@ -106,26 +106,31 @@ class _DashFilterBarState extends ConsumerState<DashFilterBar> {
                   onSelected: (_) => _pick(k, name, f.list(opt)),
                 ),
               ),
-          TextButton(
-            key: const Key('dash-f-reset'),
-            onPressed: () {
-              _q.clear();
-              ref.read(dashFiltersProvider.notifier).set(const DashFilters());
-            },
-            child: const Text('Reset'),
-          ),
         ]),
       ),
       const SizedBox(height: 4),
-      TextField(
-        key: const Key('dash-search'),
-        controller: _q,
-        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search outlet, district...', border: OutlineInputBorder(), isDense: true),
-        onChanged: (x) {
-          _t?.cancel();
-          _t = Timer(const Duration(milliseconds: 350), () => ref.read(dashFiltersProvider.notifier).set(_cur.withQ(x)));
-        },
-      ),
+      Row(children: [
+        Expanded(
+          child: TextField(
+            key: const Key('dash-search'),
+            controller: _q,
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search outlet, district...', border: OutlineInputBorder(), isDense: true),
+            onChanged: (x) {
+              _t?.cancel();
+              _t = Timer(const Duration(milliseconds: 350), () => ref.read(dashFiltersProvider.notifier).set(_cur.withQ(x)));
+            },
+          ),
+        ),
+        const SizedBox(width: 6),
+        TextButton(
+          key: const Key('dash-f-reset'),
+          onPressed: () {
+            _q.clear();
+            ref.read(dashFiltersProvider.notifier).set(const DashFilters());
+          },
+          child: const Text('Reset'),
+        ),
+      ]),
     ]);
   }
 }

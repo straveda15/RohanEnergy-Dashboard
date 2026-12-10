@@ -383,16 +383,10 @@ class MisPageState extends ConsumerState<MisPage> {
             child: Text(d.s('warn'), style: const TextStyle(fontSize: 12.5, color: Color(0xFF92400E))),
           ),
         const SizedBox(height: 10),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SegmentedButton<int>(
-            key: const Key('mis-sheets'),
-            showSelectedIcon: false,
-            segments: [for (final s in misSheets) ButtonSegment(value: s.$1, label: Text(s.$3, key: Key('mis-sheet-${s.$1}')), tooltip: s.$2)],
-            selected: {mq.sheet},
-            onSelectionChanged: (s) => _setSheet(s.first),
-          ),
-        ),
+        Wrap(key: const Key('mis-sheets'), spacing: 6, runSpacing: 6, children: [
+          for (final s in misSheets)
+            ChoiceChip(key: Key('mis-sheet-${s.$1}'), label: Text(s.$3), tooltip: s.$2, selected: mq.sheet == s.$1, showCheckmark: false, onSelected: (_) => _setSheet(s.$1)),
+        ]),
         Padding(padding: const EdgeInsets.only(top: 4), child: Text(misSheets[mq.sheet - 1].$2, style: const TextStyle(fontSize: 11.5, color: _faint))),
         if (_busy) const Padding(padding: EdgeInsets.only(top: 4), child: LinearProgressIndicator(minHeight: 2)),
         if (mq.sheet == 1) ..._dataSheet(d, mq) else ..._pivots(d, mq.sheet),

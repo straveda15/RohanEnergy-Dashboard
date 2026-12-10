@@ -174,7 +174,7 @@ final class AppDash {
                 $r = $x->report((string)($_GET['key'] ?? ''), (string)($_GET['arg'] ?? ''));
                 if (is_string($r)) { self::fail(422, $r); return; }
                 self::xlsxOut($r[0], $r[1]); return;
-            case 'exec_html':   self::out(['html' => $x->execHtml(), 'title' => 'HPCL DEF Executive Summary']); return;
+            case 'exec_html':   $h = $x->execHtml(); self::out(['html' => $h, 'title' => 'HPCL DEF Executive Summary', 'parts' => $x->execParts]); return;   // parts: the same page as data (the app draws the PDF from it)
         }
     }
     private static function out(array $j): void { echo json_encode(['ok' => true] + $j, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PARTIAL_OUTPUT_ON_ERROR); }
@@ -629,7 +629,11 @@ final class AppDash {
     }
 
     // ═══════════ Executive Summary ═══════════
+    /** execHtml's page as data, filled by execHtml (texts as the page shows them; tone of a target: green | orange | red) */
+    public array $execParts = [];
+
     public function execHtml(): string {
+        $this->execParts = [];
         $e = fn($s) => htmlspecialchars(self::s($s), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $data = $this->filtered();
         $tv = self::tot($data, 'vol');
@@ -651,10 +655,22 @@ final class AppDash {
             $actual = $this->targetActual($t, $sel);
             $tvol = $t['target_vol'];
             $pct = AppJs::truthy($tvol) ? AppJs::round($actual / (float)$tvol * 100) : 0;
+            $this->execParts['targets'][] = ['scope' => self::s($t['scope_value']), 'target' => self::fmt(self::n($tvol)), 'actual' => self::fmt($actual), 'pct' => AppJs::numStr((float)$pct) . '%', 'tone' => $pct >= 90 ? 'green' : ($pct >= 60 ? 'orange' : 'red')];
             $tgt .= '<tr><td>' . $e($t['scope_value']) . '</td><td style="text-align:right">' . self::fmt(self::n($tvol)) . '</td><td style="text-align:right">' . self::fmt($actual) . '</td><td style="text-align:right;font-weight:bold;color:'
                 . ($pct >= 90 ? 'green' : ($pct >= 60 ? 'orange' : 'red')) . '">' . AppJs::numStr((float)$pct) . '%</td></tr>';
         }
         $share = fn($v) => AppJs::numStr(AppJs::round(fdiv((float)$v, (float)$tv) * 100)) . '%';
+        $this->execParts = [
+            'title' => 'HPCL DEF Sales — Executive Summary',
+            'sub' => self::s($monthLabel) . ' • Generated ' . date('j F Y') . ' • Rohan Energy',
+            'brand' => 'HPCL',
+            'kpis' => [['label' => 'Total Volume', 'value' => self::kl($tv)], ['label' => 'HP DEF 1x20L', 'value' => self::kl($defVol)], ['label' => 'TM DEF 20L', 'value' => self::kl($tmVol)], ['label' => 'Active Outlets', 'value' => (string)$outlets]],
+            'targets' => $this->execParts['targets'] ?? [],
+            'zones' => array_map(fn($z) => ['name' => self::s($z), 'vol' => self::fmt($zoneVol->get($z)), 'share' => $share($zoneVol->get($z))], $desc($zoneVol)),
+            'states' => array_map(fn($st) => ['name' => self::s($st), 'vol' => self::fmt($stVol->get($st)), 'share' => $share($stVol->get($st))], $desc($stVol)),
+            'top' => array_map(fn($o, $i) => ['rank' => $i + 1, 'outlet' => self::s($o), 'state' => self::s(self::u($oMeta->get($o), 'state')), 'ro' => self::s(self::u($oMeta->get($o), 'ro')), 'vol' => self::fmt($oVol->get($o))], $topO, array_keys($topO)),
+            'footer' => 'HPCL DEF Dashboard — Rohan Energy • Confidential',
+        ];
         $h = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>HPCL DEF Executive Summary</title>
   <style>body{font-family:\'Segoe UI\',sans-serif;padding:40px;color:#1a1a2e;max-width:800px;margin:0 auto}
   h1{font-size:20px;margin-bottom:4px}h2{font-size:14px;color:#374151;margin:20px 0 8px;border-bottom:2px solid #e5e7eb;padding-bottom:4px}

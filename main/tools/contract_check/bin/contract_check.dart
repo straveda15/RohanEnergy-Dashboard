@@ -280,6 +280,12 @@ Future<void> anonymousChecks(Uri base) async {
 
   r = await s.get('auth.php', {'action': 'check'});
   check(r.status == 200 && (r.json as Map?)?['ok'] == false, 'anon auth.check -> {ok:false}', r.body);
+  for (final a in ['dash_view', 'raw_view', 'dash_report', 'exec_html']) {
+    r = await s.get('api.php', {'action': a});
+    check(r.status == 401, 'anon api.$a -> 401', 'got ${r.status}');
+  }
+  r = await s.get('mis.php', {'action': 'get'});
+  check(r.status == 401, 'anon mis.get -> 401', 'got ${r.status}');
 
   r = await s.post('auth.php', {'action': 'login', 'username': 'rohan_c1', 'password': 'wrong-password', 'org': 'rohan'}, withCsrf: false);
   check(r.status == 401, 'login bad password -> 401', 'got ${r.status}');
@@ -343,6 +349,7 @@ Future<void> roleChecks(Uri base, List<String> seed, {required bool write, requi
 
   r = await s.get('orders.php', {'action': 'meta'});
   await phase9Checks(s, who, role, token: token);
+  await phase10Checks(s, who, role);
   if (role == 'legacy') {
     check(r.status == 403, '$who orders.meta -> 403 (no order access)', 'got ${r.status}');
     expectShape('error(403)', r.json, errorShape);
@@ -968,6 +975,89 @@ Future<Object?> webSheetRows(List<int> bytes, String name) async {
   } finally {
     dir.deleteSync(recursive: true);
   }
+}
+
+// ── Phase 10: Dashboard, Raw Data, MIS ─────────────────────────────────────────────────────────────────────────────────────
+const dashViewShape = {
+  'ok': 'b', 'filters': 'm', 'active_month': 's', 'month_label': 's', 'metrics': 'l', 'targets': 'l?', 'mom': 'm?', 'charts': 'm', 'heatmap': 'm', 'top': 'm',
+  'raw_count': 'n', 'raw_count_text': 's', 'sig': 's', 'rev': 'n',
+};
+const metricShape = {'key': 's', 'report': 's', 'tone': 's', 'label': 's', 'badge': 'm?', 'value': 's', 'sub': 's', 'vs': 's?'};
+const rawViewShape = {'ok': 'b', 'cols': 'l', 'sort': 's', 'dir': 'n', 'rows': 'l', 'count': 'n', 'count_text': 's', 'shown': 'n', 'more_text': 's?', 'month_label': 's', 'q': 's'};
+const misGetShape = {
+  'ok': 'b', 'rev': 'n', 'can_edit': 'b', 'is_admin': 'b', 'today': 's', 'title': 's', 'rows': 'l', 'total': 'n', 'page': 'n', 'pages': 'n', 'per': 'n', 'sum': 'm',
+  'months': 'l', 'zones': 'l', 'states': 'l', 'last': 'm?',
+};
+
+/// Phase 10, per role (read-only): every account that has the Dashboard gets its figures from api.php (the server's copy of the web page's
+/// sums), the raw rows with its own columns, one outlet, the CSV / Excel exports; the MIS answers, and only its editors may read an upload.
+Future<void> phase10Checks(Session s, String who, String role) async {
+  final f = jsonEncode({'m': [], 'z': [], 's': [], 'r': [], 'i': [], 'os': [], 'ps': [], 'q': ''});
+  var r = await s.get('api.php', {'action': 'dash_view', 'f': f});
+  check(r.status == 200, '$who dash_view -> 200', '${r.status} ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+  if (r.status == 200) {
+    final j = r.json as Map;
+    expectShape('api.dash_view', j, dashViewShape);
+    for (final m in (j['metrics'] as List).take(3)) {
+      expectShape('api.dash_view.metrics[]', m, metricShape);
+    }
+    expectShape('api.dash_view.charts', j['charts'], {'cumulative': 'm', 'state': 'm', 'product': 'm', 'product_daily': 'm', 'ro': 'm', 'trend': 'm'});
+    expectShape('api.dash_view.top', j['top'], {'count_text': 's', 'rows': 'l'});
+    final sig = await s.get('api.php', {'action': 'dash_sig', 'f': f});
+    check((sig.json as Map?)?['sig'] == j['sig'], '$who dash_sig = dash_view sig');
+    // a month that is not an option is dropped, as the web's restoreFilters does
+    final bad = await s.get('api.php', {'action': 'dash_view', 'f': jsonEncode({'m': ['1999-01']})});
+    check((((bad.json as Map?)?['filters'] as Map?)?['selected'] as Map?)?['m'] is List && ((((bad.json as Map)['filters'] as Map)['selected'] as Map)['m'] as List).isEmpty,
+        '$who dash_view drops a month that is not an option');
+    final top = ((j['top'] as Map)['rows'] as List);
+    if (top.isNotEmpty) {
+      final d = await s.get('api.php', {'action': 'outlet_dive', 'f': f, 'name': '${(top.first as Map)['outlet']}'});
+      expectShape('api.outlet_dive', d.json, {'ok': 'b', 'found': 'b', 'title': 's', 'meta': 's', 'cards': 'l', 'months': 'l', 'cols': 'l', 'rows': 'l'});
+    }
+  }
+  r = await s.get('api.php', {'action': 'raw_view', 'f': f, 'sort': 'vol', 'dir': '1', 'limit': '5'});
+  expectShape('api.raw_view', r.json, rawViewShape);
+  if (r.status == 200) {
+    final j = r.json as Map;
+    check((j['rows'] as List).length <= 5, '$who raw_view keeps to the limit');
+    final hidden = [for (final c in j['cols'] as List) '${(c as Map)['key']}'];
+    check(hidden.isNotEmpty, '$who raw_view has columns');
+  }
+  var (st, body, ct) = await s.bytes('api.php', {'action': 'dash_csv', 'f': f});
+  check(st == 200 && ct.contains('csv') && body.length >= 3 && body[0] == 0xEF && body[1] == 0xBB, '$who dash_csv -> CSV with the BOM', '$st $ct');
+  (st, body, ct) = await s.bytes('api.php', {'action': 'dash_report', 'key': 'state', 'f': f});
+  check(st == 200 ? isXlsx(body) : st == 422, '$who dash_report state -> Excel (or 422 when nothing to download)', '$st');
+  r = await s.get('api.php', {'action': 'dash_report', 'key': 'nope', 'f': f});
+  check(r.status == 422, '$who dash_report unknown key -> 422', '${r.status}');
+  expectShape('error(422)', r.json, errorShape);
+  r = await s.get('api.php', {'action': 'exec_html', 'f': f});
+  expectShape('api.exec_html', r.json, {'ok': 'b', 'html': 's', 'title': 's', 'parts': 'm'});
+  expectShape('api.exec_html.parts', ((r.json as Map?) ?? {})['parts'], {'title': 's', 'sub': 's', 'brand': 's', 'kpis': 'l', 'targets': 'l', 'zones': 'l', 'states': 'l', 'top': 'l', 'footer': 's'});
+
+  // MIS
+  r = await s.get('mis.php', {'action': 'get', 'per': '100', 'sort': 'desc', 'page': '1', 'lists': '1'});
+  expectShape('mis.get', r.json, misGetShape);
+  if (r.status != 200) return;
+  final edit = (r.json as Map)['can_edit'] == true;
+  if (role.startsWith('hpcl')) check(!edit, '$who (HPCL) cannot edit the MIS');
+  if (role == 'admin' || role.startsWith('rohan_')) check(edit, '$who (Rohan Energy) can edit the MIS');
+  final p = await s.get('mis.php', {'action': 'get', 'per': '10', 'pivots': '1'});
+  expectShape('mis.get(pivots)', ((p.json as Map?) ?? {})['pivots'], {'3': 'm', '4': 'm', '5': 'm', '6': 'm'});
+  r = await s.get('mis.php', {'action': 'ver'});
+  expectShape('mis.ver', r.json, {'ok': 'b', 'rev': 'n'});
+  // read_upload: editors only, with the security token; nothing is saved
+  final csv = utf8.encode('Date,Retail Outlet Name / Bazaar Direct Customer,SAP Code,Sales Area,Regional Office,Zone,Item Name,Volume in EA\n'
+      '2026-12-01,CC CHECK,1,CC AREA,CC RO,Central Zone,HP DEF - 1X20L,1\n');
+  r = await s.upload('mis.php?action=read_upload', {'action': 'read_upload'}, 'cc.csv', csv, withCsrf: false);
+  check(r.status == 403, '$who read_upload without the security token -> 403', '${r.status}');
+  r = await s.upload('mis.php?action=read_upload', {'action': 'read_upload'}, 'cc.csv', csv);
+  check(edit ? r.status == 200 : r.status == 403, '$who read_upload -> ${edit ? 200 : 403}', '${r.status}');
+  if (edit && r.status == 200) {
+    expectShape('mis.read_upload', r.json, {'ok': 'b', 'file': 's', 'sheet': 's', 'sheets': 'n', 'rows': 'l', 'skipped': 'l', 'months': 'm', 'missing': 'l', 'view': 'm'});
+    check(((r.json as Map)['rows'] as List).length == 1, '$who read_upload reads the one row');
+  }
+  (st, body, ct) = await s.bytes('mis.php', {'action': 'download'});
+  check(st == 200 && isXlsx(body), '$who MIS download -> the workbook', '$st $ct');
 }
 
 // ── Phase 9: Users & Zones, Regional Officers, Outlet Profiles ──────────────────────────────────────────────────────────────

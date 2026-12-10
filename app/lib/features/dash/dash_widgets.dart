@@ -86,29 +86,31 @@ class MetricTile extends StatelessWidget {
     return Container(
       key: Key('metric-${m.s('key')}'),
       width: width,
-      padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border(left: BorderSide(color: toneColor(m.s('tone')), width: 3), top: const BorderSide(color: Color(0xFFE5E7EB)), right: const BorderSide(color: Color(0xFFE5E7EB)), bottom: const BorderSide(color: Color(0xFFE5E7EB))),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE5E7EB))),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(width: 3, color: toneColor(m.s('tone'))),   // the web's coloured left edge (.mc.bl / .gr / .am / .pu)
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 0, 10),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text.rich(TextSpan(children: [
+                  TextSpan(text: m.s('label')),
+                  if (m.has('badge')) TextSpan(text: ' ${b.s('text')}', style: TextStyle(fontSize: 10, color: bc)),
+                ]), style: const TextStyle(fontSize: 12, color: muted)),
+                const SizedBox(height: 2),
+                Text(m.s('value'), key: Key('metric-${m.s('key')}-value'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Color(0xFF1A1A2E))),
+                Text.rich(TextSpan(children: [
+                  TextSpan(text: m.s('sub')),
+                  if (m.has('vs')) TextSpan(text: ' ${m.s('vs')}', style: const TextStyle(fontSize: 10, color: faint)),
+                ]), style: const TextStyle(fontSize: 11.5, color: muted)),
+              ]),
+            ),
+          ),
+          Align(alignment: Alignment.topRight, child: DlButton(onPressed: onDownload, tooltip: 'Download ${m.s('label')} (Excel)')),
+        ]),
       ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text.rich(TextSpan(children: [
-              TextSpan(text: m.s('label')),
-              if (m.has('badge')) TextSpan(text: ' ${b.s('text')}', style: TextStyle(fontSize: 10, color: bc)),
-            ]), style: const TextStyle(fontSize: 12, color: muted)),
-            const SizedBox(height: 2),
-            Text(m.s('value'), key: Key('metric-${m.s('key')}-value'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Color(0xFF1A1A2E))),
-            Text.rich(TextSpan(children: [
-              TextSpan(text: m.s('sub')),
-              if (m.has('vs')) TextSpan(text: ' ${m.s('vs')}', style: const TextStyle(fontSize: 10, color: faint)),
-            ]), style: const TextStyle(fontSize: 11.5, color: muted)),
-          ]),
-        ),
-        DlButton(onPressed: onDownload, tooltip: 'Download ${m.s('label')} (Excel)'),
-      ]),
     );
   }
 }
@@ -544,11 +546,10 @@ class RawTable extends StatelessWidget {
           key: const Key('raw-more'),
           color: const Color(0xFFF9FAFB),
           padding: const EdgeInsets.all(10),
-          child: Row(children: [
+          alignment: Alignment.centerLeft,
+          child: Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
             Text(more!, style: const TextStyle(color: muted, fontSize: 12)),
-            const SizedBox(width: 10),
             OutlinedButton(key: const Key('raw-more-500'), onPressed: () => onMore(500), child: const Text('Show 500 more')),
-            const SizedBox(width: 6),
             OutlinedButton(key: const Key('raw-more-all'), onPressed: () => onMore(1000000000), child: const Text('Show all')),
           ]),
         );

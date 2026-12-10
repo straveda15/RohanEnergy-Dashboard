@@ -1,8 +1,6 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:printing/printing.dart';
 
 import '../../core/network/api_client.dart';
 import '../../core/providers.dart';
@@ -68,9 +66,6 @@ class DashRepository {
   /// The CSV files of the Export menu: the dashboard (by outlet) or the raw data ([raw]).
   Future<Download> csv(DashFilters f, {bool raw = false}) => api.download('api.php', {'action': 'dash_csv', if (raw) 'kind': 'raw', 'f': f.json});
 }
-
-/// HTML -> PDF on the phone (the Executive Summary). Replaced in widget tests (they have no web view).
-final htmlToPdfProvider = Provider<Future<Uint8List> Function(String html)>((ref) => (html) => Printing.convertHtml(html: html)); // ignore: deprecated_member_use (still works on iOS and Android: proven on the simulators)
 
 /// The user's name: the filters start empty again when another user signs in (the web keeps them per user, per browser tab).
 final _who = Provider<String>((ref) {

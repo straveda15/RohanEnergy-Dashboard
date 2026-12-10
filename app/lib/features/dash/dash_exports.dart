@@ -34,9 +34,91 @@ Future<void> downloadReport(BuildContext context, WidgetRef ref, String key, [St
 /// Export menu: the Executive Summary. The server writes the web's summary page (exec_html) and the phone turns it into a PDF.
 Future<void> exportExecutive(BuildContext context, WidgetRef ref) => runDownload(context, ref, () async {
       final j = await ref.read(dashRepositoryProvider).execHtml(ref.read(dashFiltersProvider));
-      final bytes = await ref.read(htmlToPdfProvider)(j.s('html'));
-      return Download('HPCL_DEF_Executive_Summary.pdf', 'application/pdf', bytes);
+      return Download('HPCL_DEF_Executive_Summary.pdf', 'application/pdf', await executivePdf(j.obj('parts')));
     }, preparing: 'Preparing the Executive Summary…');
+
+/// The Executive Summary as a PDF, drawn from the server's page as data (`exec_html` parts): the same header, figures and tables
+/// as the page the web prints. (Turning the HTML into a PDF through a WebView, `Printing.convertHtml`, never finished on Android.)
+Future<Uint8List> executivePdf(J p) async {
+  final doc = pw.Document(title: 'HPCL DEF Executive Summary');
+  const blue = PdfColor.fromInt(0xFF1A56DB), line = PdfColor.fromInt(0xFFE5E7EB);
+  pw.Widget h2(String t) => pw.Container(
+        alignment: pw.Alignment.centerLeft,   // the line under the heading runs the full width
+        margin: const pw.EdgeInsets.only(top: 16, bottom: 6),
+        padding: const pw.EdgeInsets.only(bottom: 3),
+        decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: line, width: 1.5))),
+        child: pw.Text(_t(t), style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF374151))),
+      );
+  final tone = {'green': const PdfColor.fromInt(0xFF008000), 'orange': const PdfColor.fromInt(0xFFFFA500), 'red': const PdfColor.fromInt(0xFFFF0000)};
+  doc.addPage(pw.MultiPage(
+    pageFormat: PdfPageFormat.a4,
+    margin: const pw.EdgeInsets.all(36),
+    footer: (c) => pw.Container(
+      margin: const pw.EdgeInsets.only(top: 16),
+      padding: const pw.EdgeInsets.only(top: 6),
+      decoration: const pw.BoxDecoration(border: pw.Border(top: pw.BorderSide(color: line, width: .5))),
+      alignment: pw.Alignment.center,
+      child: pw.Text(_t(p.s('footer')), style: const pw.TextStyle(fontSize: 8, color: PdfColor.fromInt(0xFF9CA3AF))),
+    ),
+    build: (c) => [
+      pw.Container(
+        padding: const pw.EdgeInsets.only(bottom: 9),
+        margin: const pw.EdgeInsets.only(bottom: 14),
+        decoration: const pw.BoxDecoration(border: pw.Border(bottom: pw.BorderSide(color: blue, width: 2.5))),
+        child: pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
+          pw.Expanded(
+            child: pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
+              pw.Text(_t(p.s('title')), style: pw.TextStyle(fontSize: 15, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF1A1A2E))),
+              pw.SizedBox(height: 3),
+              pw.Text(_t(p.s('sub')), style: const pw.TextStyle(fontSize: 9, color: _grey)),
+            ]),
+          ),
+          pw.Text(_t(p.s('brand')), style: pw.TextStyle(fontSize: 21, fontWeight: pw.FontWeight.bold, color: blue)),
+        ]),
+      ),
+      pw.Row(children: [
+        for (final (i, k) in p.list('kpis').indexed) ...[
+          if (i > 0) pw.SizedBox(width: 9),
+          pw.Expanded(
+            child: pw.Container(
+              padding: const pw.EdgeInsets.all(9),
+              decoration: pw.BoxDecoration(color: const PdfColor.fromInt(0xFFF9FAFB), border: pw.Border.all(color: line), borderRadius: pw.BorderRadius.circular(6)),
+              child: pw.Column(children: [
+                pw.Text(_t(k.s('label').toUpperCase()), style: const pw.TextStyle(fontSize: 7.5, color: _grey)),
+                pw.SizedBox(height: 3),
+                pw.Text(_t(k.s('value')), style: pw.TextStyle(fontSize: 16, fontWeight: pw.FontWeight.bold, color: blue)),
+              ]),
+            ),
+          ),
+        ],
+      ]),
+      if (p.list('targets').isNotEmpty) ...[
+        h2('Target Progress'),
+        pw.TableHelper.fromTextArray(
+          headers: ['SCOPE', 'TARGET (L)', 'ACTUAL (L)', '%'],
+          data: [for (final x in p.list('targets')) [_t(x.s('scope')), x.s('target'), x.s('actual'), x.s('pct')]],
+          headerStyle: pw.TextStyle(fontSize: 8, fontWeight: pw.FontWeight.bold),
+          cellStyle: const pw.TextStyle(fontSize: 9),
+          headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF9FAFB)),
+          headerAlignments: {0: pw.Alignment.centerLeft, 1: pw.Alignment.centerRight, 2: pw.Alignment.centerRight, 3: pw.Alignment.centerRight},
+          cellAlignments: {1: pw.Alignment.centerRight, 2: pw.Alignment.centerRight, 3: pw.Alignment.centerRight},
+          cellPadding: const pw.EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          border: const pw.TableBorder(horizontalInside: pw.BorderSide(color: PdfColor.fromInt(0xFFF3F4F6), width: .5)),
+          textStyleBuilder: (col, data, row) => col == 3 && row > 0
+              ? pw.TextStyle(fontSize: 9, fontWeight: pw.FontWeight.bold, color: tone[p.list('targets')[row - 1].s('tone')])
+              : null,
+        ),
+      ],
+      h2('Zone Breakdown'),
+      _table(['ZONE', 'VOLUME (L)', 'SHARE'], [for (final x in p.list('zones')) [x.s('name'), x.s('vol'), x.s('share')]], right: {1, 2}, font: 9),
+      h2('State Breakdown'),
+      _table(['STATE', 'VOLUME (L)', 'SHARE'], [for (final x in p.list('states')) [x.s('name'), x.s('vol'), x.s('share')]], right: {1, 2}, font: 9),
+      h2('Top 10 Outlets'),
+      _table(['#', 'OUTLET', 'STATE', 'RO', 'VOLUME (L)'], [for (final x in p.list('top')) ['${x.i('rank')}', x.s('outlet'), x.s('state'), x.s('ro'), x.s('vol')]], right: {4}, font: 9),
+    ],
+  ));
+  return doc.save();
+}
 
 /// Export menu: the Dashboard as a PDF (the web prints the page): the figures, month-over-month, targets, every chart's numbers,
 /// the heatmap and the top outlets, as on the screen.
@@ -52,17 +134,21 @@ Future<void> exportRawPdf(BuildContext context, WidgetRef ref) => runDownload(co
       return Download('HPCL_Raw_Data.pdf', 'application/pdf', await rawPdf(r));
     }, preparing: 'Preparing the PDF…');
 
-/// The PDF's built-in font has the Latin-1 letters and a few signs: the rest are written another way.
+/// The PDF's built-in font (Helvetica) has the Latin-1 letters only: the few other signs the views use are written another way.
 String _t(String s) {
   final b = StringBuffer();
   for (final r in s.runes) {
     b.write(switch (r) {
+      < 0x100 => String.fromCharCode(r),
       0x2192 => '->',
       0x25B2 => '+',
       0x25BC => '-',
-      0x2014 || 0x2013 || 0x2022 || 0x20AC || 0x2018 || 0x2019 || 0x201C || 0x201D || 0x2026 => String.fromCharCode(r),
-      0xD7 => 'x',
-      _ when r < 0x100 => String.fromCharCode(r),
+      0x2014 || 0x2013 || 0x2212 => '-',
+      0x2022 || 0x00B7 => '\u00b7',
+      0x2018 || 0x2019 => "'",
+      0x201C || 0x201D => '"',
+      0x2026 => '...',
+      0x20B9 => 'Rs ',
       _ => '?',
     });
   }
@@ -92,6 +178,7 @@ pw.Widget _table(List<String> head, List<List<String>> rows, {Set<int> right = c
       headerStyle: pw.TextStyle(fontSize: font, fontWeight: pw.FontWeight.bold),
       cellStyle: pw.TextStyle(fontSize: font),
       headerDecoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFFF3F4F6)),
+      headerAlignments: {for (var i = 0; i < head.length; i++) i: right.contains(i) ? pw.Alignment.centerRight : pw.Alignment.centerLeft},
       cellAlignments: {for (final i in right) i: pw.Alignment.centerRight},
       cellPadding: const pw.EdgeInsets.symmetric(horizontal: 4, vertical: 2.5),
       border: const pw.TableBorder(horizontalInside: pw.BorderSide(color: PdfColor.fromInt(0xFFE5E7EB), width: .5)),

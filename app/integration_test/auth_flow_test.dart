@@ -113,7 +113,7 @@ void main() {
         for (final p in menuOf(s.session.pages).tabs) {
           expect(find.byKey(Key('tab-${p.id}')), findsOneWidget);
         }
-        expect(find.byKey(const Key('tab-dashboard')), findsNothing);
+        expect(find.byKey(const Key('tab-dashboard')), findsOneWidget);   // Phase 10: every account has the Dashboard first, as on the web
         // kill and reopen: straight back in, no sign-in
         await close(t);
         await launch(t);
