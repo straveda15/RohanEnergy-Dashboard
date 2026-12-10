@@ -38,7 +38,7 @@ final class Runner: NSObject, WKNavigationDelegate {
     } else if step == 2 {
       let js = """
         const t0 = Date.now();
-        while (!(window.OM && OM.kind && document.getElementById('om-overlay'))) { if (Date.now() - t0 > 20000) throw new Error('the order module did not start'); await new Promise(r => setTimeout(r, 50)); }
+        while (!((window.OM && OM.kind && document.getElementById('om-overlay')) || (typeof currentUser !== 'undefined' && currentUser && currentUser.role === 'entry')))   /* a Data Entry account has no order module */ { if (Date.now() - t0 > 20000) throw new Error('the order module did not start'); await new Promise(r => setTimeout(r, 50)); }
         await new Promise(r => setTimeout(r, 400));
         \(test)
         return JSON.stringify(await main(JSON.parse(argsJSON)));

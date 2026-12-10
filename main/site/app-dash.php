@@ -11,6 +11,7 @@
  *   dash_csv     kind=dashboard: HPCL_Dashboard_Summary.csv, kind=raw: HPCL_Raw_Data.csv               (exportDashboardCSV / exportRawDataCSV)
  *   dash_report  the Excel reports of the download buttons (key, arg)                                  (dash-reports.js dlReport)
  *   exec_html    the Executive Summary document, as HTML (the app prints it / makes the PDF)          (exportExecutivePDF)
+ *   admin_view   the Admin tab's "All entries" table (Rohan Energy Super Admin): rows, columns, ids  (renderAdminTable / getAdminData)
  * The filters come as f = JSON {m: months, z: zones, s: states, r: regional offices, i: products, os: order statuses, ps: payment statuses, q: search}.
  * The "pending" report needs the order list: orders.php dash_pending_xlsx (AppDash::pendingXlsx).
  *
@@ -107,9 +108,9 @@ final class AppDash {
     /** a Set / Map key that tells undefined, strings and numbers apart */
     private static function vk($v): string { return $v === null ? 'u' : (is_string($v) ? 's' . $v : 'n' . AppJs::numStr((float)$v)); }
     /** [...new Set(vals)] */
-    private static function uniq(array $vals): array { $o = []; foreach ($vals as $v) { $k = self::vk($v); if (!array_key_exists($k, $o)) $o[$k] = $v; } return array_values($o); }
+    public static function uniq(array $vals): array { $o = []; foreach ($vals as $v) { $k = self::vk($v); if (!array_key_exists($k, $o)) $o[$k] = $v; } return array_values($o); }
     /** array.sort() without a comparator: undefined last, the rest as strings (UTF-16 order) */
-    private static function jsSort(array $a): array {
+    public static function jsSort(array $a): array {
         usort($a, function ($x, $y) {
             if ($x === null || $y === null) return ($x === null) <=> ($y === null);
             return strcmp(self::s($x), self::s($y)) <=> 0;
@@ -174,6 +175,9 @@ final class AppDash {
                 $r = $x->report((string)($_GET['key'] ?? ''), (string)($_GET['arg'] ?? ''));
                 if (is_string($r)) { self::fail(422, $r); return; }
                 self::xlsxOut($r[0], $r[1]); return;
+            case 'admin_view':
+                if (!$x->isRohanSuper()) { self::fail(403, 'Access denied'); return; }
+                self::out($x->admin((int)($_GET['limit'] ?? self::RAW_PAGE))); return;
             case 'exec_html':   $h = $x->execHtml(); self::out(['html' => $h, 'title' => 'HPCL DEF Executive Summary', 'parts' => $x->execParts]); return;   // parts: the same page as data (the app draws the PDF from it)
         }
     }
@@ -211,6 +215,11 @@ final class AppDash {
     /** the targets without the database (tools/admin_compare/server_dash.php) */
     public function withTargets(array $t): self { $this->tg = $t; return $this; }
     private function isSuper(): bool { return ($this->me['role'] ?? '') === 'superadmin'; }
+    /** index.html isRohanSuper: the Admin tab */
+    public function isRohanSuper(): bool { return $this->isSuper() && ($this->me['org'] ?? null) !== 'hpcl'; }
+    /** the rows and the lists after syncRefMaps (app-entry.php: the entry forms) */
+    public function rows(): array { return $this->D; }
+    public function refs(): array { return ['zoneState' => $this->zoneState, 'stateRo' => $this->stateRo, 'allRos' => $this->allRos, 'allItems' => $this->allItems]; }
     private function who(): string { $l = $this->me['label'] ?? ''; return AppJs::truthy($l) ? (string)$l : (string)($this->me['username'] ?? ''); }
     private function colVis(string $k): bool { $h = $this->me['hidden_cols'] ?? []; return !is_array($h) || !in_array($k, $h, true); }
     private function visCols(): array { return array_values(array_filter(self::COL_DEFS, fn($c) => $this->colVis($c[0]))); }
@@ -567,6 +576,43 @@ final class AppDash {
             'more_text' => count($shown) < $n ? 'Showing ' . self::fmt(count($shown)) . ' of ' . self::fmt($n) . ' rows' : null,
             'month_label' => !$sel ? '— All months' : (count($sel) === 1 ? '— ' . self::fmtMonth($sel[0]) : '— ' . count($sel) . ' months selected'),
             'q' => mb_strtolower($this->F['q'], 'UTF-8'),
+        ];
+    }
+
+    // ═══════════ admin_view ═══════════
+    /**
+     * The Admin tab's "All entries" (getAdminData + renderAdminTable): the filtered rows without the ones of the order workflow, oldest date first
+     * (a stable sort), the visible columns with the Raw Data cells, each row's id, note and values (the edit form and "update" send them back).
+     * The first $limit rows (the phone shows them in steps); 'ids' = every row's id (select all).
+     */
+    public function admin(int $limit): array {
+        $cols = $this->visCols();
+        $data = array_values(array_filter($this->filtered(), fn($d) => self::u($d, 'src') !== 'orders'));
+        $pos = array_keys($data);
+        usort($pos, function ($a, $b) use ($data) {
+            $c = self::sg(self::lc(self::s(self::u($data[$a], 'date')), self::s(self::u($data[$b], 'date'))));
+            return $c !== 0 ? $c : $a <=> $b;
+        });
+        $data = array_map(fn($i) => $data[$i], $pos);
+        $n = count($data);
+        $shown = array_slice($data, 0, max(1, $limit));
+        $sel = $this->F['m'];
+        $keys = array_column(self::COL_DEFS, 0);
+        return [
+            'cols' => array_map(fn($c) => ['key' => $c[0], 'label' => $c[1]], $cols),
+            'rows' => array_map(function ($d) use ($cols, $keys) {
+                $v = [];
+                foreach ($keys as $k) if (array_key_exists($k, $d)) $v[$k] = $d[$k];
+                return ['id' => self::u($d, 'id'), 'outlet' => self::u($d, 'outlet'), 'notes' => self::u($d, 'notes'),
+                    'state_class' => (($st = self::u($d, 'state')) !== null ? (self::SC[$st] ?? '') : ''),
+                    'cells' => array_map(fn($c) => self::cell($d, $c[0]), $cols), 'row' => (object)$v];
+            }, $shown),
+            'ids' => array_map(fn($d) => self::u($d, 'id'), $data),
+            'count' => $n, 'count_text' => $n . ' records', 'shown' => count($shown),
+            'more_text' => count($shown) < $n ? 'Showing ' . self::fmt(count($shown)) . ' of ' . self::fmt($n) . ' rows' : null,
+            'month_label' => !$sel ? '— All months' : (count($sel) === 1 ? '— ' . self::fmtMonth($sel[0]) : '— ' . count($sel) . ' months'),
+            'filters' => $this->opt + ['selected' => $this->F],
+            'sig' => $this->sig(),
         ];
     }
 

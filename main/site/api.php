@@ -78,8 +78,11 @@ switch ($action) {
     case 'get_targets':    getTargets($pdo);            break;
     case 'save_target':    saveTarget($pdo, $body);     break;
     // mobile app: the Dashboard / Raw Data worked out on the server as the web page works them out (app-dash.php); read only
-    case 'dash_view': case 'dash_sig': case 'raw_view': case 'outlet_dive': case 'dash_csv': case 'dash_report': case 'exec_html':
+    case 'dash_view': case 'dash_sig': case 'raw_view': case 'outlet_dive': case 'dash_csv': case 'dash_report': case 'exec_html': case 'admin_view':
         require_once __DIR__ . '/app-dash.php'; AppDash::handle($pdo, $action); break;
+    // mobile app: the lists, duplicate marks and upload reading of the Data Entry / Admin tabs, worked out as the web page works them out (app-entry.php); read only
+    case 'entry_form': case 'entry_dup': case 'entry_read_upload':
+        require_once __DIR__ . '/app-entry.php'; AppEntry::handle($pdo, $action, $body); break;
     default:
         http_response_code(400);
         echo json_encode(['error' => 'Unknown action: ' . htmlspecialchars($action)]);
