@@ -160,6 +160,7 @@ Overall: phases 0-10 are done; by effort about 77% of the whole.
 4. A Firebase project (free) + Apple push key: for Phase 12 (push and crash reports). What to send: see Phase 12.
 6. Decisions for the new phases (see "What the full-parity goal changes" below).
 5. Security fixes in `security-findings.md`: your decision.
+7. MIS (web and app alike): rows ticked stay ticked when the search or page changes, and "Delete selected" deletes them even when they are no longer shown (the confirm window gives the count). Keep as the web does, or clear the ticks of rows a new search hides (both web and app): your decision.
 
 ## What the full-parity goal changes (3 Dec 2026)
 - **Scope:** about 20 web pages instead of the order flow's 6. Phases 0-5 stay as they are; phases 7-11 are new; hardening / pilot moves from 7 to 12.

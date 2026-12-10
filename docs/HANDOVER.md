@@ -122,4 +122,4 @@ Web code: `main/site/index.html` (3,623 lines: Dashboard, Raw Data, Data Entry, 
 - Browser-only work that needs a decision per phase (server endpoint vs Dart): Sales Order / Tax Invoice PDFs, Excel imports (the browser parses and sends rows), Excel / CSV / PDF exports, dashboard figures (the browser aggregates every raw sales row).
 
 ## 9. Open items with the user
-Phase 10 approval; Firebase project + Apple push key (Phase 12); extra fixtures; early order-flow pilot (yes/no); staging copy on cPanel (verify the Authorization header); deploy decision; security fixes (`security-findings.md`).
+Phase 10 approval; MIS ticks that survive a new search (keep as the web, or clear on both: phases.md open item 7); Firebase project + Apple push key (Phase 12); extra fixtures; early order-flow pilot (yes/no); staging copy on cPanel (verify the Authorization header); deploy decision; security fixes (`security-findings.md`).
