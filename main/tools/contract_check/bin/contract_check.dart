@@ -41,6 +41,7 @@ const fixtures = <List<String>>[
   ['fx_rohan_ro', fxPass, 'rohan', 'rohan_regional'],
   ['41000048', fxPass, 'sap', 'outlet'],
   ['41000049', 'fxruleoutlet_123', 'sap', 'outlet_rule'],   // made without a password: gets the "name_123" rule password -> must change
+  ['fx_entry', fxPass, 'rohan', 'entry'],   // a Data Entry operator (role "entry"): the Data Entry tab, no orders
 ];
 /// A second Rohan Energy Super Admin (made by --fixtures): the Phase 9 checks rename and manage Super Admins without touching the seed one.
 const fxRsuper = ['fx_rsuper', fxPass, 'rohan', 'admin'];
@@ -49,6 +50,7 @@ const fxRsuper = ['fx_rsuper', fxPass, 'rohan', 'admin'];
 const expectedPages = <String, List<String>>{
   'admin': ['dashboard', 'rawdata', 'mis', 'admin', 'approvals', 'allorders', 'returns', 'neworder', 'inventory', 'foc', 'sap', 'roreport', 'perms', 'zones', 'outlets'],
   'legacy': ['dashboard', 'rawdata', 'mis'],
+  'entry': ['entry', 'dashboard', 'rawdata', 'mis'],
   'rohan_zone': ['dashboard', 'rawdata', 'neworder', 'myorders', 'approvals', 'returns', 'sap', 'team', 'roreport', 'mis'],
   'hpcl_zone': ['dashboard', 'rawdata', 'approvals', 'allorders', 'returns', 'neworder', 'sap', 'team', 'roreport', 'outlets', 'mis'],
   'hpcl_super': ['dashboard', 'rawdata', 'mis', 'approvals', 'allorders', 'returns', 'neworder', 'sap', 'roreport', 'zones', 'outlets'],
@@ -280,7 +282,7 @@ Future<void> anonymousChecks(Uri base) async {
 
   r = await s.get('auth.php', {'action': 'check'});
   check(r.status == 200 && (r.json as Map?)?['ok'] == false, 'anon auth.check -> {ok:false}', r.body);
-  for (final a in ['dash_view', 'raw_view', 'dash_report', 'exec_html']) {
+  for (final a in ['dash_view', 'raw_view', 'dash_report', 'exec_html', 'admin_view', 'entry_form']) {
     r = await s.get('api.php', {'action': a});
     check(r.status == 401, 'anon api.$a -> 401', 'got ${r.status}');
   }
@@ -350,7 +352,8 @@ Future<void> roleChecks(Uri base, List<String> seed, {required bool write, requi
   r = await s.get('orders.php', {'action': 'meta'});
   await phase9Checks(s, who, role, token: token);
   await phase10Checks(s, who, role);
-  if (role == 'legacy') {
+  await phase11Checks(s, who, role);
+  if (role == 'legacy' || role == 'entry') {
     check(r.status == 403, '$who orders.meta -> 403 (no order access)', 'got ${r.status}');
     expectShape('error(403)', r.json, errorShape);
     await logoutChecks(s, who);
@@ -1058,6 +1061,82 @@ Future<void> phase10Checks(Session s, String who, String role) async {
   }
   (st, body, ct) = await s.bytes('mis.php', {'action': 'download'});
   check(st == 200 && isXlsx(body), '$who MIS download -> the workbook', '$st $ct');
+}
+
+// ── Phase 11: Data Entry and the Admin tab ─────────────────────────────────────────────────────────────────────────────────
+const entryFormShape = {'ok': 'b', 'page': 's', 'lists': 'm', 'today_free': 'b', 'form': 'm'};
+const entryListsShape = {'outlets': 'l', 'districts': 'l', 'sales_areas': 'l', 'ro_codes': 'l'};
+const entryFormFormShape = {'states': 'l', 'zones': 'l', 'ros': 'l', 'items': 'l', 'state_zone': 'm', 'state_ro': 'm', 'all_ros': 'l'};
+const adminViewShape = {
+  'ok': 'b', 'cols': 'l', 'rows': 'l', 'ids': 'l', 'count': 'n', 'count_text': 's', 'shown': 'n', 'more_text': 's?', 'month_label': 's', 'filters': 'm', 'sig': 's',
+};
+const adminRowShape = {'id': 'n', 'outlet': 's', 'notes': 's?', 'state_class': 's', 'cells': 'l', 'row': 'm'};
+
+/// Who may read the Data Entry form (the "entry" role), the Admin tab's form and table (the Rohan Energy Super Admin), the duplicate check and the
+/// file reader (the "entry" role, with the security token), and the answers' shapes. Read-only: nothing is saved.
+Future<void> phase11Checks(Session s, String who, String role) async {
+  final entry = role == 'entry', rsuper = role == 'admin';
+  var r = await s.get('api.php', {'action': 'entry_form', 'page': 'entry'});
+  check(entry ? r.status == 200 : r.status == 403, '$who entry_form entry -> ${entry ? 200 : 403}', '${r.status}');
+  if (r.status == 200) {
+    final j = r.json as Map;
+    expectShape('api.entry_form(entry)', j, {...entryFormShape, 'queue_edit': 'm'});
+    expectShape('api.entry_form.lists', j['lists'], entryListsShape);
+    expectShape('api.entry_form.form', j['form'], entryFormFormShape);
+    expectShape('api.entry_form.queue_edit', j['queue_edit'], {'states': 'l', 'zones': 'l', 'ros': 'l', 'items': 'l'});
+    check(j['today_free'] == false, '$who: the Data Entry date is today only');
+  } else {
+    expectShape('api.entry_form error', r.json, {'error': 's'});
+  }
+  r = await s.get('api.php', {'action': 'entry_form', 'page': 'admin'});
+  check(rsuper ? r.status == 200 : r.status == 403, '$who entry_form admin -> ${rsuper ? 200 : 403}', '${r.status}');
+  if (r.status == 200) {
+    final j = r.json as Map;
+    expectShape('api.entry_form(admin)', j, {...entryFormShape, 'edit': 'm', 'bulk': 'm', 'cols': 'l', 'roles': 'l', 'new_roles': 'l', 'scope': 'm'});
+    expectShape('api.entry_form.form(admin)', j['form'], entryFormFormShape);
+    expectShape('api.entry_form.edit', j['edit'], {'states': 'l', 'zones': 'l', 'ros': 'l', 'items': 'l', 'order_status': 'l', 'payment_status': 'l'});
+    expectShape('api.entry_form.bulk', j['bulk'], {'fields': 'l', 'values': 'l'});
+    expectShape('api.entry_form.scope', j['scope'], {'zone': 'l', 'state': 'l', 'ro': 'l'});
+    check(j['today_free'] == true, '$who: the Admin tab may choose any date');
+  }
+  r = await s.get('api.php', {'action': 'entry_form', 'page': 'nope'});
+  check(r.status == 400, '$who entry_form unknown page -> 400', '${r.status}');
+
+  r = await s.get('api.php', {'action': 'admin_view', 'limit': '3'});
+  check(rsuper ? r.status == 200 : r.status == 403, '$who admin_view -> ${rsuper ? 200 : 403}', '${r.status}');
+  if (r.status == 200) {
+    final j = r.json as Map;
+    expectShape('api.admin_view', j, adminViewShape);
+    check((j['rows'] as List).length <= 3 && (j['ids'] as List).length == j['count'], '$who admin_view: rows keep to the limit, ids cover all');
+    for (final x in (j['rows'] as List).take(2)) {
+      expectShape('api.admin_view.rows[]', x, adminRowShape);
+    }
+    final sig = await s.get('api.php', {'action': 'dash_sig', 'f': ''});
+    check((sig.json as Map?)?['sig'] == j['sig'], '$who admin_view sig = dash_sig');
+  }
+
+  // POSTs: the security token first, then the role
+  final dupBody = {'action': 'entry_dup', 'rows': [{'outlet': 'CC NOBODY', 'date': '1999-01-01', 'vol': 1}]};
+  r = await s.post('api.php?action=entry_dup', dupBody, withCsrf: false);
+  check(r.status == 403, '$who entry_dup without the security token -> 403', '${r.status}');
+  r = await s.post('api.php?action=entry_dup', dupBody);
+  check(entry ? r.status == 200 : r.status == 403, '$who entry_dup -> ${entry ? 200 : 403}', '${r.status}');
+  if (r.status == 200) {
+    expectShape('api.entry_dup', r.json, {'ok': 'b', 'dup': 'l'});
+    check(((r.json as Map)['dup'] as List).join(',') == 'false', '$who entry_dup: a made-up row is no duplicate');
+  }
+  final csv = base64Encode(utf8.encode('Date,Outlet Name,State,Zone,Regional Office,Item,Volume in EA,Volume in Litres\n2026-12-01,CC CHECK,CC STATE,Central Zone,CC RO,HP DEF - 1X20L,1,20\n'));
+  r = await s.post('api.php?action=entry_read_upload', {'action': 'entry_read_upload', 'name': 'cc.csv', 'data': csv});
+  check(entry ? r.status == 200 : r.status == 403, '$who entry_read_upload -> ${entry ? 200 : 403}', '${r.status}');
+  if (r.status == 200) {
+    expectShape('api.entry_read_upload', r.json, {'ok': 'b', 'rows': 'l', 'dup': 'l', 'message': 's'});
+    final rows = (r.json as Map)['rows'] as List;
+    check(rows.length == 1 && (rows.first as Map)['outlet'] == 'CC CHECK' && (rows.first as Map)['vol'] == 20, '$who entry_read_upload reads the one row', '$rows');
+    r = await s.post('api.php?action=entry_read_upload', {'action': 'entry_read_upload', 'name': 'x.csv', 'data': base64Encode(utf8.encode('just,some,words\n'))});
+    check(r.status == 200 && (r.json as Map?)?['error'] == 'No header row found in file', '$who entry_read_upload: no header row -> the web\'s message', r.body);
+    r = await s.post('api.php?action=entry_read_upload', {'action': 'entry_read_upload', 'name': 'x.csv', 'data': ''});
+    check(r.status == 422, '$who entry_read_upload without a file -> 422', '${r.status}');
+  }
 }
 
 // ── Phase 9: Users & Zones, Regional Officers, Outlet Profiles ──────────────────────────────────────────────────────────────
@@ -1911,6 +1990,8 @@ Future<void> makeFixtures(Uri base) async {
       'ro': 'BHOPAL RET RO', 'sales_areas': ['BHOPAL RETAIL SA']}), 'Rohan Regional Officer');
   await ok(await su.post('auth.php', {'action': 'outlet_add', 'sap_code': '41000048', 'password': fxPass, 'label': 'FX Outlet'}), 'outlet login');
   await ok(await su.post('auth.php', {'action': 'outlet_add', 'sap_code': '41000049', 'label': 'FX Rule Outlet'}), 'outlet login (rule password)');
+  await ok(await su.post('auth.php', {'action': 'add_user', 'username': 'fx_entry', 'password': fxPass, 'label': 'FX Data Entry', 'role': 'entry', 'filter': null, 'hidden_cols': []}),
+      'Data Entry operator');
   su.close();
 }
 
