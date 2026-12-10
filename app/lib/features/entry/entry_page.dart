@@ -8,6 +8,7 @@ import '../admin/admin_widgets.dart' show SectionCard, confirmDialog;
 import '../files/file_source.dart';
 import 'entry_data.dart';
 import 'entry_form.dart';
+import 'entry_notice.dart';
 
 const _muted = Color(0xFF6B7280);
 const _faint = Color(0xFF9CA3AF);
@@ -68,9 +69,9 @@ class _DataEntryPageState extends ConsumerState<DataEntryPage> {
     super.dispose();
   }
 
-  void _toast(String m, {Duration? long}) => ScaffoldMessenger.of(context)
+  void _toast(String m) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(m), duration: long ?? const Duration(seconds: 3)));
+    ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 3)));
 
   Future<void> _load() async {
     try {
@@ -106,7 +107,7 @@ class _DataEntryPageState extends ConsumerState<DataEntryPage> {
         final body = reasons.isNotEmpty
             ? 'Reason: ${reasons.first}${reasons.length > 1 ? '\nand ${reasons.length - 1} more — see table below' : ''}'
             : 'Check your submissions below for details.';
-        _toast('$title\n$body', long: const Duration(seconds: 12));
+        EntryNotice.show(context, '$title\n$body', red: true);   // the web's notif-popup, apart from the toasts
       }
     } on ApiException catch (e) {
       if (mounted) _toast('Error loading submissions: ${e.message}');

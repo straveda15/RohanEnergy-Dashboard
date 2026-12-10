@@ -4,8 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/application/session_controller.dart';
-import '../shell/live_updates.dart' show pollIntervalProvider, rootMessengerKey;
+import '../shell/live_updates.dart' show pollIntervalProvider;
 import 'entry_data.dart';
+import 'entry_notice.dart';
 import 'entry_page.dart' show MyPendingWatch;
 
 /// The Admin tab's badge: entries of Data Entry operators waiting for approval (pending_count), Rohan Energy Super Admin only.
@@ -53,6 +54,7 @@ class _EntryWatchState extends ConsumerState<EntryWatch> {
     final (who, rohanSuper, entry) = _me();
     if (who == _who) return;
     _who = who;
+    EntryNotice.hide();   // a new user: the last one's notice goes
     _t?.cancel();
     _t = null;
     _last = -1;
@@ -62,7 +64,8 @@ class _EntryWatchState extends ConsumerState<EntryWatch> {
     if (ref.read(pollIntervalProvider) != null) _t = Timer.periodic(const Duration(seconds: 60), (_) => _tick());
   }
 
-  void _say(String m) => rootMessengerKey.currentState?.showSnackBar(SnackBar(key: const Key('entry-notice'), content: Text(m), duration: const Duration(seconds: 8)));
+  // red for rejected entries, as the web's popup
+  void _say(String m) => EntryNotice.show(context, m, red: m.split('\n').first.endsWith('rejected'));
 
   Future<void> _tick({bool first = false}) async {
     final (who, rohanSuper, entry) = _me();
