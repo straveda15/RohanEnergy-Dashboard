@@ -140,6 +140,15 @@ function despatch(doc,o){
   }
 }
 
+/* HP DEF + TATA in one order: two Sales Orders and two Tax Invoices, each following its own brand's rules. part(order,'hp'|'tata') is that half as a
+   single-brand order (its lines, totals, numbers, corrections, QR token); an order that is not split comes back unchanged. */
+function part(o,p){
+  if(!o.split)return o;
+  const tata=p==='tata',items=(o.items||[]).filter(i=>!!i.direct!==tata),sum=k=>items.reduce((a,i)=>a+Number(i[k]||0),0);
+  const out=Object.assign({},o,{split:false,part:tata?'tata':'hp',direct:!tata,items,total_ea:sum('ea'),total_vol:sum('vol')});
+  if(tata)['voucher_no','invoice_no','invoice_edits','doc_token'].forEach(k=>{out[k]=o[k+'2'];});
+  return out;
+}
 /* HP DEF SKUs go straight to the outlet (no HPCL office in between): the order's `direct` flag comes from the brand of its SKUs (Inventory page). */
 function isDirect(o){return o.direct!=null?!!o.direct:(o.items||[]).some(i=>i.item==='HP DEF - 1X20L');}
 
@@ -206,16 +215,29 @@ function money_(o,buyerGstin,net){
   const intra=sameState(o,buyerGstin,gstin);   // same state as Rohan Energy (Chhattisgarh): CGST + SGST, another state: IGST
   // billed quantity of a line: a line with paid (ordered EA + FOC EA = ea) bills the paid EA on the Sales Order and the Tax Invoice alike; an older line (paid null) has its FOC inside ea:
   // the Sales Order bills ea minus the FOC (net), the Tax Invoice the whole ea
-  const lines=its.map(i=>paise(i.rate*billQty(i,net))),groups={};
-  its.forEach((i,k)=>{const g=Number(i.gst==null?18:i.gst);groups[g]=(groups[g]||0)+lines[k];});
-  const taxes=[];let total=lines.reduce((a,b)=>a+b,0);
+  const gross=its.map(i=>paise(dlpOf(i))*billQty(i,net));   // what a line shows: DLP x billed NOS (incl. GST), in paise
+  const gstOf=i=>Number(i.gst==null?18:i.gst);
+  /* An order priced from the DLP (o.px) is billed exactly as the price typed: DLP x NOS is the line total, its taxable value is the line total without GST and the tax is what is left,
+     so the total is always the sum of DLP x NOS (100 x 1,650.00 = 1,65,000.00, never 1,65,000.01). An older order (no px) keeps its old maths: rate x NOS, the tax added on top. */
+  const lines=o.px?its.map((i,k)=>Math.round(gross[k]*100/(100+gstOf(i)))):its.map(i=>paise(i.rate*billQty(i,net)));
+  const groups={},groupGross={};
+  its.forEach((i,k)=>{const g=gstOf(i);groups[g]=(groups[g]||0)+lines[k];groupGross[g]=(groupGross[g]||0)+gross[k];});
+  const taxes=[],byGroup={};let total=lines.reduce((a,b)=>a+b,0);
   Object.keys(groups).map(Number).sort((a,b)=>a-b).forEach(g=>{
-    if(intra){const c=Math.round(groups[g]*g/200);taxes.push(['CGST',g/2,c],['SGST',g/2,c]);total+=2*c;}   // Tally rounds each half on its own
-    else{const tax=Math.round(groups[g]*g/100);taxes.push(['IGST',g,tax]);total+=tax;}
+    if(intra){
+      let c1,c2;
+      if(o.px){const tax=groupGross[g]-groups[g];c1=Math.floor(tax/2);c2=tax-c1;}   // the two halves add up to the tax of the totals (an odd paisa goes to SGST)
+      else{c1=c2=Math.round(groups[g]*g/200);}   // Tally rounds each half on its own
+      taxes.push(['CGST',g/2,c1],['SGST',g/2,c2]);total+=c1+c2;byGroup[g]={taxable:groups[g],c1,c2,tax:c1+c2};
+    }else{
+      const tax=o.px?groupGross[g]-groups[g]:Math.round(groups[g]*g/100);
+      taxes.push(['IGST',g,tax]);total+=tax;byGroup[g]={taxable:groups[g],tax};
+    }
   });
-  const gross=its.map((i,k)=>paise(dlpOf(i)*billQty(i,net)));   // what a line shows: DLP x billed NOS (incl. GST)
-  return {lines,gross,taxes,total,taxable:lines.reduce((a,b)=>a+b,0)};
+  return {lines,gross,taxes,byGroup,total,taxable:lines.reduce((a,b)=>a+b,0)};
 }
+/* the rate before GST as printed: 2 decimals, or up to 4 when the price typed incl. GST needs them (1,650.00 incl. 18% GST = 1,398.3051) */
+function rateTxt(r){const x=Number(r);return Math.abs(x*100-Math.round(x*100))<1e-6?num(x,2):num(Math.round(x*1e4)/1e4,4);}
 /* The 5 L is packed 4 cans to a CARTON (box): its quantity is printed in NOS (cans) as always, with the boxes under it - "80 NOS" then "(20 box)". Other products: ''. */
 function boxText(it,qty){
   const per=it.ea>0&&Math.round(it.vol/it.ea)===5?4:1;
@@ -237,7 +259,7 @@ function items(doc,o){
     T(doc,HSN,156.7,top+9.26,R,9.96,{max:46});
     if(m){
       T(doc,num(it.gst==null?18:it.gst,0===(it.gst%1)?0:2)+' %',229,top+9.26,R,9.96,{r:true,max:27});
-      T(doc,num(Number(it.rate),2),412,top+9.26,R,9.96,{r:true,max:44});   // the rate WITHOUT GST; the tax follows below the lines
+      T(doc,rateTxt(it.rate),412,top+9.26,R,9.96,{r:true,max:44});   // the rate WITHOUT GST; the tax follows below the lines
       T(doc,money(m.lines[i]),501.4,top+9.26,B,9.96,{r:true,max:62});
     }
     top+=h+5.88;
@@ -291,7 +313,7 @@ function make(o){
   else{despatch(doc,o);invoiceTo(doc,o);}
   frame(doc);
   const safe=s=>String(s||'').replace(/[^A-Za-z0-9 _.-]+/g,' ').replace(/\s+/g,' ').trim();
-  const base=safe(o.outlet)||('Sales Order '+safe(o.ref));   // file name is just the outlet name
+  const base=(safe(o.outlet)||('Sales Order '+safe(o.ref)))+(o.part?(o.part==='tata'?' - TATA':' - HP DEF'):'');   // file name is just the outlet name (and the brand, for a split order)
   doc.setProperties({title:base});   // the PDF viewer's own Save button names the file from this
   return {doc,name:base+'.pdf'};
 }
@@ -310,7 +332,7 @@ function invDefaults(o){
 function makeInvoice(o){
   const D=invDefaults(o),E=o.invoice_edits||{};   // E = corrections made by a Rohan officer (only the fields that differ)
   const V=k=>Object.prototype.hasOwnProperty.call(E,k)?E[k]:D[k];
-  if(E.items)o=Object.assign({},o,{items:(o.items||[]).map(i=>E.items[i.item]?Object.assign({},i,E.items[i.item]):i)});   // corrected rate / GST % of a line
+  // (the rate / GST % of a line are the order's own: an invoice can no longer be given other rates, and an earlier correction is not used)
   const doc=new window.jspdf.jsPDF({unit:'pt',format:'a4',compress:true});
   const X0=30,X1=568,XM=353,XR=459;
   doc.setDrawColor(0);doc.setLineWidth(0.5);
@@ -440,14 +462,14 @@ function makeInvoice(o){
     const row=(vals,f)=>{box(X0,yy,X1-X0,12);sc.slice(1,-1).forEach(x=>line(x,yy,x,yy+12));
       vals.forEach((t,i)=>{if(t==='')return;if(i===0&&f===R)txt(t,X0+3,yy+9,f,7.5);else txt(t,(i===0?sc[1]:sc[i+1])-3,yy+9,f,7.5,'right');});yy+=12;};
     // per GST rate: taxable value and each half of the tax, computed the same way as the tax lines above
-    const groups={};(o.items||[]).forEach((it,k)=>{const g=Number(it.gst==null?18:it.gst);groups[g]=(groups[g]||0)+m.lines[k];});
-    let tVal=0,tHalf=0,tTax=0;
-    Object.keys(groups).map(Number).sort((a,b)=>a-b).forEach(g=>{
-      tVal+=groups[g];
-      if(intra){const h=Math.round(groups[g]*g/200),rt=num(g/2,(g/2)%1?1:0)+'%';tHalf+=h;tTax+=2*h;row([HSN,money(groups[g]),rt,money(h),rt,money(h),money(2*h)],R);}
-      else{const t=Math.round(groups[g]*g/100),rt=num(g,g%1?1:0)+'%';tTax+=t;row([HSN,money(groups[g]),rt,money(t),money(t)],R);}
+    let tVal=0,tH1=0,tH2=0,tTax=0;
+    Object.keys(m.byGroup).map(Number).sort((a,b)=>a-b).forEach(g=>{
+      const b=m.byGroup[g];
+      tVal+=b.taxable;
+      if(intra){const rt=num(g/2,(g/2)%1?1:0)+'%';tH1+=b.c1;tH2+=b.c2;tTax+=b.tax;row([HSN,money(b.taxable),rt,money(b.c1),rt,money(b.c2),money(b.tax)],R);}
+      else{const rt=num(g,g%1?1:0)+'%';tTax+=b.tax;row([HSN,money(b.taxable),rt,money(b.tax),money(b.tax)],R);}
     });
-    row(intra?['Total',money(tVal),'',money(tHalf),'',money(tHalf),money(tTax)]:['Total',money(tVal),'',money(tTax),money(tTax)],B);
+    row(intra?['Total',money(tVal),'',money(tH1),'',money(tH2),money(tTax)]:['Total',money(tVal),'',money(tTax),money(tTax)],B);
     txt('Tax Amount (in words) :',X0+3,yy+13,R,8);
     fit(words(tTax),B,8.5,X1-X0-120).slice(0,1).forEach(t=>txt(t,X0+92,yy+13,B,8.5));
     txt("Company's PAN :",X0+3,yy+25,R,8);txt('AAHCR5321D',X0+92,yy+25,B,8);
@@ -469,5 +491,5 @@ function makeInvoice(o){
   doc.setProperties({title:base});
   return {doc,name:base+'.pdf'};
 }
-window.OM_SO={make,makeInvoice,invDefaults};
+window.OM_SO={make,makeInvoice,invDefaults,part};
 })();

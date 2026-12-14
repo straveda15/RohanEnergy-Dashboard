@@ -287,12 +287,13 @@ function misAllRows(PDO $pdo, ?array $q = null): array {
     }
     return $out;
 }
-function misPivots(PDO $pdo): array {
+/** The report sheets, calculated from the rows that match the page's filters (as the Excel download is). */
+function misPivots(PDO $pdo, ?array $q = null): array {
     $files = misZipRead(MIS_DATA_DIR . '/template.xlsx', ['xl/pivotCache/pivotCacheDefinition2.xml', 'xl/pivotCache/pivotCacheDefinition3.xml', 'xl/pivotTables/pivotTable3.xml', 'xl/pivotTables/pivotTable4.xml', 'xl/pivotTables/pivotTable5.xml', 'xl/pivotTables/pivotTable6.xml']);
     $c3 = new MisCache($files['xl/pivotCache/pivotCacheDefinition3.xml']); $c2 = new MisCache($files['xl/pivotCache/pivotCacheDefinition2.xml']);
     $defs = [3 => new MisPivotDef($files['xl/pivotTables/pivotTable3.xml']), 4 => new MisPivotDef($files['xl/pivotTables/pivotTable4.xml']),
              5 => new MisPivotDef($files['xl/pivotTables/pivotTable5.xml']), 6 => new MisPivotDef($files['xl/pivotTables/pivotTable6.xml'])];
-    $rows = misAllRows($pdo);
+    $rows = misAllRows($pdo, $q);
     foreach ($rows as $r) foreach (array_keys(MIS_FIELD_KEY) as $f) { $c3->idx($f, misRowVal($r, $f)); $c2->idx($f, misRowVal($r, $f)); }
     $m = misPivotModel($rows, $defs, [3 => $c3, 4 => $c3, 5 => $c2, 6 => $c2]);
     $out = [];
@@ -347,7 +348,7 @@ function misGet(PDO $pdo, array $me, array $q, ?string $warn = null): void {
     $meta = $pdo->query("SELECT `by`, `at` FROM `" . MIS_META . "` WHERE k = 'rev'")->fetch();
     $out['last'] = $meta ? ['by' => $meta['by'], 'at' => $meta['at']] : null;
     if (!empty($q['lists'])) $out['lists'] = ['t' => misDistinct($pdo, 'sale_type'), 'z' => $out['zones'], 'st' => $out['states'], 'ro' => misDistinct($pdo, 'ro'), 'sa' => misDistinct($pdo, 'sales_area'), 'i' => misDistinct($pdo, 'item')];
-    if (!empty($q['pivots'])) $out['pivots'] = misPivots($pdo);
+    if (!empty($q['pivots'])) $out['pivots'] = misPivots($pdo, $q);
     misOut($out);
 }
 

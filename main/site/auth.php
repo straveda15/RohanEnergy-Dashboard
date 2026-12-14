@@ -131,6 +131,7 @@ switch ($action) {
             'hidden_pages' => $u['hidden_pages'] ?? [],   // portal pages (tabs) switched off for this user in Users & Zones -> Edit -> Page access
             'org'         => $u['org'] ?? null,  // null | 'rohan' | 'hpcl' (order workflow)
             'ros'         => $u['ros'] ?? [],    // regional offices inside the zone (empty = whole zone)
+            'nodelete'    => isAdminNoDelete($u),   // the "Admin" account type: a Super Admin who cannot delete
             'level'       => userLevel($u),      // 'zone' (Zone Officer) | 'regional' (Regional Officer) | '' (not an order officer)
             'sales_areas' => $u['sales_areas'] ?? [],   // Regional Officer: the sales areas (SA) handled
         ];
@@ -165,6 +166,7 @@ switch ($action) {
             $_SESSION['hpcl_user']['org']         = $users[$uname]['org'] ?? null;
             $_SESSION['hpcl_user']['ros']         = $users[$uname]['ros'] ?? [];
             $_SESSION['hpcl_user']['level']       = userLevel($users[$uname]);
+            $_SESSION['hpcl_user']['nodelete']    = isAdminNoDelete($users[$uname]);
             $_SESSION['hpcl_user']['sales_areas'] = $users[$uname]['sales_areas'] ?? [];
             echo json_encode(['ok' => true, 'user' => $_SESSION['hpcl_user'], 'csrf' => $_SESSION['csrf_token'],
                               'pages' => appPages($_SESSION['hpcl_user']), 'must_change_password' => appMustChange()]);   // pages / must_change_password: for the mobile app
@@ -234,6 +236,12 @@ switch ($action) {
         // The HPCL super admin only edits HPCL Zone / Regional Officers, and cannot move them to another organisation or role.
         if (isHpclSuper($actorData) && (!canManage($actorName, true, $users[$targetUser], $actorData) || $newRole !== 'zone' || (array_key_exists('org', $body) && ($body['org'] ?? '') !== 'hpcl'))) {
             echo json_encode(['ok' => false, 'error' => 'You can only edit HPCL Zone Officers.']);
+            exit;
+        }
+
+        // an Admin cannot change a Super Admin account, nor turn anybody into a Super Admin
+        if (isAdminNoDelete($actorData) && (($users[$targetUser]['role'] ?? '') === 'superadmin' || $newRole === 'superadmin')) {
+            echo json_encode(['ok' => false, 'error' => 'Only a Super Admin can change Super Admin accounts.']);
             exit;
         }
 
@@ -436,6 +444,10 @@ switch ($action) {
             echo json_encode(['ok' => false, 'error' => 'Username already exists.']);
             exit;
         }
+        if ($newRole === 'superadmin' && isAdminNoDelete($actorData)) {
+            echo json_encode(['ok' => false, 'error' => 'Only a Super Admin can create Super Admin accounts.']);
+            exit;
+        }
         // The HPCL super admin only creates HPCL Zone Officers.
         if (isHpclSuper($actorData) && ($newRole !== 'zone' || ($body['org'] ?? '') !== 'hpcl')) {
             echo json_encode(['ok' => false, 'error' => 'You can only create HPCL Zone Officers.']);
@@ -587,6 +599,7 @@ switch ($action) {
         break;
 
     case 'delete_user':
+        if (portalNoDelete()) { echo json_encode(['ok' => false, 'error' => NO_DELETE_MSG]); exit; }
         // The super admin removes any account (a Zone Officer only once their Regional Officers are gone); a Zone Officer removes their own Regional Officers.
         $usersFile = __DIR__ . '/users.php';
         $users = usersLoad();
@@ -622,12 +635,13 @@ switch ($action) {
         // (no Admin, Inventory or Permissions pages; sees and manages HPCL accounts only).
         $usersFile = __DIR__ . '/users.php';
         $users = usersLoad();
-        [$actorName] = actor($users, 'rsuper');
+        [$actorName, $actorData] = actor($users, 'rsuper');
+        if (isAdminNoDelete($actorData)) { echo json_encode(['ok' => false, 'error' => 'Only a Super Admin can create Super Admin and Admin accounts.']); exit; }
         $newUsername = trim($body['username'] ?? '');
         $newPass     = trim($body['password'] ?? '');
         $newLabel    = trim($body['label'] ?? '');
         $which       = trim($body['org'] ?? '');
-        if (!$newUsername || !$newPass || !$newLabel || !in_array($which, ['rohan', 'hpcl'], true)) {
+        if (!$newUsername || !$newPass || !$newLabel || !in_array($which, ['rohan', 'hpcl', 'admin'], true)) {
             echo json_encode(['ok' => false, 'error' => 'Name, username, password and the type of Super Admin are required.']);
             exit;
         }
@@ -651,6 +665,7 @@ switch ($action) {
             'hidden_cols' => [],
         ];
         if ($which === 'hpcl') $users[$newUsername]['org'] = 'hpcl';   // a Rohan Energy super admin has no organisation, exactly like the first one
+        if ($which === 'admin') $users[$newUsername]['nodelete'] = true;   // "Admin": a Rohan Energy super admin who cannot delete
         // Either kind of super admin sees everything everywhere; the states chosen here only decide WHICH PENDING ORDERS IT APPROVES
         // (Rohan Energy: the orders HPCL placed; HPCL: the orders Rohan Energy placed). No states sent = every state.
         if (isset($body['states'])) {
@@ -664,11 +679,31 @@ switch ($action) {
         echo json_encode(['ok' => true]);
         break;
 
+    case 'set_admin_type':
+        // A Super Admin changes existing Rohan Energy accounts between "Super Admin" and "Admin" (the same rights, but cannot delete).
+        // Never the signed-in account itself, so a full Super Admin always remains.
+        $usersFile = __DIR__ . '/users.php';
+        $users = usersLoad();
+        [$actorName, $actorData] = actor($users, 'rsuper');
+        if (isAdminNoDelete($actorData)) { echo json_encode(['ok' => false, 'error' => 'Only a Super Admin can change Super Admin accounts.']); exit; }
+        $names = array_values(array_unique(array_filter(array_map(fn($n) => trim((string)$n), is_array($body['usernames'] ?? null) ? $body['usernames'] : []))));
+        if (!$names || !is_bool($body['admin'] ?? null)) { echo json_encode(['ok' => false, 'error' => 'Choose the account to change.']); exit; }
+        foreach ($names as $n) {
+            if (!isset($users[$n]) || ($users[$n]['role'] ?? '') !== 'superadmin') { echo json_encode(['ok' => false, 'error' => 'Super Admin not found: ' . $n]); exit; }
+            if (($users[$n]['org'] ?? '') === 'hpcl') { echo json_encode(['ok' => false, 'error' => 'The Admin type is for Rohan Energy accounts only.']); exit; }
+            if (strcasecmp($n, (string)$actorName) === 0) { echo json_encode(['ok' => false, 'error' => 'You cannot change the type of your own account.']); exit; }
+        }
+        foreach ($names as $n) { if ($body['admin']) $users[$n]['nodelete'] = true; else unset($users[$n]['nodelete']); }
+        writeUsers($usersFile, $users);
+        echo json_encode(['ok' => true, 'changed' => count($names)]);
+        break;
+
     case 'update_super_admin':
         // The Rohan Energy super admin changes the name and the approval states of any other super admin (HPCL or Rohan Energy).
         $usersFile = __DIR__ . '/users.php';
         $users = usersLoad();
-        [$actorName] = actor($users, 'rsuper');
+        [$actorName, $actorData] = actor($users, 'rsuper');
+        if (isAdminNoDelete($actorData)) { echo json_encode(['ok' => false, 'error' => 'Only a Super Admin can change Super Admin accounts.']); exit; }
         $target = trim($body['username'] ?? '');
         if (!isset($users[$target]) || ($users[$target]['role'] ?? '') !== 'superadmin') { echo json_encode(['ok' => false, 'error' => 'Super Admin not found.']); exit; }
         $newLabel = trim($body['label'] ?? '');
@@ -769,6 +804,7 @@ function listUsersOf(array $users, string $actorName, ?array $actorData, bool $i
             'sheet_zones' => userSheetZones($udata),   // every zone an officer / HPCL super admin covers (an officer made before multi-zone has just the one)
             'zones'       => userZones($udata),
             'level'       => userLevel($udata),
+            'nodelete'    => isAdminNoDelete($udata),
             'created_by'  => $udata['created_by'] ?? '',
             'sales_areas' => $udata['sales_areas'] ?? [],   // Regional Officer: the sales areas (SA) handled
             'email'       => $udata['email'] ?? '',
@@ -941,6 +977,7 @@ function outletApi(string $action, array $body, array $who): void {
         }
 
         case 'outlet_delete': {
+            if (portalNoDelete()) { echo json_encode(['ok' => false, 'error' => NO_DELETE_MSG]); return; }
             // the ticked profiles, or - with "all" - every profile of the current search / region filter (inside the actor's regions)
             [$sc, $sp] = outletScopeSql($regions);
             if (!empty($body['all'])) {
@@ -1137,6 +1174,7 @@ function isHpclSuper(?array $u): bool {
 /** May the actor edit / reset the password of / remove this account? The super admin any; the HPCL super admin only HPCL Zone / Regional Officers; a Zone Officer only the Regional Officers they created. */
 function canManage(string $actorName, bool $super, array $target, ?array $actor = null): bool {
     if ($super) {
+        if (isAdminNoDelete($actor) && ($target['role'] ?? '') === 'superadmin') return false;   // Super Admins stand above Admins
         if (isHpclSuper($actor)) {
             if (($target['role'] ?? '') !== 'zone' || ($target['org'] ?? null) !== 'hpcl') return false;
             $lim = superLimit($actor);   // made for some zones only: only the officers working in those

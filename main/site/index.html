@@ -9,7 +9,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="dash-reports.js?v=20261106a"></script>
 <script>document.documentElement.classList.add('chk');setTimeout(function(){document.documentElement.classList.remove('chk')},4000);</script>
-<link rel="stylesheet" href="orders.css?v=20261123a">
+<link rel="stylesheet" href="orders.css?v=20261214e">
 <link rel="stylesheet" href="mis.css?v=20261116a">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -391,6 +391,9 @@ html,body{overflow-x:hidden;max-width:100vw}
   th,td{font-size:10px;padding:4px 6px}
   @page{margin:1.2cm;size:A4 landscape}
 }
+</style>
+<style>
+body.no-delete :is([data-act="del"],[data-act="delsel"],[data-act="prod-del"],[data-act="foc-row-del"],[data-act="foc-del-sel"],[data-act="out-del"],[data-act="out-del-sel"],[data-act="out-del-all"],[data-act="user-del"],button[onclick^="delEntry("],button[onclick^="deleteUser("],.om-sapu-rem){display:none!important}
 </style>
 </head>
 <body>
@@ -847,6 +850,9 @@ html,body{overflow-x:hidden;max-width:100vw}
       <div id="no-pending-msg" style="text-align:center;padding:1.5rem;color:#9ca3af;font-size:13px;display:none">No pending entries to review.</div>
     </div>
 
+    <!-- the Filters bar (the same one as on the Dashboard) is moved here while the Admin page is open: Add single entry, Filters, All entries -->
+    <div id="admin-filter-slot"></div>
+
     <!-- EDITABLE ALL-ENTRIES TABLE -->
     <div class="tc">
       <div class="th">
@@ -877,7 +883,8 @@ html,body{overflow-x:hidden;max-width:100vw}
       </div>
     </div>
 
-    <div class="as">
+    <!-- "User account manager" card hidden on purpose (10 Dec 2026); remove style="display:none" to show it again -->
+    <div class="as" style="display:none">
       <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:6px"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>User account manager</h3>
       <p style="font-size:12px;color:#6b7280;margin-bottom:1rem">Manage user access levels. Passwords are stored securely server-side.</p>
 
@@ -910,7 +917,8 @@ html,body{overflow-x:hidden;max-width:100vw}
       <div class="pw-grid" id="pw-grid"></div>
     </div>
 
-    <div class="as">
+    <!-- "Monthly Targets" card hidden on purpose (10 Dec 2026); remove style="display:none" to show it again -->
+    <div class="as" style="display:none">
       <h3><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:6px"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Monthly Targets</h3>
       <p style="font-size:12px;color:#6b7280;margin-bottom:.8rem">Set volume targets per zone, state, or RO. Progress bars appear on the dashboard.</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:12px">
@@ -932,7 +940,8 @@ html,body{overflow-x:hidden;max-width:100vw}
       </table></div>
     </div>
 
-    <div class="as">
+    <!-- "Activity Log" card hidden on purpose (10 Dec 2026); remove style="display:none" to show it again -->
+    <div class="as" style="display:none">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.8rem">
         <h3 style="margin:0"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:6px"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>Activity Log</h3>
         <button class="btn-g" onclick="loadAuditLog()" style="font-size:11px;padding:5px 10px">Refresh</button>
@@ -1147,6 +1156,7 @@ function doLoginSafe(){
 function isRohanSuper(u){return !!u&&u.role==='superadmin'&&u.org!=='hpcl';}
 function enterApp(user){
   currentUser=user;
+  document.body.classList.toggle('no-delete',!!user.nodelete);   // "Admin" accounts: every delete button is hidden (the server refuses too)
   document.getElementById('login-screen').style.display='none';
   document.getElementById('app').style.display='flex';
   document.getElementById('tb-user').textContent=user.label;
@@ -1257,7 +1267,7 @@ function doLogout(){
 
 function scopeLabel(){
   const u=currentUser;if(!u)return'—';
-  if(u.role==='superadmin')return u.org==='hpcl'?'HPCL Super Admin — Full Cluster':'Super Admin — Full Cluster';
+  if(u.role==='superadmin')return u.org==='hpcl'?'HPCL Super Admin — Full Cluster':(u.nodelete?'Admin — Full Cluster':'Super Admin — Full Cluster');
   if(u.role==='cluster')return'Full Cluster';
   if(u.outlet)return'Outlet '+(u.sap_code||u.username);
   if(u.role==='zone')return u.filter.zone+((u.ros||[]).length?' ('+u.ros.length+' region'+(u.ros.length===1?'':'s')+')':'');
@@ -1688,7 +1698,7 @@ function renderMetrics(data){
     document.getElementById('metrics-row').innerHTML+=
       tile('Orders pending approval',os.pending,'#d97706','live','pending')+
       tile('Orders in transit',os.transit,'#2563eb','live','transit')+
-      tile('Orders delivered',os.delivered,'#059669','POD uploaded','delivered');
+      tile('Orders delivered',os.delivered,'#059669','Delivery confirmed','delivered');
   }
   // Forecast projection
   if(selMonths.length===1&&days>0){
@@ -2127,7 +2137,8 @@ function addEntry(){addToAdminQueue();}
    ADMIN — INLINE EDIT TABLE
 ═══════════════════════════════════════ */
 function getAdminData(){
-  return filteredData().filter(d=>d.src!=='orders').sort((a,b)=>a.date.localeCompare(b.date));   // rows that come from the order workflow are not edited here
+  const pos=new Map(salesData.map((d,i)=>[d,i]));   // newest first: the later date on top, and of one date the row that was added last
+  return filteredData().filter(d=>d.src!=='orders').sort((a,b)=>String(b.date).localeCompare(String(a.date))||((b.id||0)-(a.id||0))||(pos.get(b)-pos.get(a)));   // rows that come from the order workflow are not edited here
 }
 
 function renderAdminTable(){
@@ -2756,6 +2767,14 @@ async function loadAuditLog(){
   }catch(e){document.getElementById('audit-tbody').innerHTML='<tr><td colspan="4" style="color:#dc2626;padding:1rem">Error: '+e.message+'</td></tr>';}
 }
 
+/* On the Admin page the Filters bar sits between "Add single entry" and "All entries"; on every other page it is back at the top */
+let _filtersHome=null;
+function placeFilters(admin){
+  const sf=document.getElementById('shared-filters'),slot=document.getElementById('admin-filter-slot');if(!sf||!slot)return;
+  if(!_filtersHome)_filtersHome={parent:sf.parentNode,next:sf.nextSibling};
+  if(admin){if(sf.parentNode!==slot){slot.appendChild(sf);sf.style.paddingLeft='0';sf.style.paddingRight='0';}}
+  else if(sf.parentNode===slot){_filtersHome.parent.insertBefore(sf,_filtersHome.next);sf.style.paddingLeft='';sf.style.paddingRight='';}
+}
 function showTab(tab){
   try{sessionStorage.setItem('portalTab',tab);}catch(e){}
   ['dashboard','rawdata','mis','entry','admin'].forEach(t=>{
@@ -2769,7 +2788,8 @@ function showTab(tab){
   // Show shared filters on dashboard/rawdata, hide on entry/admin
   const sf=document.getElementById('shared-filters');
   if(sf) sf.style.display=(tab==='entry')?'none':'block';
-  if(tab==='admin'){loadRefLists().then(fillAdminForm);buildPWGrid();renderAdminTable();loadPendingApprovals();loadAuditLog();loadTargets();onTgtScopeChange();}
+  placeFilters(tab==='admin');
+  if(tab==='admin'){loadRefLists().then(fillAdminForm);renderAdminTable();loadPendingApprovals();loadTargets();}   // user manager, monthly targets and activity log are hidden on this page
   if(tab==='rawdata')renderRawTable();
   if(tab==='entry'){loadMyPending();refreshTplSelect();}
 }
@@ -3618,7 +3638,7 @@ document.addEventListener('DOMContentLoaded',function(){
 });
 </script>
 <!-- Order workflow module (Rohan Energy → HPCL approval) -->
-<script src="orders.js?v=20261201e"></script>
-<script src="mis.js?v=20261130a"></script>
+<script src="orders.js?v=20261214f"></script>
+<script src="mis.js?v=20261212a"></script>
 </body>
 </html>

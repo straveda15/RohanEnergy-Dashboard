@@ -57,6 +57,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+// the "Admin" account type cannot delete
+if (portalNoDelete() && ($action === 'delete' || $action === 'delete_pending' || ($action === 'import' && ($body['mode'] ?? '') === 'replace'))) {
+    http_response_code(403);
+    echo json_encode(['error' => NO_DELETE_MSG]);
+    exit;
+}
+
 switch ($action) {
     case 'sales':          getSales($pdo);              break;
     case 'add':            addEntry($pdo, $body);       break;
@@ -303,7 +310,7 @@ function salesPayload(PDO $pdo): ?array {
     [$ssql, $sp] = misScopeSql($pdo, 'm.');   // the user's own zone / regions only (the super admins see everything)
     // rows that came from an approved order also tell where the order stands (in transit / delivered, payment receipt)
     $sql = "SELECT m.id, m.d, m.sap, m.outlet, m.district, m.state, m.sales_area, m.ro, m.zone, m.item, m.ea, m.litres, m.src, m.notes"
-        . ($ord ? ", o.delivery_stage, o.invoice_no, o.voucher_no, i.rate, i.gst, " . ($ord ? portalPaidSql($pdo) : 'NULL') . " AS paid, EXISTS(SELECT 1 FROM `portal_order_files` f WHERE f.order_id = o.id AND f.kind = 'payment') has_receipt" : "")
+        . ($ord ? ", o.delivery_stage, " . portalDocNoSql($pdo) . ", i.rate, i.gst, " . ($ord ? portalPaidSql($pdo) : 'NULL') . " AS paid, EXISTS(SELECT 1 FROM `portal_order_files` f WHERE f.order_id = o.id AND f.kind = 'payment') has_receipt" : "")
         . " FROM `" . MIS_T . "` m"
         . ($ord ? " LEFT JOIN `" . MIS_ITEMS . "` i ON i.id = m.item_id LEFT JOIN `" . MIS_ORD . "` o ON o.id = i.order_id" : "")
         . " WHERE m.gone = 0$ssql ORDER BY m.d, m.id";
@@ -409,6 +416,13 @@ function portalPaidSql(PDO $pdo): string {
     $n = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'portal_order_items' AND COLUMN_NAME = 'paid'")->fetchColumn();
     return (int)$n ? 'i.paid' : 'NULL';
 }
+/** invoice_no / voucher_no of an order line: a split HP DEF + TATA order has a second set of numbers for its TATA lines. */
+function portalDocNoSql(PDO $pdo): string {
+    $n = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'portal_orders' AND COLUMN_NAME = 'voucher_no2'")->fetchColumn();
+    if (!(int)$n) return 'o.invoice_no, o.voucher_no';
+    $tata = "o.voucher_no2 IS NOT NULL AND EXISTS(SELECT 1 FROM `portal_products` p WHERE p.name = i.item AND p.brand = 'tata')";
+    return "IF($tata, o.invoice_no2, o.invoice_no) AS invoice_no, IF($tata, o.voucher_no2, o.voucher_no) AS voucher_no";
+}
 function portalOrdersExist(PDO $pdo): bool {
     $n = $pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('portal_orders','portal_order_items','portal_order_files')")->fetchColumn();
     return (int)$n === 3;
@@ -428,7 +442,7 @@ function portalOrderRows(PDO $pdo): array {
     try {
         if (!portalOrdersExist($pdo)) return [];
         [$scope, $sp] = portalOrderScope($pdo);
-        $st = $pdo->prepare("SELECT o.id oid, o.order_date, o.outlet, o.ro_code, o.district, o.state, o.sales_area, o.ro, o.zone, o.delivery_stage, o.invoice_no, o.voucher_no,
+        $st = $pdo->prepare("SELECT o.id oid, o.order_date, o.outlet, o.ro_code, o.district, o.state, o.sales_area, o.ro, o.zone, o.delivery_stage, " . portalDocNoSql($pdo) . ",
                 i.item, i.ea, i.vol, i.rate, i.gst, " . portalPaidSql($pdo) . " AS paid,
                 EXISTS(SELECT 1 FROM `portal_order_files` f WHERE f.order_id = o.id AND f.kind = 'payment') has_receipt
             FROM `portal_orders` o JOIN `portal_order_items` i ON i.order_id = o.id

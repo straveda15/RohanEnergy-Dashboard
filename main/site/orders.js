@@ -8,8 +8,8 @@
 const BASE=(document.currentScript&&document.currentScript.src||'').replace(/[^\/]*$/,'');   // folder this file was loaded from (the Sales Order PDF scripts sit next to it)
 
 const TABS={
-  rohan:[['neworder','New Order'],['myorders','My Orders'],['approvals','Pending Approvals'],['returns','Returns'],['sap','SAP Numbers']],
-  hpcl :[['approvals','Pending Approvals'],['allorders','All Orders'],['returns','Returns'],['neworder','New Order'],['sap','SAP Numbers']],
+  rohan:[['neworder','New Order'],['myorders','My Orders'],['approvals','Pending Approvals'],['returns','Returns'],['foc','FOC'],['sap','SAP Numbers']],
+  hpcl :[['approvals','Pending Approvals'],['allorders','All Orders'],['returns','Returns'],['neworder','New Order'],['foc','FOC'],['sap','SAP Numbers']],
   admin:[['approvals','Pending Approvals'],['allorders','All Orders'],['returns','Returns'],['neworder','New Order'],['inventory','Inventory'],['foc','FOC'],['sap','SAP Numbers'],['roreport','RO Report'],['perms','Permissions'],['zones','Users & Zones']]
 };
 const TABS_BASE=JSON.parse(JSON.stringify(TABS));   // a Zone Officer also gets the "Regional Officers" tab (added in init)
@@ -24,6 +24,7 @@ function firstPage(){
 const ST_LBL={draft:'Draft',pending:'Pending approval',approved:'Approved',rejected:'Rejected'};
 const ORG_LBL={rohan:'Rohan Energy',hpcl:'HPCL'};
 const CHIP_LBL={rohan:'Rohan Energy',hpcl:'HPCL',admin:'Super Admin'};
+const noDel=()=>typeof currentUser!=='undefined'&&!!currentUser&&!!currentUser.nodelete;   // the "Admin" account type: a Super Admin who cannot delete
 
 const OM={hsuper:false,kind:null,meta:null,editing:null,keepEdit:false,current:null,detail:null,filters:{},rows:{},sig:{},formItems:[],roState:{},timers:{},users:null,user:'',pollT:null};
 
@@ -44,7 +45,7 @@ function itemsCell(o){
 }
 function pill(s){return `<span class="om-pill p-${esc(s)}">${esc(ST_LBL[s]||s)}</span>`;}
 /* delivery stage of an approved order, shown next to the status pill */
-function stagePill(o){return (o.status==='approved'&&STAGE_LBL[o.delivery_stage]?` <span class="om-pill p-${o.delivery_stage}">${STAGE_LBL[o.delivery_stage]}</span>`:'')+retPill(o);}
+function stagePill(o){return (o.status==='approved'&&STAGE_LBL[o.delivery_stage]?` <span class="om-pill p-${o.delivery_stage}">${STAGE_LBL[o.delivery_stage]}</span>`:'')+payPill(o)+retPill(o);}
 function waitDays(o){
   if(!o.submitted_at)return null;
   const t=Date.parse(o.submitted_at.replace(' ','T'));
@@ -67,7 +68,7 @@ function monthOptions(sel){
   return h;
 }
 /* Super Admin switches (Permissions tab), as sent by the server */
-function perms(){return (OM.meta&&OM.meta.perms)||{hpcl_edit_rates:false,auto_invoice:true,hpcl_receipt:true,payment_step:true,hpcl_tax_invoice:true,ret_rohan_admin:true,ret_rohan_zone:false,ret_rohan_regional:false,ret_hpcl_admin:false,ret_hpcl_zone:false,ret_hpcl_regional:false};}
+function perms(){return (OM.meta&&OM.meta.perms)||{hpcl_edit_rates:false,hpcl_rf_admin:false,hpcl_rf_zone:false,hpcl_rf_regional:false,auto_invoice:true,hpcl_receipt:true,payment_step:true,hpcl_tax_invoice:true,hpcl_admin_bulk:false,ret_rohan_admin:true,ret_rohan_zone:false,ret_rohan_regional:false,ret_hpcl_admin:false,ret_hpcl_zone:false,ret_hpcl_regional:false};}
 function canHpclRates(){return perms().hpcl_edit_rates;}
 function approverNames(){return ((OM.meta&&OM.meta.approvers)||[]).map(a=>a.label);}
 /* "Anil, Rahul" for a few officers, "the 31 HPCL officers of this zone" when a zone has many */
@@ -201,24 +202,24 @@ function kindOf(u){
   return null;
 }
 function teardown(){
-  document.querySelectorAll('.om-tab,.om-section,.om-chip,#om-overlay').forEach(e=>e.remove());
+  document.querySelectorAll('.om-tab,.om-section,.om-chip,#om-overlay,#om-announce').forEach(e=>e.remove());
   const mb=$('mis-tab-btn'),rd=$('rawdata-tab-btn');   // the MIS tab goes back behind Raw Data (officers get it after their order tabs, see init)
   if(mb&&rd&&rd.parentNode&&rd.nextSibling!==mb)rd.parentNode.insertBefore(mb,rd.nextSibling);
   stopPoll();
   OM.hidden=null;['dashboard-tab-btn','rawdata-tab-btn','mis-tab-btn'].forEach(id=>{const b=$(id);if(b)b.style.display='';});
-  OM.kind=null;OM.hsuper=false;OM.meta=null;OM.editing=null;OM.current=null;OM.detail=null;OM.filters={};OM.rows={};OM.sig={};OM.users=null;OM.sas=null;OM.level=null;OM.outlet=false;
+  OM.kind=null;OM.hsuper=false;OM.meta=null;OM.editing=null;OM.current=null;OM.detail=null;OM.filters={};OM.rows={};OM.sig={};OM.users=null;OM.sas=null;OM.level=null;OM.outlet=false;OM.annClosed=0;
 }
 function init(user){
   teardown();
   const kind=kindOf(user);
   if(!kind)return;
-  OM.kind=kind;OM.rateMode=false;OM.focMode=false;OM.user=String(user.username||user.label||'');
+  OM.kind=kind;OM.rateMode=false;OM.rateCols=false;OM.rateStrict=false;OM.focMode=false;OM.user=String(user.username||user.label||'');
   OM.hidden=new Set(Array.isArray(user.hidden_pages)?user.hidden_pages:[]);   // pages switched off for this user (Users & Zones -> Edit -> Page access)
   OM.hsuper=kind==='admin'&&user.org==='hpcl';   // HPCL Super Admin: HPCL-only accounts, no Inventory / Permissions / Admin pages, cannot edit orders or invoices
   OM.level=kind==='admin'?'admin':(user.level==='regional'?'regional':'zone');
   OM.outlet=!!user.outlet;   // the SAP No. login: an HPCL Regional Officer limited to ONE SAP number (same pages, same actions)
   // Zone Officers (Rohan Energy or HPCL) manage their Regional Officers; Regional Officers do not
-  TABS[kind]=TABS_BASE[kind].filter(t=>!(OM.hsuper&&(t[0]==='inventory'||t[0]==='foc'||t[0]==='perms'))).concat(OM.level==='zone'?[['team','Regional Officers'],['roreport','RO Report']]:[]);
+  TABS[kind]=TABS_BASE[kind].filter(t=>!(OM.hsuper&&(t[0]==='inventory'||t[0]==='perms'))).concat(OM.level==='zone'?[['team','Regional Officers'],['roreport','RO Report']]:[]);
   // Outlet profiles (an HPCL login per SAP number) are made by the Super Admins and the HPCL Zone Officers; an outlet login itself only has its own orders
   if(kind==='admin'||(kind==='hpcl'&&OM.level==='zone'))TABS[kind]=TABS[kind].concat([['outlets','Outlet Profiles']]);
   if(OM.outlet)TABS[kind]=TABS[kind].concat([['officers','My Officers']]);   // an outlet login sees who has access to its SAP number
@@ -248,7 +249,7 @@ function init(user){
     app.appendChild(s);
   }
   const who=document.querySelector('.tb-user');
-  if(who){const c=document.createElement('span');c.className='om-chip om-chip-'+(OM.hsuper?'hpcl':kind);c.textContent=(OM.hsuper?'HPCL Super Admin':CHIP_LBL[kind])+(OM.level==='zone'?' · Zone Officer':OM.outlet?' · Outlet '+(user.sap_code||''):OM.level==='regional'?' · Regional Officer':'');who.parentNode.insertBefore(c,who);}
+  if(who){const c=document.createElement('span');c.className='om-chip om-chip-'+(OM.hsuper?'hpcl':kind);c.textContent=(OM.hsuper?'HPCL Super Admin':(kind==='admin'&&noDel()?'Admin':CHIP_LBL[kind]))+(OM.level==='zone'?' · Zone Officer':OM.outlet?' · Outlet '+(user.sap_code||''):OM.level==='regional'?' · Regional Officer':'');who.parentNode.insertBefore(c,who);}
   const ov=document.createElement('div');
   ov.id='om-overlay';ov.className='om-overlay';
   ov.addEventListener('mousedown',e=>{if(e.target===ov)closeModal();});
@@ -280,10 +281,28 @@ async function refreshMeta(excl){
   setBadge('myorders',c.pending.count);
   setBadge('approvals',(j.awaiting||c.pending).count);   // orders waiting for this user's decision
   setBadge('returns',j.ret?j.ret.awaiting:0);   // return requests waiting for this user's decision
+  focAnnounce();
   return j;
 }
 function setBadge(tab,n){const b=$('om-badge-'+tab);if(!b)return;b.textContent=n;b.style.display=n>0?'':'none';}
 async function ensureMeta(){return OM.meta||refreshMeta();}
+/* "The FOC scheme has changed": shown to everybody who has the FOC page, whoever made the change - every time they sign in or reload the portal,
+ *  and at the next check while it is open. Closing it hides it until then, or until the FOC changes again. */
+function focAnnounce(){
+  const a=OM.meta&&OM.meta.foc_ann;
+  if(!a||a.v===OM.annClosed||!OM.kind||hiddenPage('foc')||$('om-announce')||!(TABS[OM.kind]||[]).some(t=>t[0]==='foc'))return;
+  const ov=document.createElement('div');ov.id='om-announce';ov.className='om-overlay show';
+  ov.innerHTML=`<div class="om-box om-narrow" role="dialog" aria-modal="true" aria-labelledby="om-ann-t"><h3 id="om-ann-t">The FOC scheme has changed</h3>
+    <div class="om-ann-date">FOC updated on <b>${esc(fmtDT(a.at))}</b></div>
+    <div class="om-msub">Please check the new scheme.</div>
+    <div class="om-foot"><button type="button" class="btn-g" data-ann="close">Close</button><button type="button" class="btn-p" data-ann="view">View the new scheme</button></div></div>`;
+  ov.addEventListener('click',e=>{
+    const b=e.target.closest('[data-ann]');if(!b)return;
+    ov.remove();OM.annClosed=a.v;
+    if(b.dataset.ann==='view'&&OM.current!=='foc'){closeModal();showTab('foc');}   // already there: leave the page (and anything unsaved on it) as it is
+  });
+  document.body.appendChild(ov);
+}
 
 /* ── tab switching (wraps the portal's showTab) ── */
 const _showTab=window.showTab;
@@ -451,7 +470,7 @@ function tableHtml(tab,rows){
   let head,body;
   if(tab==='myorders'){
     head=['Order ref','Date','Outlet','RO','Qty (EA)','Litres','Approver','Status','Actions'];
-    body=rows.map(o=>`<tr><td class="om-ref">${esc(o.ref)}</td><td>${fmtDS(o.order_date)}</td><td class="om-out"><b>${esc(o.outlet)}</b>${teamBy(o)}</td><td>${esc(o.ro)}</td>
+    body=rows.map(o=>`<tr${rowCls(o)}><td class="om-ref">${esc(o.ref)}</td><td>${fmtDS(o.order_date)}</td><td class="om-out"><b>${esc(o.outlet)}</b>${teamBy(o)}</td><td>${esc(o.ro)}</td>
       <td class="om-num">${fmtN(o.total_ea)}</td><td class="om-num">${fmtN(o.total_vol)}</td><td class="om-wrap">${officerCell(o)}</td>
       <td>${pill(o.status)}${stagePill(o)}${statusNote(o)}</td><td>${myActions(o)}</td></tr>`).join('');
   } else if(tab==='approvals'){
@@ -461,7 +480,7 @@ function tableHtml(tab,rows){
       <td><button class="om-btn p" data-act="review" data-id="${o.id}">Review</button></td></tr>`).join('');
   } else {
     head=['Order ref','Date',...(k==='admin'?['Zone']:[]),'Placed by','Outlet','Qty (EA)','Litres','Status','Decided by','Actions'];
-    body=rows.map(o=>`<tr><td class="om-ref">${esc(o.ref)}</td><td>${fmtDS(o.order_date)}</td>${k==='admin'?`<td>${esc(o.zone)}</td>`:''}<td>${esc(o.created_by_name)}${o.doc_type==='invoice'?'<div class="om-sub">HPCL · Sales Order + Tax Invoice</div>':''}</td><td class="om-out"><b>${esc(o.outlet)}</b></td>
+    body=rows.map(o=>`<tr${rowCls(o)}><td class="om-ref">${esc(o.ref)}</td><td>${fmtDS(o.order_date)}</td>${k==='admin'?`<td>${esc(o.zone)}</td>`:''}<td>${esc(o.created_by_name)}${o.doc_type==='invoice'?'<div class="om-sub">HPCL · Sales Order + Tax Invoice</div>':''}</td><td class="om-out"><b>${esc(o.outlet)}</b></td>
       <td class="om-num">${fmtN(o.total_ea)}</td><td class="om-num">${fmtN(o.total_vol)}</td><td>${pill(o.status)}${stagePill(o)}</td>
       <td>${o.decided_by_name?esc(o.decided_by_name)+`<div class="om-sub">${fmtDTS(o.decided_at)}</div>`:'—'}</td>
       <td><div class="om-acts">${canReview(o)?`<button class="om-btn p" data-act="review" data-id="${o.id}">Review</button>`:`<button class="om-btn" data-act="view" data-id="${o.id}">View</button>`}${o.status==='pending'&&rohanAdmin()&&(isMine(o)||o.doc_type!=='invoice'||apprCovers(o))?`<button class="om-btn e" data-act="edit" data-id="${o.id}">Edit</button>`:''}${adminOwnDraft(o)?`<button class="om-btn e" data-act="edit" data-id="${o.id}">${o.status==='rejected'?'Edit &amp; resubmit':'Edit'}</button>`+(o.status==='draft'?`<button class="om-btn p" data-act="submit" data-id="${o.id}">Submit</button><button class="om-btn d" data-act="del" data-id="${o.id}">Delete</button>`:''):''}${o.status==='approved'&&o.tax_inv?docBtn(o):''}${receiptBtn(o)}${returnBtn(o)}</div></td></tr>`).join('');
@@ -485,12 +504,17 @@ function statusNote(o){
 }
 /* the PDFs of an approved order: the Sales Order (placed by Rohan, approved by HPCL) - or, for an order placed by HPCL and approved by the super admin, the Sales Order and the Tax Invoice */
 function docName(doc){return doc==='invoice'?'Tax Invoice':'Sales Order';}
+/* an HP DEF + TATA order has one set of documents per brand (o.split) */
+const BRAND_TAG={hp:'HP DEF',tata:'TATA'};
+const docParts=o=>o.split?['hp','tata']:[''];
+const partTag=p=>p?' · '+BRAND_TAG[p]:'';
+function soBtns(o,d){return docParts(o).map(p=>`<button class="om-btn so" data-act="so" data-doc="${d}" data-part="${p}" data-id="${o.id}">${docName(d)}${partTag(p)}</button>`).join('');}
 function docBtn(o){
-  const b=d=>`<button class="om-btn so" data-act="so" data-doc="${d}" data-id="${o.id}">${docName(d)}</button>`;
+  const b=d=>soBtns(o,d);
   // the Sales Order button: on every order for Rohan officers, and on an order placed by HPCL for everyone who sees it (an HPCL officer never gets one for a Rohan order)
   const so=o.created_by==='historical-import'?'':b('so');   // everyone who can see an approved order (Rohan, HPCL, Zone / Regional Officers, super admins) can open its Sales Order; imported history has none
   if(!o.tax_inv)return so;   // an approved order without a Tax Invoice (placed by Rohan before invoices were added, or imported history)
-  if(o.invoice_mode!=='manual')return so+b('invoice')+(canEditInv(o)?`<button class="om-btn e" data-act="inv-edit" data-id="${o.id}">${o.invoice_edits?'Edit invoice ✎':'Edit invoice'}</button>`:'');
+  if(o.invoice_mode!=='manual')return so+b('invoice')+(canEditInv(o)?docParts(o).map(p=>`<button class="om-btn e" data-act="inv-edit" data-part="${p}" data-id="${o.id}">Edit invoice${partTag(p)}${(p==='tata'?o.invoice_edits2:o.invoice_edits)?' ✎':''}</button>`).join(''):'');
   // this order's Tax Invoice is uploaded (by the Super Admin for an order placed by HPCL, by the Rohan officer for one placed by Rohan): open the uploaded file, or (the uploader) go and upload it
   return so+(o.has_invoice_file?`<button class="om-btn so" data-act="inv-view" data-id="${o.id}">Tax Invoice</button>`
     :canUpInv(o)?`<button class="om-btn p" data-act="view" data-id="${o.id}">Upload invoice</button>`:'');
@@ -506,6 +530,25 @@ function canEditInv(o){return (rohanAdmin()||OM.kind==='rohan')&&o.status==='app
 const canDeliver=()=>rohanAdmin()||OM.kind==='rohan';
 /* the Confirm payment step (after Transit): done once a Rohan Energy Super Admin / Zone / Regional Officer has entered the UTR / transaction id; the Proof of Delivery comes after it */
 const payOk=o=>!perms().payment_step||(!!o.pay&&o.pay.status==='confirmed');   /* the step switched off in Permissions counts as done */
+const payStepLbl=o=>o.pay&&o.pay.status==='short'?'Proceed ahead':'Confirm payment';   /* a short payment waits for somebody to proceed with a reason */
+const rs=n=>'₹'+Number(n).toLocaleString('en-IN',{minimumFractionDigits:Number.isInteger(Number(n))?0:2,maximumFractionDigits:2});
+const isShort=o=>o.status==='approved'&&!!o.pay&&!!o.pay.short;   /* paid less than the total: the order is marked orange */
+const payPill=o=>isShort(o)?' <span class="om-pill p-short">Short payment</span>':'';
+const rowCls=o=>isShort(o)?' class="om-short"':'';
+const remaining=(total,paid)=>Math.round((total-paid)*100)/100;
+/* what Enter remaining amount needs: the order's total and what is already paid */
+const balData=o=>`data-id="${o.id}" data-total="${o.pay_total==null?o.pay.total:o.pay_total}" data-paid="${o.pay.amount}"`;
+function shortNote(o){
+  if(!isShort(o))return'';
+  const p=o.pay;
+  /* after proceeding the Confirm payment step is gone from the timeline: the rest is entered here */
+  const add=p.status==='confirmed'&&canDeliver()&&perms().payment_step?`<div><button class="om-btn-short" data-act="pay-confirm" ${balData(o)}>+ Enter remaining amount</button></div>`:'';
+  return `<div class="om-note short"><b>Short payment:</b> Paid <b>${rs(p.amount)}</b> · Remaining <b>${rs(remaining(p.total,p.amount))}</b> · Total ${rs(p.total)}.${p.status==='short'?' The next steps open after somebody proceeds with a reason, or the remaining amount is entered.':p.short_reason?` Proceeded by ${esc(p.short_by)}: “${esc(p.short_reason)}”`:''}${add}</div>`;
+}
+/* orders with Tata Motors goods have their own order of steps: Transit -> Proof of Delivery -> Confirm payment -> Payment receipt (completes the order) -> Delivery confirmed. HP DEF only orders keep: Transit -> Payment receipt -> Confirm payment -> Proof of Delivery (completes the order). The server marks the order (tata_flow) */
+const isTata=o=>!!o.tata_flow;
+/* an order holds HP DEF or Tata Motors goods, never both: a form with both brands is placed as two orders when it is submitted (the server splits it) */
+const SPLIT_NOTE='If it has both HP DEF and Tata Motors items, they are placed as two separate orders (one per brand), each approved and delivered on its own. ';
 const invUploaderName=o=>'Rohan Energy officer or the Super Admin';
 /* does approving an order generate the Tax Invoice (true) or does the Super Admin upload it (false)? Same switch for orders placed by HPCL and by Rohan Energy */
 function autoInv(){return perms().auto_invoice;}
@@ -532,7 +575,12 @@ function myApproversText(){
 /* approved order that has no payment receipt yet: Rohan and HPCL officers can upload it from the list */
 function receiptBtn(o){
   if(o.status!=='approved'||o.delivery_stage!=='transit')return'';
-  if(canDeliver())return `<button class="om-btn p" data-act="view" data-id="${o.id}">${!payOk(o)?'Confirm payment':o.has_receipt?'Upload POD':'Upload receipt'}</button>`;
+  if(isTata(o)){   // Tata Motors: Proof of Delivery, then Confirm payment, then the payment receipt
+    const step=!o.has_pod?'Upload POD':!payOk(o)?payStepLbl(o):'Upload receipt';
+    if(canDeliver())return `<button class="om-btn p" data-act="view" data-id="${o.id}">${step}</button>`;
+    return step==='Upload receipt'&&OM.kind==='hpcl'&&perms().hpcl_receipt?`<button class="om-btn p" data-act="view" data-id="${o.id}">Upload receipt</button>`:'';
+  }
+  if(canDeliver())return `<button class="om-btn p" data-act="view" data-id="${o.id}">${!payOk(o)?payStepLbl(o):o.has_receipt?'Upload POD':'Upload receipt'}</button>`;
   return !o.has_receipt&&OM.kind==='hpcl'&&perms().hpcl_receipt?`<button class="om-btn p" data-act="view" data-id="${o.id}">Upload receipt</button>`:'';
 }
 /* a Zone Officer's list also holds the orders of their Regional Officers: say who placed them, and leave editing to the placer */
@@ -561,8 +609,8 @@ function onClick(e){
   const act=b.dataset.act,id=+b.dataset.id||0;
   if(act==='view')openDetail(id);
   else if(act==='review')openReview(id);
-  else if(act==='so')openSalesOrder(id,b.dataset.doc);
-  else if(act==='inv-edit')openInvoiceEdit(id);
+  else if(act==='so')openSalesOrder(id,b.dataset.doc,b.dataset.part);
+  else if(act==='inv-edit')openInvoiceEdit(id,b.dataset.part);
   else if(act==='inv-edit-save')saveInvoiceEdit(id);
   else if(act==='inv-edit-reset')resetInvoiceEdit(id);
   else if(act==='inv-view')window.open('orders.php?action=file_download&kind=invoice&inline=1&id='+id,'_blank','noopener');
@@ -612,13 +660,19 @@ function onClick(e){
   else if(act==='foc-sel-clear'){const d=OM.focDraft[+b.dataset.pid];if(d){d.sel=new Set();focRedraw(+b.dataset.pid);}}
   else if(act==='foc-upload'){const f=$('om-foc-file-'+b.dataset.pid);if(f)f.click();}
   else if(act==='foc-template')focTemplate(+b.dataset.pid);
-  else if(act==='pay-confirm')openPayDecide(id,true);
+  else if(act==='pay-confirm')openPayDecide(id,true,Number(b.dataset.total)||null,Number(b.dataset.paid)||0);
+  else if(act==='pay-proceed')openPayProceed(id);
+  else if(act==='pay-proceed-send')sendPayProceed(id);
   else if(act==='pay-reject')openPayDecide(id,false);
   else if(act==='pay-decide')sendPayDecide(id,b.dataset.ok==='1');
   else if(act==='pod-upload')uploadPod(id);
   else if(act==='receipt-upload')uploadReceipt(id);
   else if(act==='user-add')addUser();
   else if(act==='sa-add')addSuperAdmin();
+  else if(act==='sa-new')saNew(b.dataset.org);
+  else if(act==='sa-type')saTypeOne(b.dataset.user,b.dataset.admin==='1');
+  else if(act==='sa-bulk')openSaBulk();
+  else if(act==='sa-bulk-go')saBulkGo();
   else if(act==='sa-edit')openSaEdit(b.dataset.user);
   else if(act==='sa-edit-save')saveSaEdit(b.dataset.user);
   else if(act==='imp-create')impCreate();
@@ -694,11 +748,11 @@ function afterChange(){
 }
 
 async function submitOrder(id){
-  const ok=await showModal({title:'Submit for approval',body:'The order will be sent for approval to '+myApproversText()+' — any one of them decides it. '+((OM.kind==='hpcl'||OM.hsuper)?'You cannot edit it once it is submitted (if it is rejected it comes back to you to correct).':'You can still edit it until it is decided.'),confirmText:'Submit order',confirmClass:'btn-p'});
+  const ok=await showModal({title:'Submit for approval',body:'The order will be sent for approval to '+myApproversText()+' — any one of them decides it. '+SPLIT_NOTE+((OM.kind==='hpcl'||OM.hsuper)?'You cannot edit it once it is submitted (if it is rejected it comes back to you to correct).':'You can still edit it until it is decided.'),confirmText:'Submit order',confirmClass:'btn-p'});
   if(!ok)return;
   try{
     const j=await omPost('submit',{id});
-    toast(`Order ${j.order.ref} submitted for approval`);
+    toast(j.split&&j.order2?`Orders ${j.order.ref} (HP DEF) and ${j.order2.ref} (Tata Motors) submitted for approval`:`Order ${j.order.ref} submitted for approval`);
   }catch(e){toast('Error: '+e.message,'er');}
   afterChange();
 }
@@ -746,8 +800,8 @@ async function savePrices(root){
   const err=$('om-e-prices');err.textContent='';
   const prices=rows.map(tr=>{
     const dlp=tr.querySelector('.om-p-rate').value.trim(),gst=tr.querySelector('.om-p-gst').value.trim(),d=parseFloat(dlp),g=parseFloat(gst);
-    // the DLP typed (incl. GST) is stored as the rate before GST: DLP / (1 + GST %)
-    return {item:tr.dataset.item,rate:(dlp!==''&&d>0&&gst!==''&&g>=0&&g<=100)?(d/(1+g/100)).toFixed(2):dlp,gst};
+    // the DLP typed (incl. GST) is stored as the rate before GST: DLP / (1 + GST %), kept to 4 decimals so that it gives the DLP typed back to the paisa
+    return {item:tr.dataset.item,rate:(dlp!==''&&d>0&&gst!==''&&g>=0&&g<=100)?rate4(d,g):dlp,gst};
   });
   try{
     const j=await omPost('set_prices',{prices});
@@ -861,8 +915,8 @@ function profileHtml(p){
     const o=p.outlet;
     h+=kv('Outlet',esc(o.name))+kv('Address',esc(o.address||'—'))+kv('Zone',esc(o.zone||'—'))+kv('Region',esc(roName(o.ro)||'—'))+kv('Sales area',esc(o.sales_area||'—'))+kv('Phone',esc(o.phone||'—'))+kv('GSTIN',esc(o.gstin||'—'));
   }else{
-    if(p.zones&&p.zones.length||p.role_name!=='Super Admin'||p.org_name==='HPCL')h+=kv('Zones',list(p.zones));
-    if(!(p.role_name==='Super Admin'&&!(p.regions&&p.regions.length)))h+=kv('Regions',p.regions&&p.regions.length?p.regions.map(r=>esc(roName(r))).join(', '):(p.sales_areas?'Whole zone':'—'));
+    if(p.zones&&p.zones.length||p.role_name!=='Super Admin'&&p.role_name!=='Admin'||p.org_name==='HPCL')h+=kv('Zones',list(p.zones));
+    if(!((p.role_name==='Super Admin'||p.role_name==='Admin')&&!(p.regions&&p.regions.length)))h+=kv('Regions',p.regions&&p.regions.length?p.regions.map(r=>esc(roName(r))).join(', '):(p.sales_areas?'Whole zone':'—'));
     if(p.sales_areas)h+=kv('Sales areas',list(p.sales_areas));
     if(p.states)h+=kv('States whose pending orders you approve',p.states.length?list(p.states):'All states');
     if(p.scope_note&&!p.zones.length)h+=kv('Covers',esc(p.scope_note));
@@ -1140,9 +1194,9 @@ function loadScript(src){
 async function ensurePdfLibs(){
   if(!(window.jspdf&&window.jspdf.jsPDF))await loadScript(BASE+'jspdf.umd.min.js');
   if(!window.qrcode)await loadScript(BASE+'qrcode.js?v=20261104a');   // QR code on the Tax Invoice
-  if(!window.OM_SO)await loadScript(BASE+'salesorder.js?v=20261123b');
+  if(!window.OM_SO)await loadScript(BASE+'salesorder.js?v=20261210a');
 }
-async function openSalesOrder(id,doc){
+async function openSalesOrder(id,doc,part){
   const ov=$('om-overlay');if(!ov)return;
   ov.innerHTML='<div class="om-box om-so"><div class="om-empty">Preparing PDF…</div></div>';
   ov.classList.add('show');
@@ -1152,10 +1206,11 @@ async function openSalesOrder(id,doc){
     const dn=docName(doc);
     if(j.order.status!=='approved')throw new Error('The Sales Order is generated only after the order is approved.');
     if(doc==='invoice'&&!j.order.tax_inv)throw new Error('This order has no Tax Invoice.');
-    const r=doc==='invoice'?window.OM_SO.makeInvoice(j.order):window.OM_SO.make(j.order);
+    const po=window.OM_SO.part(j.order,part);
+    const r=doc==='invoice'?window.OM_SO.makeInvoice(po):window.OM_SO.make(po);
     const url=URL.createObjectURL(r.doc.output('blob'));
     OM.so={url,name:r.name};
-    ov.innerHTML=`<div class="om-box om-so"><h3>${dn} <span class="om-ref">${esc(j.order.ref)}</span> ${pill(j.order.status)}</h3>
+    ov.innerHTML=`<div class="om-box om-so"><h3>${dn}${partTag(po.part)} <span class="om-ref">${esc(j.order.ref)}</span> ${pill(j.order.status)}</h3>
       <div class="om-msub">${esc(j.order.outlet)} (${esc(j.order.ro_code)})</div>
       <iframe class="om-so-frame" title="${dn} preview" src="${url}#view=FitH&pagemode=none&toolbar=0"></iframe>
       <div class="om-foot"><button class="btn-g" data-act="close">Close</button><button class="btn-p" data-act="so-dl">⬇ Download PDF</button></div></div>`;
@@ -1248,11 +1303,11 @@ function openBulk(){
     <label class="om-drop" id="om-bulk-drop"><input type="file" id="om-bulk-file" accept=".xlsx,.xls,.csv"><b>Choose the Excel file</b><span>or drop it here · .xlsx</span></label>
     <div class="om-field-err" id="om-bulk-msg"></div>
     <div class="om-bulk-help"><b>How the sheet is read</b><ul>
-      <li>${OM.kind==='admin'?'The PO Date can be today or an earlier date.':'The <b>PO Date must be today</b>, as on New Order.'}</li>
-      <li>Columns used: <b>PO Date</b>, <b>ORDER Qty</b>, <b>Brand</b> (TATA HP or HP DEF; add 5L for the 5 L cans) and <b>SAP_CODE</b>; NAME and Pack Size are checked if present. Rate, amount, zone, RO and the other columns are ignored — the outlet details come from the SAP code.</li>
+      <li>${rohanAdmin()?'The PO Date can be today or an earlier date.':'The <b>PO Date must be today</b>, as on New Order.'}</li>
+      <li>Columns used: <b>PO Date</b>, <b>ORDER Qty</b>, <b>Brand</b> (TATA HP or HP DEF / HPCL; add 5L for the 5 L cans) and <b>SAP_CODE</b>; NAME and Pack Size are checked if present. Rate, amount, zone, RO and the other columns are ignored — the outlet details come from the SAP code.</li>
       <li>ORDER Qty is what is billed: cans for the 20 L products, <b>cartons of 4 cans</b> for the 5 L (5 → 20 EA, no FOC). On the 20 L the FOC is added on top (54 + 3 FOC → 57 EA, 1,140 L). The FOC always comes from the <b>FOC</b> page's list for the ORDER Qty (a different FOC Qty in the sheet is not used); the Sales Order and Tax Invoice list the FOC as a free line.</li>
       <li>The downloaded sheet format fills in the outlet details, FOC, rate and amount by itself, and lists the outlets you may order for. Download it again when outlets, prices or FOC change.</li>
-      ${OM.kind==='hpcl'?'<li>Orders placed by Bulk upload are submitted straight away for approval (no drafts). An order below the minimum quantity, or for a product whose price Rohan Energy has not set, is not placed and its rows are listed.</li>':''}
+      ${OM.kind==='hpcl'||OM.hsuper?'<li>Orders placed by Bulk upload are submitted straight away for approval (no drafts). An order below the minimum quantity, or for a product whose price Rohan Energy has not set, is not placed and its rows are listed.</li>':''}
       <li>${OM.kind==='admin'?((OM.meta&&OM.meta.me&&(OM.meta.me.ast||[]).length)?'Only outlets of your states ('+esc(OM.meta.me.ast.join(', '))+') are accepted.':'Outlets of every zone are accepted.'):`Only outlets of your zone (${esc(meZoneText())})${OM.meta&&OM.meta.me&&(OM.meta.me.ros||[]).length?' and your regions ('+OM.meta.me.ros.map(roName).join(', ')+')':''} are accepted.`} Rows with a problem are listed and skipped.</li></ul>
       <button class="btn-g" data-act="bulk-template">⬇ Download the sheet format</button></div>
     <div class="om-foot"><button class="btn-g" data-act="close">Cancel</button></div></div>`;
@@ -1298,7 +1353,7 @@ function bulkErrors(errs){
 function renderBulkPreview(j){
   const ov=$('om-overlay');if(!ov)return;
   const os=j.orders,ea=os.reduce((a,o)=>a+o.total_ea,0),vol=os.reduce((a,o)=>a+o.total_vol,0);
-  const small=os.filter(o=>o.below_min).length,hp=OM.kind==='hpcl';
+  const small=os.filter(o=>o.below_min).length,hp=OM.kind==='hpcl'||OM.hsuper;   // HPCL: no drafts
   ov.innerHTML=`<div class="om-box om-bulk wide"><h3>Bulk order — preview</h3>
     <div class="om-msub">${esc(OM.bulk.file||'')} · ${OM.bulk.rows.length} row${OM.bulk.rows.length>1?'s':''} read. Nothing has been created yet.</div>
     <div class="om-bsum"><div><b>${os.length}</b><span>order${os.length===1?'':'s'} ready</span></div><div><b>${fmtN(ea)}</b><span>EA</span></div><div><b>${fmtN(vol)}</b><span>litres</span></div><div class="${j.errors.length?'bad':''}"><b>${j.errors.length}</b><span>row${j.errors.length===1?'':'s'} with problems</span></div></div>
@@ -1306,10 +1361,10 @@ function renderBulkPreview(j){
       ${os.map(o=>`<tr><td>${o.rows.join(', ')}</td><td><b>${esc(o.outlet)}</b><div class="om-sub">${esc(o.sap_code)}</div></td><td>${fmtDS(o.date)}</td><td>${bulkItems(o)}</td><td class="om-num">${fmtN(o.total_ea)}</td><td class="om-num">${fmtN(o.total_vol)}</td><td class="om-bnote">${bulkNotes(o)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="om-empty">No order can be created from this sheet.</div>'}
     ${bulkErrors(j.errors)}
     ${small&&!hp?`<div class="om-binfo">${small} order${small>1?'s are':' is'} below the minimum quantity: “Create &amp; submit” will keep ${small>1?'them':'it'} as draft${small>1?'s':''}.</div>`:''}
-    ${hp&&os.length?'<div class="om-binfo">These orders are placed at once and sent to the Super Admin for confirmation. An order placed by HPCL cannot be edited afterwards.</div>':''}
+    ${hp&&os.length?`<div class="om-binfo">These orders are placed at once and sent ${OM.hsuper?'for approval':'to the Super Admin for confirmation'}. An order placed by HPCL cannot be edited afterwards.</div>`:''}
     <div class="om-foot"><button class="btn-g" data-act="close">Cancel</button><button class="btn-g" data-act="bulk-again">Choose another file</button>
       ${hp?'':`<button class="btn-g" data-act="bulk-create" data-mode="draft"${os.length?'':' disabled'}>Create ${os.length} as drafts</button>`}
-      <button class="btn-p" data-act="bulk-create" data-mode="submit"${os.length?'':' disabled'}>${hp?`Place ${os.length} order${os.length===1?'':'s'} &amp; send to Super Admin`:`Create ${os.length} &amp; submit for approval`}</button></div></div>`;
+      <button class="btn-p" data-act="bulk-create" data-mode="submit"${os.length?'':' disabled'}>${hp?`Place ${os.length} order${os.length===1?'':'s'} &amp; send ${OM.hsuper?'for approval':'to Super Admin'}`:`Create ${os.length} &amp; submit for approval`}</button></div></div>`;
 }
 async function bulkCreate(mode){
   if(!OM.bulk||OM.bulk.busy||!OM.bulk.rows)return;
@@ -1343,7 +1398,7 @@ function renderBulkDone(j){
     <div class="om-foot"><button class="btn-g" data-act="bulk">Upload another file</button><button class="btn-p" data-act="bulk-done">${OM.kind==='rohan'?'Go to My Orders':'Go to All Orders'}</button></div></div>`;
 }
 
-const EVT_LBL={payment_confirmed:'Payment confirmed',payment_rejected:'Payment rejected',foc_edited:'FOC changed at review',created:'Draft created',edited:'Edited',submitted:'Submitted for approval',approved:'Approved',rejected:'Rejected',so_generated:'Sales Order Generated',return_requested:'Return requested',return_approved:'Return approved',return_rejected:'Return rejected',transit:'Transit',receipt_uploaded:'Payment Receipt',pod_uploaded:'Proof of Delivery',invoice_uploaded:'Tax Invoice (uploaded)',delivered:'Delivery Confirmed'};
+const EVT_LBL={payment_short:'Short payment',payment_balance:'Balance payment received',payment_proceeded:'Proceeded with a short payment',payment_confirmed:'Payment confirmed',payment_rejected:'Payment rejected',foc_edited:'FOC changed at review',created:'Draft created',edited:'Edited',submitted:'Submitted for approval',approved:'Approved',rejected:'Rejected',so_generated:'Sales Order Generated',return_requested:'Return requested',return_approved:'Return approved',return_rejected:'Return rejected',transit:'Transit',receipt_uploaded:'Payment Receipt',pod_uploaded:'Proof of Delivery',invoice_uploaded:'Tax Invoice (uploaded)',delivered:'Delivery Confirmed'};
 const INV_EVT_LBL={created:'Order placed by HPCL',submitted:'Sent to Super Admin for confirmation',approved:'Confirmed by Superadmin',rejected:'Rejected by Superadmin',so_generated:'Sales Order & Tax Invoice Generated'};
 /* an order HPCL placed before the Superadmin step existed was approved by the placing HPCL officer: keep its old wording */
 const evtLabel=(o,a,e)=>(o.doc_type==='invoice'&&a==='so_generated'&&o.invoice_mode==='manual')?'Sales Order Generated':(o.doc_type==='invoice'&&INV_EVT_LBL[a])||(o.doc_type!=='invoice'&&o.tax_inv&&a==='so_generated'&&o.invoice_mode!=='manual'?'Sales Order & Tax Invoice Generated':'')||EVT_LBL[a]||a;
@@ -1373,12 +1428,14 @@ const money2=n=>Number(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximu
 function focNote(i,r){return i.foc>0?`<div class="om-hint om-foc">${i.paid!=null?`${fmtN(i.paid)} ordered + ${fmtN(i.foc)} EA FOC (free of cost)`:`Includes ${fmtN(i.foc)} EA FOC (free of cost)`}${i.paid!=null&&r?focCalcNote(i.paid,i.ea,r.rate,r.gst):''}</div>`:'';}
 /* the scheme chart's arithmetic for a line: DLP (rate + GST) x ordered EA = DLP after FOC x all EA (e.g. 1,652 x 100 = 1,558.49 x 106 = 1,65,200) */
 function focCalcNote(paid,tot,rate,gst){
-  const g=gst==null?18:Number(gst),dlp=Number(rate)*(1+g/100);
+  const g=gst==null?18:Number(gst),dlp=dlpOf(rate,g);
   if(!(dlp>0)||!(tot>0))return'';
   return `<div class="om-foc-calc">DLP ${money2(dlp)} × ${fmtN(paid)} = ${money2(dlp*paid/tot)} after FOC × ${fmtN(tot)} = ${money2(dlp*paid)} (incl. GST)</div>`;
 }
 /* the DLP: price per EA incl. GST (rate before GST x (1 + GST %), 2 decimals) - the rate everybody sees; orders store the rate before GST */
 const dlpOf=(rate,gst)=>Math.round(Number(rate)*(1+(gst==null||gst===''?18:Number(gst))/100)*100)/100;
+/* the rate before GST of a DLP typed (incl. GST): DLP / (1 + GST %) to 4 decimals - the DLP is given back exactly (1,650 -> 1,398.3051 -> 1,650.00; with 2 decimals it came back as 1,650.01) */
+const rate4=(dlp,gst)=>String(Math.round(Number(dlp)/(1+Number(gst)/100)*1e4)/1e4);
 function itemsTable(o){
   const priced=o.doc_type==='invoice'||!!o.tax_inv;   // an order placed by HPCL, or one with a Tax Invoice, shows its rates to everyone who can see it (HPCL, Rohan Energy, super admin)
   if(!priced)return `<table class="om-mini om-lines"><thead><tr><th>Item</th><th class="om-num">Qty (EA)</th><th class="om-num">Volume (L)</th></tr></thead><tbody>
@@ -1498,8 +1555,11 @@ const podFile=o=>fileBox(o,'pod',o.pod);
 function receiptUpload(o,replace){
   const max=(OM.meta&&OM.meta.receipt&&OM.meta.receipt.max_bytes)||0;
   if(!canDeliver()&&!(OM.kind==='hpcl'&&perms().hpcl_receipt))return replace?'':`<div class="m">Waiting for the Rohan Energy${perms().hpcl_receipt?' or HPCL':''} officer to upload the payment receipt.</div>`;
-  return `<div class="m">${replace?'Wrong file? Upload the correct receipt — it replaces this one until delivery is confirmed.':'Upload the payment receipt'} — ${REC_TXT}${max?' (max '+fmtSize(max)+')':''}.${replace?'':' The Proof of Delivery comes after this step.'}</div>
-    <div class="om-pod"><input type="file" id="om-rec-file" accept=".pdf,.xls,.xlsx,.doc,.docx,.csv,.jpg,.jpeg,.png"><button class="btn-p" data-act="receipt-upload" data-replace="${replace?1:0}" data-id="${o.id}">${replace?'Replace':'Upload'}</button></div>
+  const tata=isTata(o);
+  if(tata&&!replace&&!o.pod)return `<div class="m">Upload the Proof of Delivery first — on this order the payment receipt comes after the Proof of Delivery and the payment confirmation.</div>`;
+  if(tata&&!replace&&!payOk(o))return `<div class="m">Confirm the payment first — on this order the payment receipt comes after it.</div>`;
+  return `<div class="m">${replace?'Wrong file? Upload the correct receipt — it replaces this one until delivery is confirmed.':'Upload the payment receipt'} — ${REC_TXT}${max?' (max '+fmtSize(max)+')':''}.${replace?'':tata?' The order is marked <b>Delivery Confirmed</b> as soon as it is uploaded.':' The Proof of Delivery comes after this step.'}</div>
+    <div class="om-pod"><input type="file" id="om-rec-file" accept=".pdf,.xls,.xlsx,.doc,.docx,.csv,.jpg,.jpeg,.png"><button class="btn-p" data-act="receipt-upload" data-replace="${replace?1:0}" data-tata="${tata?1:0}" data-id="${o.id}">${replace?'Replace':'Upload'}</button></div>
     <div class="om-field-err" id="om-rec-err"></div>`;
 }
 function invoiceUpload(o,replace){
@@ -1511,60 +1571,125 @@ function invoiceUpload(o,replace){
 }
 /* the Confirm payment step: the Super Admin / Zone / Regional Officer of Rohan Energy confirm it with the UTR or transaction id (mandatory) or reject it with a reason (mandatory) */
 function payConfirmBox(o){
-  const rej=o.pay&&o.pay.status==='rejected';
-  if(!canDeliver())return `<div class="m">Waiting for the Rohan Energy officer or the Super Admin to confirm the payment.</div>`;
-  return `<div class="m">${rej?'The payment was rejected — confirm it once it has been made. ':''}Confirm that the payment has been received: you enter the <b>UTR id or transaction id</b>. If it was not received, reject it with the reason. The Proof of Delivery comes after this step.</div>
-    <div class="om-pod"><button class="btn-p" data-act="pay-confirm" data-id="${o.id}">✓ Confirm payment</button>${rej?'':`<button class="om-btn-reject" data-act="pay-reject" data-id="${o.id}">✕ Reject</button>`}</div>`;
+  const st=o.pay?o.pay.status:'',rej=st==='rejected',short=st==='short';
+  if(!canDeliver())return `<div class="m">${short?'A short payment is recorded. Waiting':'Waiting'} for the Rohan Energy officer or the Super Admin to ${short?'proceed':'confirm the payment'}.</div>`;
+  if(isTata(o)&&!o.pod)return `<div class="m">Upload the Proof of Delivery first — on this order the payment is confirmed after it.</div>`;
+  const data=`data-id="${o.id}" data-total="${o.pay_total==null?'':o.pay_total}"`;
+  if(short)return `<div class="m">Paid ${rs(o.pay.amount)} of ${rs(o.pay.total)}, remaining ${rs(remaining(o.pay.total,o.pay.amount))}. Proceed ahead with a reason, or enter the remaining amount once it is paid.</div>
+    <div class="om-pod"><button class="om-btn-short" data-act="pay-proceed" data-id="${o.id}">Proceed ahead</button><button class="btn-g" data-act="pay-confirm" ${balData(o)}>+ Enter remaining amount</button></div>`;
+  return `<div class="m">${rej?'The payment was rejected — confirm it once it has been made. ':''}Confirm that the payment has been received: you enter the <b>amount paid</b> and the <b>UTR id or transaction id</b>. If it was not received, reject it with the reason. ${isTata(o)?'The payment receipt comes after this step.':'The Proof of Delivery comes after this step.'}</div>
+    <div class="om-pod"><button class="btn-p" data-act="pay-confirm" ${data}>✓ Confirm payment</button>${rej?'':`<button class="om-btn-reject" data-act="pay-reject" data-id="${o.id}">✕ Reject</button>`}</div>`;
 }
-function openPayDecide(id,ok){
+/* total = the order's total amount (null on an order without prices: no amount is asked for).
+   paid = what was already received on a short payment: the amount asked for is then the next payment, up to what remains */
+function openPayDecide(id,ok,total,paid){
   const ov=$('om-overlay');if(!ov)return;
-  ov.innerHTML=`<div class="om-box om-narrow om-retform"><h3>${ok?'Confirm payment':'Reject payment'}</h3>
-    <div class="om-msub">${ok?'Enter the UTR id or transaction id of the payment. It is recorded in the order history.':'The payment is shown as rejected in the order history with your reason. You can confirm it again later.'}</div>
+  const hasAmt=ok&&total>0,more=hasAmt&&paid>0,due=more?remaining(total,paid):total;
+  const box=(k,v,cls)=>`<div class="om-blk"><div class="k">${k}</div><div class="om-paytotal${cls?' '+cls:''}">${rs(v)}</div></div>`;
+  const amt=`<div class="om-blk"><div class="k">${more?'Amount paid now':'Amount paid'} (₹) <span class="om-opt">(required)</span></div><input type="text" inputmode="decimal" id="om-pay-amt" autocomplete="off" placeholder="Amount received" data-total="${due}" data-more="${more?1:0}"></div>`;
+  ov.innerHTML=`<div class="om-box om-narrow om-retform"><h3>${more?'Enter remaining amount':ok?'Confirm payment':'Reject payment'}</h3>
+    <div class="om-msub">${more?'Enter the amount received now and its UTR id or transaction id. It is added to what is already paid.':ok?'Enter the amount received and its UTR id or transaction id. They are recorded in the order history.':'The payment is shown as rejected in the order history with your reason. You can confirm it again later.'}</div>
+    ${more?`<div class="om-payrow three">${box('Total amount',total)}${box('Paid amount',paid,'paid')}${box('Remaining amount',due,'due')}</div>${amt}`
+      :hasAmt?`<div class="om-payrow">${box('Total amount',total)}${amt}</div>`:''}
+    ${hasAmt?'<div class="om-payhint" id="om-pay-hint" aria-live="polite"></div>':''}
     <div class="om-blk"><div class="k">${ok?'UTR id or transaction id <span class="om-opt">(required)</span>':'Reason <span class="om-opt">(required)</span>'}</div>
-      ${ok?'<input type="text" id="om-pay-val" maxlength="40" autocomplete="off" placeholder="e.g. 412345678901">':'<textarea id="om-pay-val" maxlength="500" placeholder="Why is the payment rejected?"></textarea>'}
+      ${ok?`<input type="text" id="om-pay-val" maxlength="40" autocomplete="off" placeholder="e.g. 412345678901">`:'<textarea id="om-pay-val" maxlength="500" placeholder="Why is the payment rejected?"></textarea>'}
       <div class="om-field-err" id="om-pay-err"></div></div>
     <div class="om-foot"><button class="btn-g" data-act="close">Cancel</button>${ok?`<button class="btn-s" data-act="pay-decide" data-id="${id}" data-ok="1">✓ Confirm payment</button>`:`<button class="om-btn-reject" data-act="pay-decide" data-id="${id}" data-ok="0">✕ Reject payment</button>`}</div></div>`;
   ov.classList.add('show');
-  const f=$('om-pay-val');if(f)f.focus();
+  if(hasAmt)bindPayAmount(due,more);
+  const f=$(hasAmt?'om-pay-amt':'om-pay-val');if(f)f.focus();
+}
+/* Amount paid: digits and one decimal point (2 decimals) only. More than what is due (or 0) greys out the save button until it is corrected; less says what remains */
+function bindPayAmount(due,more){
+  const inp=$('om-pay-amt'),hint=$('om-pay-hint');if(!inp)return;
+  inp.addEventListener('input',()=>{
+    const m=/^(\d*)(\.\d{0,2})?/.exec(inp.value.replace(/[^\d.]/g,''));
+    const v=(m[1]||'')+(m[2]||''),n=Number(v);
+    inp.value=v;
+    const over=n>due+0.001,zero=v!==''&&!(n>0),short=v!==''&&n>0&&n<due-0.001;
+    inp.classList.toggle('bad',over||zero);
+    hint.className='om-payhint'+(over||zero?' bad':short?' warn':'');
+    hint.textContent=over?`The amount paid cannot be more than the ${more?'remaining amount':'total'} (${rs(due)}).`:zero?'The amount paid must be more than 0.'
+      :short?(more?`${rs(remaining(due,n))} will still remain.`:`Short by ${rs(remaining(due,n))}. The order will be marked orange and you will be asked for a reason to proceed.`):'';
+    const btn=document.querySelector('#om-overlay [data-act="pay-decide"]');
+    if(btn){btn.disabled=over||zero;btn.textContent=short?(more?'Save part payment':'Save short payment'):'✓ Confirm payment';}
+    const err=$('om-pay-err');if(err)err.textContent='';
+  });
 }
 async function sendPayDecide(id,ok){
+  const f=$('om-pay-val'),err=$('om-pay-err'),val=f?f.value.trim():'',amt=$('om-pay-amt');
+  if(err)err.textContent='';if(f)f.classList.remove('bad');if(amt)amt.classList.remove('bad');
+  const fail=(el,msg)=>{if(el){el.classList.add('bad');el.focus();}if(err)err.textContent=msg;};
+  let amount='';
+  if(amt){
+    amount=amt.value.trim().replace(/\.$/,'');
+    if(amount==='')return fail(amt,'Enter the amount paid.');
+    if(!/^\d{1,12}(\.\d{1,2})?$/.test(amount))return fail(amt,'Enter the amount paid in numbers only.');
+    if(!(Number(amount)>0))return fail(amt,'The amount paid must be more than 0.'+(amt.dataset.more==='1'?'':' If nothing was received, reject the payment.'));
+    if(Number(amount)>Number(amt.dataset.total)+0.001)return fail(amt,`The amount paid cannot be more than the ${amt.dataset.more==='1'?'remaining':'total'} amount.`);
+  }
+  if(!val)return fail(f,ok?'Enter the UTR id or transaction id.':'Enter the reason for rejecting the payment.');
+  if(ok&&!/^[A-Za-z0-9][A-Za-z0-9\-_\/.]{5,39}$/.test(val))return fail(f,'Enter a valid UTR id / transaction id (6 to 40 letters, digits, - _ / .).');
+  const short=!!amt&&Number(amount)<Number(amt.dataset.total)-0.001,more=!!amt&&amt.dataset.more==='1';
+  const done=!ok?'Payment rejected':short?(more?`Payment saved, ${rs(remaining(Number(amt.dataset.total),Number(amount)))} remaining`:'Saved as a short payment'):more?'Paid in full':'Payment confirmed';
+  await payPost(ok?'confirm_payment':'reject_payment',ok?{id,utr:val,amount}:{id,reason:val},id,done,'pay-decide');
+}
+function openPayProceed(id){
+  const ov=$('om-overlay');if(!ov)return;
+  ov.innerHTML=`<div class="om-box om-narrow om-retform"><h3>Proceed with a short payment</h3>
+    <div class="om-msub">The next steps open for this order. It stays marked as a short payment, with your reason.</div>
+    <div class="om-blk"><div class="k">Reason <span class="om-opt">(required)</span></div><textarea id="om-pay-val" maxlength="500" placeholder="Why does the order go ahead with a part of the payment?"></textarea><div class="om-field-err" id="om-pay-err"></div></div>
+    <div class="om-foot"><button class="btn-g" data-act="close">Cancel</button><button class="om-btn-short" data-act="pay-proceed-send" data-id="${id}">Proceed ahead</button></div></div>`;
+  ov.classList.add('show');
+  const f=$('om-pay-val');if(f)f.focus();
+}
+async function sendPayProceed(id){
   const f=$('om-pay-val'),err=$('om-pay-err'),val=f?f.value.trim():'';
   if(err)err.textContent='';if(f)f.classList.remove('bad');
-  if(!val){if(f)f.classList.add('bad');if(err)err.textContent=ok?'Enter the UTR id or transaction id.':'Enter the reason for rejecting the payment.';if(f)f.focus();return;}
-  if(ok&&!/^[A-Za-z0-9][A-Za-z0-9\-_\/.]{5,39}$/.test(val)){if(f)f.classList.add('bad');if(err)err.textContent='Enter a valid UTR id / transaction id (6 to 40 letters, digits, - _ / .).';return;}
-  document.querySelectorAll('#om-overlay [data-act="pay-decide"]').forEach(b=>b.disabled=true);
+  if(val.length<3){if(f){f.classList.add('bad');f.focus();}if(err)err.textContent=val?'The reason is too short.':'Enter the reason for proceeding.';return;}
+  await payPost('proceed_payment',{id,reason:val},id,'Reason saved. The order can go ahead','pay-proceed-send');
+}
+async function payPost(action,data,id,done,btn){
+  const btns=()=>document.querySelectorAll(`#om-overlay [data-act="${btn}"]`);
+  btns().forEach(b=>b.disabled=true);
   try{
-    await omPost(ok?'confirm_payment':'reject_payment',ok?{id,utr:val}:{id,reason:val});
+    await omPost(action,data);
     closeModal();
-    toast(ok?'Payment confirmed':'Payment rejected');
+    toast(done);
     refreshMeta().catch(()=>{});
     openDetail(id);
   }catch(e){
-    document.querySelectorAll('#om-overlay [data-act="pay-decide"]').forEach(b=>b.disabled=false);
-    if(err)err.textContent=e.message;
+    btns().forEach(b=>b.disabled=false);
+    const err=$('om-pay-err');if(err)err.textContent=e.message;
   }
 }
-function podUpload(o){
+function podUpload(o,replace){
   const max=(OM.meta&&OM.meta.pod&&OM.meta.pod.max_bytes)||0;
-  if(!canDeliver())return `<div class="m">Waiting for the Rohan Energy officer or the Super Admin to upload the Proof of Delivery.</div>`;
-  if(!payOk(o))return `<div class="m">Confirm the payment first — the Proof of Delivery can be uploaded after it.</div>`;
-  if(!o.receipt)return `<div class="m">Upload the payment receipt first — the Proof of Delivery can be uploaded after it.</div>`;
-  return `<div class="m">Upload the signed delivery proof — PDF, Excel, Word or CSV${max?' (max '+fmtSize(max)+')':''}. The order is marked <b>Delivery Confirmed</b> as soon as it is uploaded.</div>
-    <div class="om-pod"><input type="file" id="om-pod-file" accept=".pdf,.xls,.xlsx,.doc,.docx,.csv"><button class="btn-p" data-act="pod-upload" data-id="${o.id}">Upload</button></div>
+  if(!canDeliver())return replace?'':`<div class="m">Waiting for the Rohan Energy officer or the Super Admin to upload the Proof of Delivery.</div>`;
+  const tata=isTata(o);
+  if(!tata&&!payOk(o))return `<div class="m">Confirm the payment first — the Proof of Delivery can be uploaded after it.</div>`;
+  if(!tata&&!o.receipt)return `<div class="m">Upload the payment receipt first — the Proof of Delivery can be uploaded after it.</div>`;
+  return `<div class="m">${replace?'Wrong file? Upload the correct delivery proof — it replaces this one until delivery is confirmed.':'Upload the signed delivery proof'} — PDF, Excel, Word or CSV${max?' (max '+fmtSize(max)+')':''}.${tata?(replace?'':' The payment is confirmed after this step.'):' The order is marked <b>Delivery Confirmed</b> as soon as it is uploaded.'}</div>
+    <div class="om-pod"><input type="file" id="om-pod-file" accept=".pdf,.xls,.xlsx,.doc,.docx,.csv"><button class="btn-p" data-act="pod-upload" data-tata="${tata?1:0}" data-replace="${replace?1:0}" data-id="${o.id}">${replace?'Replace':'Upload'}</button></div>
     <div class="om-field-err" id="om-pod-err"></div>`;
 }
 function timelineHtml(o){
   const ev=o.events||[],last=ev.length-1;
-  const lastRec=ev.map(e=>e.action).lastIndexOf('receipt_uploaded');
+  const lastRec=ev.map(e=>e.action).lastIndexOf('receipt_uploaded'),lastPod=ev.map(e=>e.action).lastIndexOf('pod_uploaded');
   const lastInv=ev.map(e=>e.action).lastIndexOf('invoice_uploaded');
+  const lastPaid=ev.map(e=>e.action).lastIndexOf('payment_confirmed');
   const byHpcl=o.doc_type==='invoice';   // placed by HPCL: decided by the Super Admin
   const inv=o.status==='approved'?!!o.tax_inv:true;   // has (or will get) a Tax Invoice: every order that is not yet approved will, an approved one only if it was given one
   let h=ev.map((e,i)=>{
-    let cls=e.action==='rejected'||e.action==='return_rejected'||e.action==='payment_rejected'?'s-rejected':'s-done';
+    let cls=e.action==='rejected'||e.action==='return_rejected'||e.action==='payment_rejected'?'s-rejected':e.action==='payment_short'||e.action==='payment_proceeded'||(e.action==='payment_balance'&&!/paid in full/.test(e.comment||''))?'s-short':'s-done';
     if(i===last&&(o.status==='draft'||o.status==='pending'))cls='s-'+o.status;
     const who=e.username==='system'?'Automatic':esc(e.user_label)+(e.org?' · '+esc(ORG_LBL[e.org]||e.org):(byHpcl&&!/super admin/i.test(e.user_label)?' · Super Admin':''));
     let body=`<div class="m">${who} · ${fmtDT(e.created_at)}</div>`;
-    if(e.action==='pod_uploaded')body+=podFile(o);
+    if(e.action==='pod_uploaded'){
+      body+=podFile(o);
+      if(isTata(o)&&o.status==='approved'&&!isDone(o)&&i===lastPod)body+=podUpload(o,true);   // on the Tata flow the Proof of Delivery does not complete the order: a wrong file can be replaced
+    }
     else if(e.action==='invoice_uploaded'){
       if(i===lastInv){body+=fileBox(o,'invoice',o.invoice_file);if(o.status==='approved'&&!isDone(o))body+=invoiceUpload(o,true);}
       else body+=`<div class="c">${esc(e.comment||'')} <span class="om-sub">(replaced by a newer invoice)</span></div>`;
@@ -1573,7 +1698,8 @@ function timelineHtml(o){
       if(i===lastRec){body+=fileBox(o,'payment',o.receipt);if(o.status==='approved'&&o.delivery_stage!=='delivered')body+=receiptUpload(o,true);}
       else body+=`<div class="c">${esc(e.comment||'')} <span class="om-sub">(replaced by a newer receipt)</span></div>`;
     }
-    else if(e.action==='payment_confirmed')body+=`<div class="c"><span class="om-sub">UTR / transaction id</span> <b>${esc(e.comment||'')}</b></div>`;
+    else if(e.action==='payment_confirmed')body+=`<div class="c"><span class="om-sub">UTR / transaction id</span> <b>${esc(e.comment||'')}</b>${i===lastPaid&&o.pay&&o.pay.amount!=null?` <span class="om-sub">· Amount paid</span> <b>${rs(o.pay.amount)}</b>`:''}</div>`;
+    else if(e.action==='payment_proceeded')body+=`<div class="c"><span class="om-sub">Reason</span> ${esc(e.comment||'')}</div>`;
     else if(e.action==='payment_rejected')body+=`<div class="c"><span class="om-sub">Reason</span> ${esc(e.comment||'')}</div>`;
     else if(e.comment)body+=`<div class="c">${esc(e.comment)}</div>`;
     return `<div class="om-tli ${cls}"><div class="t">${esc(evtLabel(o,e.action,e))}</div>${body}</div>`;
@@ -1584,8 +1710,16 @@ function timelineHtml(o){
   else if(o.status==='pending')up.push(dec);
   else if(o.status==='rejected')up.push('Edit & resubmit',dec);
   const needInv=inv&&(o.status==='approved'?o.invoice_mode==='manual'&&!o.invoice_file:!autoInv());   // Tax Invoice still to be uploaded by the Super Admin
-  if(o.status!=='approved')up.push(inv&&autoInv()?'Sales Order & Tax Invoice Generated':'Sales Order Generated','Transit',...(perms().payment_step?['Confirm payment']:[]),...(needInv?['Tax Invoice (uploaded by '+invUploaderName(o)+')']:[]),'Payment Receipt','Proof of Delivery','Delivery Confirmed');
-  else if(o.delivery_stage!=='delivered'||needInv)up.push(...(o.delivery_stage==='delivered'||payOk(o)?[]:['Confirm payment']),...(needInv?['Tax Invoice']:[]),...(o.delivery_stage==='delivered'?[]:[...(o.receipt?[]:['Payment Receipt']),'Proof of Delivery','Delivery Confirmed']));
+  const tata=isTata(o);
+  if(o.status!=='approved'){
+    const gen=inv&&autoInv()?'Sales Order & Tax Invoice Generated':'Sales Order Generated',invUp=needInv?['Tax Invoice (uploaded by '+invUploaderName(o)+')']:[],cp=perms().payment_step?['Confirm payment']:[];
+    up.push(gen,'Transit',...(tata?['Proof of Delivery',...cp,...invUp,'Payment Receipt']:[...cp,...invUp,'Payment Receipt','Proof of Delivery']),'Delivery Confirmed');
+  }
+  else if(o.delivery_stage!=='delivered'||needInv){
+    const done=o.delivery_stage==='delivered',cp=done||payOk(o)?[]:['Confirm payment'],invUp=needInv?['Tax Invoice']:[];
+    if(tata)up.push(...(done||o.pod?[]:['Proof of Delivery']),...cp,...invUp,...(done?[]:[...(o.receipt?[]:['Payment Receipt']),'Delivery Confirmed']));
+    else up.push(...cp,...invUp,...(done?[]:[...(o.receipt?[]:['Payment Receipt']),'Proof of Delivery','Delivery Confirmed']));
+  }
   h+=up.map((t,i)=>{
     const body=o.status==='approved'?(t==='Confirm payment'?payConfirmBox(o):t==='Payment Receipt'?receiptUpload(o,false):t==='Proof of Delivery'?podUpload(o):t==='Tax Invoice'?invoiceUpload(o,false):''):'';
     return `<div class="om-tli up${i===0?' next':''}"><div class="t">${esc(t)}</div>${body}</div>`;
@@ -1628,28 +1762,23 @@ const IE_GROUPS=[
   ['Consignee (ship to)',[['consignee_name','Name','text'],['consignee_gstin','GSTIN','gstin'],['consignee_state','State','text'],['consignee_addr','Address','area']]],
   ['Buyer (bill to)',[['buyer_name','Name','text'],['buyer_gstin','GSTIN','gstin'],['buyer_state','State','text'],['buyer_addr','Address','area']]]
 ];
-async function openInvoiceEdit(id){
+async function openInvoiceEdit(id,part){
   const ov=$('om-overlay');if(!ov)return;
   ov.innerHTML='<div class="om-box om-bulk"><div class="om-empty">Loading…</div></div>';ov.classList.add('show');
   try{
     const [j]=await Promise.all([omGet({action:'get',id}),ensurePdfLibs()]);
-    const o=j.order;
+    const o=window.OM_SO.part(j.order,part);
     if(!o.tax_inv||o.status!=='approved'||o.invoice_mode==='manual')throw new Error('This order has no generated Tax Invoice to edit.');
     if(isDone(o))throw new Error('This order is completed (delivery confirmed), so its Tax Invoice can no longer be edited.');
     const D=window.OM_SO.invDefaults(o),E=o.invoice_edits||{};
     const val=k=>Object.prototype.hasOwnProperty.call(E,k)?E[k]:D[k];
     const fld=([k,l,t])=>`<div class="field${t==='area'?' om-wide':''}"><label>${esc(l)}</label>${t==='area'?`<textarea id="om-ie-${k}" data-ie="${k}" maxlength="400" rows="2">${esc(val(k))}</textarea>`
       :`<input id="om-ie-${k}" data-ie="${k}" type="${t==='date'?'date':'text'}" maxlength="${t==='gstin'?15:150}" value="${esc(val(k))}"${t==='gstin'?' style="text-transform:uppercase"':''} autocomplete="off">`}</div>`;
-    const rows=(o.items||[]).map((i,n)=>{
-      const base=lineRate(i)||{rate:'',gst:18},ed=(E.items||{})[i.item]||{};
-      return `<div class="field om-wide"><label>${esc(i.item)} — ${fmtN(i.ea)} EA</label></div>
-        <div class="field"><label>Rate (₹ per EA, before GST)</label><input data-ie-item="${n}" data-f="rate" type="text" inputmode="decimal" value="${esc(ed.rate!=null?ed.rate:base.rate)}" autocomplete="off"></div>
-        <div class="field"><label>GST %</label><input data-ie-item="${n}" data-f="gst" type="text" inputmode="decimal" value="${esc(ed.gst!=null?ed.gst:base.gst)}" autocomplete="off"></div>`;}).join('');
-    OM.ie={id,D,items:o.items||[]};
-    ov.innerHTML=`<div class="om-box om-bulk"><h3>Edit Tax Invoice <span class="om-ref">${esc(o.invoice_no||o.ref)}</span></h3>
-      <div class="om-msub">Change what is printed on the invoice. The invoice number, the quantities and the order itself do not change, and the Sales Order is not affected. Leave a field as it is to keep the generated value.${o.direct?' For HP DEF orders the Buyer is the same as the Consignee — change both if needed.':''}</div>
+
+    OM.ie={id,D,items:o.items||[],part:o.part||''};
+    ov.innerHTML=`<div class="om-box om-bulk"><h3>Edit Tax Invoice${partTag(o.part)} <span class="om-ref">${esc(o.invoice_no||o.ref)}</span></h3>
+      <div class="om-msub">Change what is printed on the invoice. The invoice number, the quantities and the order itself do not change, and the Sales Order is not affected. Leave a field as it is to keep the generated value. The rate and GST % are those of the order and cannot be changed here.${o.direct?' For HP DEF orders the Buyer is the same as the Consignee — change both if needed.':''}</div>
       ${IE_GROUPS.map(([t,fs])=>`<h4 style="margin:14px 0 8px;font-size:13px;color:#1a1a2e">${t}</h4><div class="om-grid">${fs.map(fld).join('')}</div>`).join('')}
-      <h4 style="margin:14px 0 8px;font-size:13px;color:#1a1a2e">Items — rate and GST %</h4><div class="om-grid">${rows}</div>
       <div class="om-field-err" id="om-ie-err" style="margin-top:10px"></div>
       <div class="om-foot">${o.invoice_edits?`<button class="btn-g" data-act="inv-edit-reset" data-id="${o.id}" style="margin-right:auto">Put back as generated</button>`:''}<button class="btn-g" data-act="close">Cancel</button><button class="btn-p" data-act="inv-edit-save" data-id="${o.id}">Save changes</button></div></div>`;
   }catch(e){
@@ -1661,7 +1790,7 @@ async function sendInvoiceEdit(id,edits){
   document.querySelectorAll('#om-overlay .bad').forEach(e=>e.classList.remove('bad'));
   const btns=[...document.querySelectorAll('#om-overlay [data-act^="inv-edit-"]')];btns.forEach(b=>b.disabled=true);
   try{
-    await omPost('edit_invoice',{id,edits});
+    await omPost('edit_invoice',{id,edits,part:OM.ie&&OM.ie.id===id?OM.ie.part:''});
     toast('Tax Invoice saved');
     closeModal();
     if(OM.detail)openDetail(id);else if(OM.current&&OM.current!=='neworder')loadList(OM.current);
@@ -1682,12 +1811,6 @@ async function saveInvoiceEdit(id){
     let v=el.value.trim();if(el.dataset.ie.endsWith('gstin'))v=v.toUpperCase();
     if(v!==String(S.D[el.dataset.ie]||'').trim())edits[el.dataset.ie]=v;
   });
-  const its={};
-  document.querySelectorAll('#om-overlay [data-ie-item]').forEach(el=>{
-    const i=S.items[+el.dataset.ieItem],base=lineRate(i)||{},f=el.dataset.f,v=el.value.trim();
-    if(v===''||Number(v)!==Number(base[f]))(its[i.item]=its[i.item]||{})[f]=v;   // an empty rate / GST is sent too, so the server can say it is required
-  });
-  if(Object.keys(its).length)edits.items=its;
   return sendInvoiceEdit(id,edits);
 }
 async function resetInvoiceEdit(id){
@@ -1702,15 +1825,17 @@ function uploadInvoice(id){
     act:'inv-upload',action:'upload_invoice',btn:replace?'Replace':'Upload',done:'Tax Invoice uploaded'});
 }
 function uploadPod(id){
+  const b=document.querySelector('[data-act="pod-upload"]'),tata=!!b&&b.dataset.tata==='1',replace=!!b&&b.dataset.replace==='1';
   return sendFile(id,{input:'om-pod-file',err:'om-pod-err',meta:'pod',name:'Proof of Delivery',rx:POD_RX,badType:'Only PDF, Excel (xls, xlsx), Word (doc, docx) or CSV files can be uploaded.',
-    title:'Upload Proof of Delivery',confirm:n=>`“${n}” will be attached to this order and the order will be marked Delivery Confirmed. This cannot be undone.`,
-    act:'pod-upload',action:'upload_pod',btn:'Upload',done:'Proof of Delivery uploaded — delivery confirmed'});
+    title:tata?(replace?'Replace Proof of Delivery':'Upload Proof of Delivery'):'Upload Proof of Delivery',
+    confirm:n=>tata?`“${n}” will be attached to this order as the Proof of Delivery${replace?' and replace the earlier one':''}. The payment is confirmed after this step.`:`“${n}” will be attached to this order and the order will be marked Delivery Confirmed. This cannot be undone.`,
+    act:'pod-upload',action:'upload_pod',btn:replace?'Replace':'Upload',done:tata?'Proof of Delivery uploaded':'Proof of Delivery uploaded — delivery confirmed'});
 }
 function uploadReceipt(id){
-  const b=document.querySelector('[data-act="receipt-upload"]'),replace=!!b&&b.dataset.replace==='1';
+  const b=document.querySelector('[data-act="receipt-upload"]'),replace=!!b&&b.dataset.replace==='1',tata=!!b&&b.dataset.tata==='1';
   return sendFile(id,{input:'om-rec-file',err:'om-rec-err',meta:'receipt',name:'payment receipt',rx:REC_RX,badType:'Only '+REC_TXT+' files can be uploaded.',
-    title:replace?'Replace payment receipt':'Upload payment receipt',confirm:n=>`“${n}” will be attached to this order as the payment receipt${replace?' and replace the earlier one':''}. The order then moves on to the Proof of Delivery step.`,
-    act:'receipt-upload',action:'upload_receipt',btn:replace?'Replace':'Upload',done:'Payment receipt uploaded'});
+    title:replace?'Replace payment receipt':'Upload payment receipt',confirm:n=>`“${n}” will be attached to this order as the payment receipt${replace?' and replace the earlier one':''}. ${tata&&!replace?'The order is then marked Delivery Confirmed. This cannot be undone.':'The order then moves on to the Proof of Delivery step.'}`,
+    act:'receipt-upload',action:'upload_receipt',btn:replace?'Replace':'Upload',done:tata&&!replace?'Payment receipt uploaded — delivery confirmed':'Payment receipt uploaded'});
 }
 
 function detailPage(o){
@@ -1722,13 +1847,14 @@ function detailPage(o){
   const stamp='';
   let left=`<h3>Order details</h3><p class="om-psub">${byHpcl?'Placed by an HPCL user.':'Placed by a Rohan Energy user.'} It is decided by: ${esc(o.approvers_label||'')} — any one of them, the first to act.</p>`;
   if(o.status==='rejected')left+=`<div class="om-note err"><b>Rejected by ${esc(o.decided_by_name||(byHpcl?'the Super Admin':'HPCL'))}${o.decided_by_name?esc(decidedTag(o)):''}</b>${o.review_comment?`: “${esc(o.review_comment)}”`:''}</div>`;
-  if(o.tax_inv&&o.status==='approved'&&o.invoice_edits)left+=`<div class="om-note info">ⓘ The Tax Invoice of this order has been edited after it was generated.</div>`;
+  if(o.tax_inv&&o.status==='approved'&&(o.invoice_edits||o.invoice_edits2))left+=`<div class="om-note info">ⓘ The Tax Invoice of this order has been edited after it was generated.</div>`;
   if(o.tax_inv&&isDone(o))left+=`<div class="om-note info">🔒 This order is completed (delivery confirmed), so its Tax Invoice is final and can no longer be edited${o.invoice_mode==='manual'?' or replaced':''}.</div>`;
   if(o.status==='pending')left+=`<div class="om-note info">ⓘ This order is waiting for approval by ${esc(o.approvers_label||'')}. When it is approved, ${byHpcl?invDocsText():invDocsTextRohan()}.</div>`;
+  left+=shortNote(o);
   left+=`<div class="om-dl">
       ${kv('Order date',fmtDate(o.order_date))}${kv('Zone',esc(o.zone))}${kv('Regional office',esc(o.ro))}
       ${kv('Outlet',esc(o.outlet))}${kv('SAP code',esc(o.ro_code))}${kv('District / State',esc(o.district)+' / '+esc(o.state))}
-      ${kv('Sales area',esc(o.sales_area||'—'))}${kv('Created by',esc(o.created_by_name)+(o.doc_type==='invoice'?' (HPCL)':' (Rohan)'))}${kv('Approver',approver)}${o.tax_inv&&o.status==='approved'?kv('Documents','Sales Order '+esc(o.voucher_no||'—')+' · Tax Invoice '+(o.invoice_mode==='manual'?(o.has_invoice_file?'(uploaded)':'(to be uploaded)'):esc(o.invoice_no||'—'))):''}
+      ${kv('Sales area',esc(o.sales_area||'—'))}${kv('Created by',esc(o.created_by_name)+(o.doc_type==='invoice'?' (HPCL)':' (Rohan)'))}${kv('Approver',approver)}${o.tax_inv&&o.status==='approved'?kv('Documents',docParts(o).map(p=>(p?BRAND_TAG[p]+': ':'')+'Sales Order '+esc((p==='tata'?o.voucher_no2:o.voucher_no)||'—')+(o.invoice_mode==='manual'?'':' · Tax Invoice '+esc((p==='tata'?o.invoice_no2:o.invoice_no)||'—'))).join('<br>')+(o.invoice_mode==='manual'?' · Tax Invoice '+(o.has_invoice_file?'(uploaded)':'(to be uploaded)'):'')):''}
     </div>${itemsTable(o)}`;
   if(o.status==='approved')left+=`<div class="om-foot">${docBtn(o)}${returnBtn(o)}</div>`;
   left+=retBlock(o);
@@ -1745,7 +1871,7 @@ function detailPage(o){
   const hist=`<div class="as"><h3>Order history</h3><p class="om-psub">Changes made to this order after it was created, newest first.</p>`+
     (edits.length?edits.slice().reverse().map(e=>`<div class="om-tli s-done"><div class="t">Edited by ${esc(e.user_label)}${e.org?' · '+esc(ORG_LBL[e.org]||e.org):(/super admin/i.test(e.user_label)?'':' · Super Admin')}</div><div class="m">${fmtDT(e.created_at)} · while ${esc(ST_LBL[e.from_status]||e.from_status)}</div>${e.comment?`<div class="c" style="white-space:pre-line">${esc(e.comment)}</div>`:''}</div>`).join(''):'<div class="om-empty">No changes have been made to this order.</div>')+`</div>`;
   return `<div class="om-dh"><button class="btn-g" data-act="back">← Back to orders</button><h2>Order <span class="om-ref">${esc(o.ref)}</span></h2>${pill(o.status)}${stagePill(o)}${stamp}</div>
-    <div class="om-dcols"><div class="as">${left}</div>
+    <div class="om-dcols"><div class="as${isShort(o)?' om-short-card':''}">${left}</div>
     <div class="as"><h3>Status history</h3><p class="om-psub">Every step is recorded with user and time, from first to last. Greyed steps are still to come.</p><div class="om-tl">${tl}</div></div></div>
     <div class="om-dcols" style="margin-top:14px">${hist}</div>`;
 }
@@ -1761,21 +1887,26 @@ async function renderForm(){
   const isPend=!!ed&&ed.status==='pending',isAdm=OM.kind==='admin';
   const own=isAdm&&!OM.hsuper&&!(ed&&ed.doc_type==='invoice')&&(!ed||isMine(ed));   // the Rohan super admin placing / editing an order of their own: works like a Rohan officer's order
   const v=ed||{order_date:today(),state:'',ro:'',ro_code:'',outlet:'',district:'',sales_area:'',remarks:'',items:[]};
-  const rm=OM.kind==='admin'&&!!ed&&ed.doc_type==='invoice';
-  OM.focMode=isAdm&&!!ed&&!OM.hsuper;   // the Rohan super admin editing an order: a FOC column he can change (the chart is not touched)
+  // Rate + GST % and FOC columns: the Rohan super admin correcting SOMEONE ELSE'S pending order (every line must carry a rate), and anybody who is allowed to
+  // change them while placing (all Rohan Energy users; at HPCL the levels ticked on Permissions) - there a line left as it is follows the price list / FOC list.
+  const reviewAll=isAdm&&!OM.hsuper&&!!ed&&!own;
+  const placeRF=!!(OM.meta&&OM.meta.rate_foc)&&!reviewAll;
+  OM.rateCols=reviewAll||placeRF;OM.rateStrict=reviewAll;
+  const rm=OM.rateCols;
+  OM.focMode=(isAdm&&!OM.hsuper&&!!ed)||placeRF;   // a FOC column that can be changed (the FOC list itself is not touched)
   OM.formItems=(v.items||[]).map(i=>{const r=rm?lineRate(i):null,l=rvLine(i);return {item:i.item,ea:String(perCartonOf(i.item)>1?l.paid/perCartonOf(i.item):l.paid),foc:String(l.foc0),manual:l.foc0!==focFor(i.item,l.paid),rate:r?String(r.rate):'',gst:r?String(r.gst):''};});
   const names=approverText(m.approvers,zone,true);
   const isH=OM.kind==='hpcl'||OM.hsuper;   // the HPCL super admin places orders like an HPCL officer: final at once, sent to the Rohan Energy super admin
-  const rateMode=isAdm&&!!ed&&ed.doc_type==='invoice';   // the super admin corrects the quantity AND the rate / GST % of an order HPCL placed
+  const rateMode=isAdm&&!OM.hsuper&&!!ed&&ed.doc_type==='invoice';   // the super admin corrects the quantity AND the rate / GST % of an order HPCL placed
   OM.rateMode=rateMode;
   OM.minFocus=null;   // a fresh form: no item focused yet
   const banner=isH
-    ?`<div class="om-note info">ⓘ Save the order as a <b>draft</b> and submit it when it is ready. Once submitted it goes to <b>${myApproversText()}</b> — any one of them decides it. The Rohan Super Admin may correct the quantity and rates first; once approved, ${hideInv()?'a <b>Sales Order</b> is generated':autoInv()?'a <b>Sales Order</b> and a <b>Tax Invoice</b> are generated':'a <b>Sales Order</b> is generated and the Super Admin or a Rohan Energy officer uploads the <b>Tax Invoice</b>'}. A submitted order cannot be edited (a rejected one comes back to you to correct and resubmit).</div>`
+    ?`<div class="om-note info">ⓘ Save the order as a <b>draft</b> and submit it when it is ready. Once submitted it goes to <b>${myApproversText()}</b> — any one of them decides it. ${SPLIT_NOTE}The Rohan Super Admin may correct the quantity and rates first; once approved, ${hideInv()?'a <b>Sales Order</b> is generated':autoInv()?'a <b>Sales Order</b> and a <b>Tax Invoice</b> are generated':'a <b>Sales Order</b> is generated and the Super Admin or a Rohan Energy officer uploads the <b>Tax Invoice</b>'}. A submitted order cannot be edited (a rejected one comes back to you to correct and resubmit).</div>`
     :rateMode
     ?`<div class="om-note info">ⓘ This order was placed by HPCL and is waiting for your confirmation. You can correct the quantity, the <b>rate (₹ per EA, before GST)</b> or the <b>final rate (incl. GST)</b>, and the GST % of each item - the GST amount and the total incl. GST follow — the change is recorded in the order history. Then go back and approve it${autoInv()?' to generate the Sales Order and the Tax Invoice':' to generate the Sales Order (you or a Rohan Energy officer then upload the Tax Invoice)'}.</div>`
     :isPend
-    ?`<div class="om-note info">ⓘ This order is waiting for approval. You can change it until it is approved or rejected — the change is recorded in the status history${isAdm?'':' and the order stays pending'}.${OM.focMode?' You can also change the <b>FOC</b> (free of cost EA) of each item; it applies to this order only.':''}</div>`
-    :`<div class="om-note info">ⓘ This order will be sent for approval to <b>${myApproversText()}</b> (the zone follows from the SAP code) — any one of them decides it. You can edit it until it is decided.</div>`;
+    ?`<div class="om-note info">ⓘ This order is waiting for approval. You can change it until it is approved or rejected — the change is recorded in the status history${isAdm?'':' and the order stays pending'}.${OM.focMode?` You can also change the <b>FOC</b> (free of cost EA)${OM.rateCols?' and the <b>rate / final rate / GST %</b>':''} of each item; it applies to this order only.`:''}</div>`
+    :`<div class="om-note info">ⓘ This order will be sent for approval to <b>${myApproversText()}</b> (the zone follows from the SAP code) — any one of them decides it. You can edit it until it is decided. ${SPLIT_NOTE}${placeRF?' You can also change the <b>rate / final rate / GST %</b> and the <b>FOC</b> of each item for this order; a line you leave as it is follows the price list and the FOC list.':''}</div>`;
   const rej=ed&&ed.status==='rejected'
     ?`<div class="om-note err"><b>Rejected by ${esc(ed.decided_by_name||'HPCL')}</b>${ed.review_comment?`: “${esc(ed.review_comment)}”`:''} — correct the order below and resubmit.</div>`:'';
   const isRej=ed&&ed.status==='rejected';
@@ -1785,7 +1916,7 @@ async function renderForm(){
   sec.innerHTML=`${banner}${priceWarn}${rej}
   <div class="as">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap"><h3>${ed?`Edit order ${esc(ed.ref)}`:'Create order'}</h3>
-      <div class="om-hbtns">${(isAdm&&!own)||(isH&&!canHpclRates())?'':'<button class="btn-g" type="button" data-act="prices">₹ Set prices &amp; GST %</button>'}${ed||OM.hsuper?'':'<button class="btn-p" type="button" data-act="bulk">⬆ Bulk order (Excel)</button>'}</div></div>
+      <div class="om-hbtns">${(isAdm&&!own)||(isH&&!canHpclRates())?'':'<button class="btn-g" type="button" data-act="prices">₹ Set prices &amp; GST %</button>'}${ed||(OM.hsuper&&!perms().hpcl_admin_bulk)?'':'<button class="btn-p" type="button" data-act="bulk">⬆ Bulk order (Excel)</button>'}</div></div>
     <p class="om-psub">${ed?'':'Order reference is generated on save. '}Fields marked * are mandatory.</p>
     <div class="om-grid">
       <div class="field" id="om-w-date"><label>Order date</label>${own?`<input type="date" id="om-f-date" data-v="${esc(v.order_date)}" value="${esc(String(v.order_date).slice(0,10))}" max="${today()}"><div class="om-hint">Today by default — only the Super Admin can change the order date.</div>`:`<input type="text" class="ro" id="om-f-date" data-v="${esc(v.order_date)}" value="${esc(fmtDate(v.order_date))}" readonly tabindex="-1" title="${ed?'The order date cannot be changed':'The order is dated today; this cannot be changed'}"><div class="om-hint">${ed?'The order date cannot be changed.':'Today’s date — set automatically.'}</div>`}<div class="om-field-err" id="om-e-date"></div></div>
@@ -1803,7 +1934,7 @@ async function renderForm(){
     </div>
     <div class="divider"></div>
     <div class="st" style="border:none;margin-bottom:0;padding-bottom:0">Order items</div>
-    <div class="om-legend"><span class="om-sw"></span><span><b>Blue boxes with a ✎ can be changed</b> — ${rateMode?(OM.focMode?'quantity, FOC, rate, final rate and GST %':'quantity, rate, final rate and GST %'):(OM.focMode?'quantity and FOC':'quantity')}. Grey fields are filled in automatically and cannot be edited.</span></div>
+    <div class="om-legend"><span class="om-sw"></span><span><b>Blue boxes with a ✎ can be changed</b> — ${OM.rateCols?(OM.focMode?'quantity, FOC, rate, final rate and GST %':'quantity, rate, final rate and GST %'):(OM.focMode?'quantity and FOC':'quantity')}. Grey fields are filled in automatically and cannot be edited.</span></div>
     <div id="om-w-items"><table class="om-items"><thead><tr><th>Item *</th><th class="om-num">✎ Quantity (EA) *</th><th class="om-num">Volume (litres)</th><th></th></tr></thead><tbody id="om-items-body"></tbody></table>
     <div class="om-field-err" id="om-e-items"></div><div class="om-hint" id="om-minhint"></div></div>
     <div class="field om-remarks"><label>Remarks (optional)</label><textarea id="om-f-remarks" maxlength="500" rows="2" placeholder="${isH?'Delivery instructions, notes for Rohan Energy…':'Delivery instructions, notes for HPCL…'}">${esc(v.remarks||'')}</textarea></div>
@@ -1893,10 +2024,10 @@ function minFor(item){
 }
 /* edit form: the rate (before GST), the final rate (incl. GST) and the GST % belong together - change one and the others follow */
 function rateLink(e){
-  const t=e.target,tr=t.closest('tr[data-row]');if(!tr||!OM.rateMode)return;
+  const t=e.target,tr=t.closest('tr[data-row]');if(!tr||!OM.rateCols)return;
   const r=tr.querySelector('.om-rate'),f=tr.querySelector('.om-final'),g=tr.querySelector('.om-gst');if(!r||!f||!g)return;
   const gv=parseFloat(g.value),gg=isNaN(gv)?18:gv;
-  if(t===f){const d=parseFloat(f.value);r.value=d>0?(d/(1+gg/100)).toFixed(2):'';}
+  if(t===f){const d=parseFloat(f.value);r.value=d>0?rate4(d,gg):'';}
   else if(t===r||t===g){const x=parseFloat(r.value);f.value=x>0?String(dlpOf(x,gg)):'';}
 }
 function renderItemRows(errs){
@@ -1905,8 +2036,8 @@ function renderItemRows(errs){
   const rows=OM.formItems.map((it,i)=>{
     const ea=parseInt(it.ea,10),lrate=parseFloat(listPrice(it.item).rate)||0;
     const fin=parseFloat(it.rate)>0?String(dlpOf(it.rate,it.gst)):'';   // the final rate = the rate + GST (the DLP)
-    const rc=OM.rateMode?`<td class="om-num" data-l="✎ Rate (₹ per EA, before GST)"><input class="om-plain om-rate" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.rate)}" placeholder="0.00">${errs&&errs['rate_'+i]?`<div class="om-field-err">${esc(errs['rate_'+i])}</div>`:''}</td>
-      <td class="om-num" data-l="✎ Final rate (₹ per EA, incl. GST)"><input class="om-plain om-final" type="text" inputmode="decimal" autocomplete="off" value="${esc(fin)}" placeholder="0.00"></td>
+    const rc=OM.rateCols?`<td class="om-num" data-l="✎ Rate (₹ per EA, before GST)"><input class="om-plain om-rate" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.rate)}" placeholder="0.00" aria-label="Rate before GST"></td>
+      <td class="om-num" data-l="✎ Final rate (₹ per EA, incl. GST)"><input class="om-plain om-final" type="text" inputmode="decimal" autocomplete="off" value="${esc(fin)}" placeholder="0.00">${errs&&errs['rate_'+i]?`<div class="om-field-err">${esc(errs['rate_'+i])}</div>`:''}</td>
       <td class="om-num" data-l="GST (₹)"><div data-gstamt>—</div><div class="om-gstp">at <input class="om-gstin om-gst" type="text" inputmode="decimal" autocomplete="off" value="${esc(it.gst)}" placeholder="18" aria-label="GST %"> %</div>${errs&&errs['gst_'+i]?`<div class="om-field-err">${esc(errs['gst_'+i])}</div>`:''}</td>
       <td class="om-num" data-l="Total (₹, incl. GST)" data-amt>—</td>`
       :`<td class="om-num" data-l="Rate (₹ per EA, incl. GST)" data-rate>${lrate>0?'':'<span title="Rohan Energy has not set the price yet">—</span>'}</td><td class="om-num" data-l="Amount (₹, incl. GST)" data-amt>—</td>`;   // Rohan / HPCL: the price Rohan Energy set, read-only
@@ -1919,11 +2050,11 @@ function renderItemRows(errs){
   const add=free.length   // several products per order: the add row stays while a product is left to add
     ?`<tr class="om-addrow"><td><select id="om-add-item"><option value="">Select item</option>${itemOptions(free)}</select><div id="om-add-avail"></div></td>
       <td class="om-num"><input class="om-qty" type="text" inputmode="numeric" autocomplete="off" id="om-add-ea" placeholder="0"><div id="om-add-ctn"></div><div class="om-field-err" id="om-e-add"></div></td>
-      ${OM.focMode?'<td></td>':''}<td class="om-num">—</td>${OM.rateMode?'<td></td><td></td><td></td><td></td>':'<td></td><td></td>'}<td class="om-num"><button class="btn-p" type="button" id="om-add-btn">+ Add item</button></td></tr>`
+      ${OM.focMode?'<td></td>':''}<td class="om-num">—</td>${OM.rateCols?'<td></td><td></td><td></td><td></td>':'<td></td><td></td>'}<td class="om-num"><button class="btn-p" type="button" id="om-add-btn">+ Add item</button></td></tr>`
     :'';
   const th=$('om-items-body').closest('table').querySelector('thead tr');
-  th.innerHTML='<th>Item *</th><th class="om-num">✎ Quantity (EA; 5L in cartons) *</th>'+(OM.focMode?'<th class="om-num">✎ FOC (EA)</th>':'')+'<th class="om-num">Volume (litres)</th>'+(OM.rateMode?'<th class="om-num">✎ Rate (₹ per EA, before GST) *</th><th class="om-num">✎ Final rate (₹ per EA, incl. GST)</th><th class="om-num">GST (₹)</th><th class="om-num">Total (₹, incl. GST)</th>':'<th class="om-num">Rate (₹ per EA, incl. GST)</th><th class="om-num">Amount (₹, incl. GST)</th>')+'<th></th>';
-  $('om-items-body').innerHTML=rows+add+`<tr class="tot"><td>Total</td><td class="om-num" id="om-tot-ea">0</td>${OM.focMode?'<td class="om-num" id="om-tot-foc">0</td>':''}<td class="om-num" id="om-tot-vol">0</td>${OM.rateMode?'<td></td><td></td><td class="om-num" id="om-tot-gst">0.00</td><td class="om-num" id="om-tot-amt">0.00</td>':'<td></td><td class="om-num" id="om-tot-amt">0.00</td>'}<td></td></tr>`;
+  th.innerHTML='<th>Item *</th><th class="om-num" style="width:190px">✎ Quantity *</th>'+(OM.focMode?'<th class="om-num" style="width:120px">✎ FOC (EA)</th>':'')+'<th class="om-num" style="width:120px">Volume (litres)</th>'+(OM.rateCols?'<th class="om-num" style="width:180px">✎ Rate (₹, before GST)</th><th class="om-num" style="width:170px">✎ Final rate (₹, incl. GST)'+(OM.rateStrict?' *':'')+'</th><th class="om-num" style="width:120px">GST (₹)</th><th class="om-num" style="width:170px">Total (₹, incl. GST)</th>':'<th class="om-num" style="width:150px">Rate (₹ per EA, incl. GST)</th><th class="om-num" style="width:150px">Amount (₹, incl. GST)</th>')+'<th style="width:100px"></th>';
+  $('om-items-body').innerHTML=rows+add+`<tr class="tot"><td>Total</td><td class="om-num" id="om-tot-ea">0</td>${OM.focMode?'<td class="om-num" id="om-tot-foc">0</td>':''}<td class="om-num" id="om-tot-vol">0</td>${OM.rateCols?'<td></td><td></td><td class="om-num" id="om-tot-gst">0.00</td><td class="om-num" id="om-tot-amt">0.00</td>':'<td></td><td class="om-num" id="om-tot-amt">0.00</td>'}<td></td></tr>`;
   $('om-items-body').querySelectorAll('tr[data-row]').forEach(tr=>{
     tr.querySelectorAll('input').forEach(inp=>{
       inp.addEventListener('input',e=>{
@@ -1966,7 +2097,7 @@ function tryAdd(enforceMin){
   if(msg){err.textContent=msg;return false;}
   syncItemsFromDom();
   OM.minFocus=item;   // the hint keeps showing the item just added
-  OM.formItems.push(Object.assign({item,ea:String(parseInt(ea,10)),foc:String(perCartonOf(item)>1?0:focFor(item,parseInt(ea,10))),manual:false},OM.rateMode?listPrice(item):{rate:'',gst:''}));
+  OM.formItems.push(Object.assign({item,ea:String(parseInt(ea,10)),foc:String(perCartonOf(item)>1?0:focFor(item,parseInt(ea,10))),manual:false},OM.rateCols?listPrice(item):{rate:'',gst:''}));
   renderItemRows();
   return true;
 }
@@ -1985,12 +2116,13 @@ function updateTotals(){
     if(over){if(!w){w=document.createElement('div');w.className='om-field-err om-live-err';qc.appendChild(w);}w.textContent=`Only ${fmtN(av)} EA available${fc>0?` (${fmtN(n)} ordered + ${fmtN(fc)} FOC)`:''}.`;}else if(w)w.remove();
     qb.classList.toggle('bad',over);
     let fh=qc.querySelector('.om-foc');
-    const rt0=tr.querySelector('.om-rate'),r0=parseFloat(rt0?rt0.value:tr.dataset.lrate),g0=OM.rateMode&&fi&&fi.gst!==''?parseFloat(fi.gst):(fi?parseFloat(listPrice(fi.item).gst):18);
+    const rt0=tr.querySelector('.om-rate'),r0=parseFloat(rt0?rt0.value:tr.dataset.lrate),g0=OM.rateCols&&fi&&fi.gst!==''?parseFloat(fi.gst):(fi?parseFloat(listPrice(fi.item).gst):18);
     if(fc>0){if(!fh){fh=document.createElement('div');fh.className='om-hint om-foc';qc.appendChild(fh);}fh.innerHTML=`+ ${fmtN(fc)} EA FOC (free of cost) = ${fmtN(tot)} EA`+(r0>0?focCalcNote(n,tot,r0,g0):'');}else if(fh)fh.remove();
     const rt=tr.querySelector('.om-rate');
     const gin=tr.querySelector('.om-gst'),gx0=gin?parseFloat(gin.value):NaN;   // edit form: the GST % typed on the line
-    const r=parseFloat(rt?rt.value:tr.dataset.lrate),gg=OM.rateMode&&!isNaN(gx0)?gx0:(isNaN(g0)?18:g0),dl=r>0?dlpOf(r,gg):0,a=(n>0&&r>0)?(OM.rateMode?n*r*(1+gg/100):n*dl):0;amt+=a;tr.querySelector('[data-amt]').textContent=a?money2(a):'—';
-    const ga=tr.querySelector('[data-gstamt]');if(ga){const gx=(n>0&&r>0)?n*r*gg/100:0;ga.textContent=gx?money2(gx):'—';gsum+=gx;}
+    const r=parseFloat(rt?rt.value:tr.dataset.lrate),gg=OM.rateCols&&!isNaN(gx0)?gx0:(isNaN(g0)?18:g0),dl=r>0?dlpOf(r,gg):0,a=(n>0&&r>0)?n*dl:0;amt+=a;tr.querySelector('[data-amt]').textContent=a?money2(a):'—';
+    const rd=tr.querySelector('[data-rate0]');if(rd)rd.textContent=r>0?Number(r).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:4}):'—';   // the rate before GST that follows from the final rate and the GST %
+    const ga=tr.querySelector('[data-gstamt]');if(ga){const gx=a?Math.round(a*100)/100-Math.round(a*100/(100+gg)*100)/100:0;ga.textContent=gx?money2(gx):'—';gsum+=gx;}
     const rc=tr.querySelector('[data-rate]');if(rc&&r>0)rc.textContent=money2(dl);   // the rate is the DLP (incl. GST); the amount = DLP x the ordered EA
   });
   const ta=$('om-tot-amt');if(ta)ta.textContent=money2(amt);
@@ -2091,6 +2223,16 @@ function showFieldErrors(f){
   if(first)first.scrollIntoView({behavior:'smooth',block:'center'});
 }
 
+/* the rate / GST % sent for a line: the super admin correcting an order sends them always; when placing, a line left on the price list sends none (so it follows the list until approval) */
+function rateOf(i){
+  const r=i.rate===''||i.rate==null?null:Number(i.rate),g=i.gst===''||i.gst==null?null:Number(i.gst);
+  if(!OM.rateStrict){
+    const lp=listPrice(i.item);
+    if(r==null&&g==null)return{rate:null,gst:null};
+    if(lp.rate!==''&&r!=null&&g!=null&&Math.abs(r-Number(lp.rate))<1e-9&&g===Number(lp.gst))return{rate:null,gst:null};
+  }
+  return{rate:r,gst:g};
+}
 async function saveForm(submit){
   clearFieldErrors();
   syncItemsFromDom();
@@ -2101,7 +2243,7 @@ async function saveForm(submit){
   const payload={
     id:ed?ed.id:0,
     date:($('om-f-date').type==='date'?$('om-f-date').value:$('om-f-date').dataset.v),sap_code:$('om-f-sap').value.trim(),remarks:$('om-f-remarks').value.trim(),
-    items:OM.formItems.map(i=>Object.assign({item:i.item,ea:i.ea===''?null:Number(i.ea)*perCartonOf(i.item)},OM.focMode?{foc:i.foc===''||i.foc==null?null:Number(i.foc)}:{},OM.rateMode?{rate:i.rate===''?null:Number(i.rate),gst:i.gst===''?null:Number(i.gst)}:{})),
+    items:OM.formItems.map(i=>Object.assign({item:i.item,ea:i.ea===''?null:Number(i.ea)*perCartonOf(i.item)},OM.focMode?{foc:i.foc===''||i.foc==null?null:Number(i.foc)}:{},OM.rateCols?rateOf(i):{})),
     submit
   };
   // quick local check so obvious mistakes show up before the confirm dialog (the server re-validates everything)
@@ -2114,9 +2256,11 @@ async function saveForm(submit){
     if(!(it.ea>=1))quick['item_'+i]='Enter a quantity greater than 0';
     else{const av=stockOf(it.item);if(av!=null&&it.ea>av)quick['item_'+i]=`Only ${fmtN(av)} EA of this product is available.`;}
     if(OM.focMode&&!(Number.isInteger(it.foc)&&it.foc>=0))quick['foc_'+i]='Enter the FOC (0 or more)';
-    if(OM.rateMode){
-      if(!(it.rate>0))quick['rate_'+i]='Enter the rate';
-      if(it.gst==null||!(it.gst>=0&&it.gst<=100))quick['gst_'+i]='Enter the GST %';
+    if(OM.rateCols){
+      if(OM.rateStrict||it.rate!=null||it.gst!=null){
+        if(!(it.rate>0))quick['rate_'+i]='Enter the rate';
+        if(it.gst==null||!(it.gst>=0&&it.gst<=100))quick['gst_'+i]='Enter the GST %';
+      }else if(strict&&listPrice(it.item).rate==='')quick['rate_'+i]='Enter the rate - no price is set for this product';
     }
   });
   if(strict&&!payload.items.length)quick.items='Add at least one item before saving';
@@ -2132,10 +2276,10 @@ async function saveForm(submit){
   }
   const isHp=OM.kind==='hpcl'||OM.hsuper;
   if(submit&&isHp){
-    const ok=await showModal({title:'Submit for approval',body:'The order will be sent for approval to '+myApproversText()+' — any one of them decides it. You cannot edit it once it is submitted (if it is rejected it comes back to you to correct).',confirmText:'Submit order',confirmClass:'btn-p'});
+    const ok=await showModal({title:'Submit for approval',body:'The order will be sent for approval to '+myApproversText()+' — any one of them decides it. '+SPLIT_NOTE+'You cannot edit it once it is submitted (if it is rejected it comes back to you to correct).',confirmText:'Submit order',confirmClass:'btn-p'});
     if(!ok)return;
   }else if(submit){
-    const ok=await showModal({title:'Submit for approval',body:'The order will be sent for approval to '+myApproversText()+' — any one of them decides it. You can still edit it until it is decided.',confirmText:'Submit order',confirmClass:'btn-p'});
+    const ok=await showModal({title:'Submit for approval',body:'The order will be sent for approval to '+myApproversText()+' — any one of them decides it. '+SPLIT_NOTE+'You can still edit it until it is decided.',confirmText:'Submit order',confirmClass:'btn-p'});
     if(!ok)return;
   }
   const b1=$('om-save'),b2=$('om-save-submit');
@@ -2143,7 +2287,7 @@ async function saveForm(submit){
   lock(true);
   try{
     const j=await omPost('save',payload);
-    toast(pend?`Order ${j.order.ref} updated`:j.submitted?`Order ${j.order.ref} submitted for approval`:`Draft ${j.order.ref} saved`);
+    toast(pend?`Order ${j.order.ref} updated`:j.submitted?(j.split&&j.order2?`Orders ${j.order.ref} (HP DEF) and ${j.order2.ref} (Tata Motors) submitted for approval`:`Order ${j.order.ref} submitted for approval`):`Draft ${j.order.ref} saved`);
     const back=OM.rateMode?'approvals':OM.kind==='admin'||OM.kind==='hpcl'?'allorders':'myorders';
     OM.editing=null;
     refreshMeta().catch(()=>{});
@@ -2280,9 +2424,9 @@ const PAGE_LABEL={dashboard:'Dashboard',rawdata:'Raw Data',mis:'MIS',entry:'Data
 /* the pages a user of this kind has: x = {admin:true|false, org:'rohan'|'hpcl', level:'zone'|'regional'} */
 function pagesOf(x){
   let p;
-  if(x.admin)p=x.org==='hpcl'?['approvals','allorders','returns','neworder','sap','roreport','zones','outlets']:['admin','approvals','allorders','returns','neworder','inventory','foc','sap','roreport','perms','zones','outlets'];
-  else if(x.org==='hpcl')p=x.level==='regional'?['approvals','allorders','returns','neworder','sap']:['approvals','allorders','returns','neworder','sap','team','roreport','outlets'];
-  else p=x.level==='regional'?['neworder','myorders','approvals','returns','sap']:['neworder','myorders','approvals','returns','sap','team','roreport'];
+  if(x.admin)p=x.org==='hpcl'?['approvals','allorders','returns','neworder','foc','sap','roreport','zones','outlets']:['admin','approvals','allorders','returns','neworder','inventory','foc','sap','roreport','perms','zones','outlets'];
+  else if(x.org==='hpcl')p=x.level==='regional'?['approvals','allorders','returns','neworder','foc','sap']:['approvals','allorders','returns','neworder','foc','sap','team','roreport','outlets'];
+  else p=x.level==='regional'?['neworder','myorders','approvals','returns','foc','sap']:['neworder','myorders','approvals','returns','foc','sap','team','roreport'];
   return ['dashboard','rawdata','mis'].concat(p);
 }
 function pagesBlock(pre,x){
@@ -2720,7 +2864,7 @@ function rrOrderRows(x){
         ${tl('Sales Order no.',esc(x.so_no))}${tl('Tax Invoice no.',esc(x.inv_no)||(x.tax_inv?esc(x.inv_mode)+' (no number)':''),x.inv_date?'dated '+fmtDate(x.inv_date):'')}
         ${tl('Placed by',esc(x.placed_by),fmtDT(x.placed_at))}${tl('Submitted',fmtDT(x.submitted_at))}${tl(x.status==='rejected'?'Rejected by':'Approved by',esc(x.decided_by),fmtDT(x.decided_at))}
         ${tl(x.status==='rejected'?'Reason for rejection':'Approval comment',esc(x.comment))}${tl('Payment receipt uploaded',fmtDT(x.receipt_at))}${tl('Dispatched (in transit)',fmtDT(x.dispatch_at))}
-        ${tl('Proof of Delivery uploaded',fmtDT(x.pod_at))}${tl('Delivery confirmed',fmtDT(x.delivered_at))}${tl('Remarks',esc(x.remarks))}</div>${lines}${x.status==='approved'&&x.so_no?`<div class="om-acts" style="margin-top:10px"><button class="om-btn so" data-act="so" data-doc="so" data-id="${x.id}">Sales Order</button>${x.tax_inv&&x.inv_mode!=='manual'?`<button class="om-btn so" data-act="so" data-doc="invoice" data-id="${x.id}">Tax Invoice</button>`:''}</div>`:''}</div></td></tr>`;
+        ${tl('Proof of Delivery uploaded',fmtDT(x.pod_at))}${tl('Delivery confirmed',fmtDT(x.delivered_at))}${tl('Remarks',esc(x.remarks))}</div>${lines}${x.status==='approved'&&x.so_no?`<div class="om-acts" style="margin-top:10px">${soBtns(x,'so')}${x.tax_inv&&x.inv_mode!=='manual'?soBtns(x,'invoice'):''}</div>`:''}</div></td></tr>`;
 }
 function rrOrdersTable(o){
   if(!o.orders||!o.orders.length)return '<div class="om-empty">No orders in this period.</div>';
@@ -2919,7 +3063,7 @@ function drawZones(){
       <div class="om-regwrap" id="om-ra-reg"></div>
       <div class="om-form-actions"><button class="btn-p" data-act="ro-add-admin">+ Create Regional Officer</button><span class="om-field-err" id="om-ra-err"></span></div>`:'<div class="om-empty">Add a Zone Officer first (above) — Regional Officers work under one.</div>'}</div>
     <div class="as" id="om-imp-box"></div>
-    ${OM.hsuper?'':superAdminCards()}
+    ${OM.hsuper||noDel()?'':superAdminCards()}
     <div class="tc"><div class="th"><h3 id="om-ug-title">Zone Officers</h3><div class="om-hf">${OM.hsuper?'':`<label>Organization</label><select data-uf="org"><option value="">All</option><option value="rohan"${f.org==='rohan'?' selected':''}>Rohan Energy</option><option value="hpcl"${f.org==='hpcl'?' selected':''}>HPCL</option></select>`}<label>Zone</label><select data-uf="zone"><option value="">All</option>${zones.map(z=>`<option${f.zone===z?' selected':''}>${esc(z)}</option>`).join('')}</select><input type="search" id="om-user-q" placeholder="Search name, username, region, sales area…" value="${esc(f.q||'')}"><button type="button" class="om-btn" data-act="ug-all">Open all</button><button type="button" class="om-btn" data-act="ug-none">Close all</button></div></div>
       <div class="om-ugsum" id="om-ug-sum"></div>
       <div id="om-ug-list"></div></div>`;
@@ -3114,7 +3258,7 @@ async function saveSaEdit(u){
 /* Rohan Energy Super Admin: create other Super Admins (Rohan Energy: full rights like this one; HPCL: HPCL accounts only, no Admin / Inventory / Permissions pages) and manage them */
 function superAdminList(){
   return Object.entries(OM.users||{}).filter(([,u])=>u.role==='superadmin')
-    .map(([username,u])=>({username,label:u.label,org:u.org==='hpcl'?'hpcl':'rohan',createdBy:u.created_by||'',states:u.states||[],hiddenPages:u.hidden_pages||[],email:u.email||'',mobile:u.mobile||''}))
+    .map(([username,u])=>({username,label:u.label,org:u.org==='hpcl'?'hpcl':'rohan',admin:!!u.nodelete,createdBy:u.created_by||'',states:u.states||[],hiddenPages:u.hidden_pages||[],email:u.email||'',mobile:u.mobile||''}))
     .sort((a,b)=>(a.org===b.org?0:a.org==='rohan'?-1:1)||a.label.localeCompare(b.label));
 }
 function superAdminCards(){
@@ -3122,19 +3266,55 @@ function superAdminCards(){
   const saZones=u=>{if(!u.states.length)return '<span class="om-sub">All states</span>';
     const n=u.states.length,more=n-2;   // two names, the rest as "+N states" (the full list is the tooltip)
     return `<span title="${esc(u.states.join(', '))}">${esc(u.states.slice(0,2).join(', '))}${more>0?` <span class="om-chip om-chip-admin">+${more} state${more===1?'':'s'}</span>`:''}</span>`;};
-  const rows=list.map(u=>`<tr><td><b>${esc(u.label)}</b></td><td>${esc(u.username)}</td><td><span class="om-chip om-chip-${u.org==='hpcl'?'hpcl':'admin'}">${u.org==='hpcl'?'HPCL Super Admin':'Rohan Energy Super Admin'}</span></td><td>${saZones(u)}</td><td>${esc(u.createdBy||'—')}</td>
-      <td>${u.username===me?`<span class="om-sub">You</span> <button class="om-btn e" data-act="sa-edit" data-user="${esc(u.username)}">Edit</button>`:`<div class="om-acts"><button class="om-btn e" data-act="sa-edit" data-user="${esc(u.username)}">Edit</button><button class="om-btn" data-act="user-pw" data-user="${esc(u.username)}">Reset password</button><button class="om-btn d" data-act="user-del" data-user="${esc(u.username)}">Remove</button></div>`}</td></tr>`).join('');
-  return `<div class="as"><h3>Add Super Admin</h3><p class="om-psub">A <b>Rohan Energy Super Admin</b> has exactly the same rights as you. An <b>HPCL Super Admin</b> works for HPCL only: it does not see the Admin, Inventory or Permissions pages, creates and manages <b>HPCL</b> Zone / Regional Officers only, approves the orders Rohan Energy places, and can add and edit SAP numbers. Share the credentials with the person yourself.</p>
+  const rows=list.map(u=>`<tr><td><b>${esc(u.label)}</b></td><td>${esc(u.username)}</td><td><span class="om-chip om-chip-${u.org==='hpcl'?'hpcl':'admin'}">${u.org==='hpcl'?'HPCL Super Admin':(u.admin?'Admin':'Rohan Energy Super Admin')}</span></td><td>${saZones(u)}</td><td>${esc(u.createdBy||'—')}</td>
+      <td>${u.username===me?`<span class="om-sub">You</span> <button class="om-btn e" data-act="sa-edit" data-user="${esc(u.username)}">Edit</button>`:`<div class="om-acts"><button class="om-btn e" data-act="sa-edit" data-user="${esc(u.username)}">Edit</button>${u.org==='hpcl'?'':`<button class="om-btn p" data-act="sa-type" data-user="${esc(u.username)}" data-admin="${u.admin?0:1}">${u.admin?'Make Super Admin':'Make Admin'}</button>`}<button class="om-btn" data-act="user-pw" data-user="${esc(u.username)}">Reset password</button><button class="om-btn d" data-act="user-del" data-user="${esc(u.username)}">Remove</button></div>`}</td></tr>`).join('');
+  const canBulk=saToAdmin().length>1;
+  return `<div class="as" id="om-sa-card"><h3>Add Super Admin or Admin</h3><p class="om-psub">A <b>Rohan Energy Super Admin</b> has exactly the same rights as you. An <b>Admin</b> has the same rights too, except that it cannot delete anything and cannot change Super Admin accounts. An <b>HPCL Super Admin</b> works for HPCL only: it does not see the Admin, Inventory or Permissions pages, creates and manages <b>HPCL</b> Zone / Regional Officers only, approves the orders Rohan Energy places, and can add and edit SAP numbers. Share the credentials with the person yourself.</p>
       <div class="om-grid om-grid4">
         <div class="field"><label>Full name</label><input type="text" id="om-sa-name" maxlength="60" placeholder="e.g. Dinesh" autocomplete="off"></div>
         <div class="field"><label>Username</label><input type="text" id="om-sa-user" maxlength="40" placeholder="letters, numbers, _" autocomplete="off"></div>
         <div class="field"><label>Password</label>${pwBox('om-sa-pass','Min 8 characters')}</div>
-        <div class="field"><label>Type</label><select id="om-sa-org"><option value="rohan">Rohan Energy Super Admin</option><option value="hpcl">HPCL Super Admin</option></select></div>
+        <div class="field"><label>Type</label><select id="om-sa-org"><option value="rohan">Rohan Energy Super Admin</option><option value="hpcl">HPCL Super Admin</option><option value="admin">Admin</option></select></div>
       </div>
       <div class="field om-zfield" id="om-sa-zwrap"><label>States whose orders this Super Admin approves *</label>${statePicker('om-sa',allStates())}<div class="om-hint">Every page shows everything to a Super Admin; only the <b>Pending Approvals</b> are limited to the states ticked here (all are ticked to start with — leave them all ticked to approve every state). A Rohan Energy Super Admin approves the orders HPCL places; an HPCL Super Admin approves the orders Rohan Energy places.</div></div>
-      <div class="om-form-actions"><button class="btn-p" data-act="sa-add">+ Create Super Admin</button><span class="om-field-err" id="om-sa-err"></span></div></div>
-    <div class="tc"><div class="th"><h3>Super Admins (${list.length})</h3></div>
+      <div class="om-form-actions"><button class="btn-p" data-act="sa-add">+ Create account</button><span class="om-field-err" id="om-sa-err"></span></div></div>
+    <div class="tc"><div class="th om-sa-th"><h3>Super Admins and Admins (${list.length})</h3><div class="om-acts"><button type="button" class="om-btn p" data-act="sa-new" data-org="admin">+ Add Admin</button><button type="button" class="om-btn" data-act="sa-new" data-org="rohan">+ Add Super Admin</button>${canBulk?'<button type="button" class="om-btn" data-act="sa-bulk">Change several to Admin</button>':''}</div></div>
       <div class="tw"><table class="om-ucards"><thead><tr><th>Name</th><th>Username</th><th>Type</th><th>Approves orders of</th><th>Created by</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+/* the accounts that can be changed to Admin: Rohan Energy Super Admins other than the signed-in one */
+function saToAdmin(){return superAdminList().filter(u=>u.org!=='hpcl'&&!u.admin&&u.username!==OM.user);}
+/* "+ Add Admin" / "+ Add Super Admin" above the list: the form with that type chosen */
+function saNew(org){
+  const sel=$('om-sa-org'),card=$('om-sa-card'),name=$('om-sa-name');if(!sel||!card)return;
+  sel.value=org;sel.dispatchEvent(new Event('change',{bubbles:true}));
+  card.scrollIntoView({behavior:'smooth',block:'start'});
+  if(name)name.focus({preventScroll:true});
+}
+async function saType(usernames,admin){
+  await authPost('set_admin_type',{usernames,admin});
+  toast(usernames.length===1?`${usernames[0]} is now ${admin?'an Admin':'a Super Admin'}`:`${usernames.length} accounts are now Admins`);
+  refreshUsers();
+}
+async function saTypeOne(username,admin){
+  const u=superAdminList().find(x=>x.username===username);if(!u)return;
+  const ok=await showModal({title:admin?'Make Admin':'Make Super Admin',body:admin?`${u.label} keeps the same pages, approvals and orders, but can no longer delete anything or manage Super Admin accounts.`:`${u.label} will be able to delete and to manage Super Admin and Admin accounts again.`,confirmText:admin?'Make Admin':'Make Super Admin',confirmClass:'btn-p'});
+  if(!ok)return;
+  try{await saType([username],admin);}catch(e){toast('Error: '+e.message,'er');}
+}
+/* several at once: everybody is ticked, untick who stays a Super Admin */
+function openSaBulk(){
+  const ov=$('om-overlay');if(!ov)return;
+  ov.innerHTML=`<div class="om-box om-narrow"><h3>Change to Admin</h3>
+    <div class="om-msub">Untick anyone who should stay a Super Admin. An Admin keeps the same pages, approvals and orders, but cannot delete anything or manage Super Admin accounts. Your own account is not in the list.</div>
+    <div class="om-sa-list">${saToAdmin().map(u=>`<label class="om-chk"><input type="checkbox" data-sabulk="${esc(u.username)}" checked> <b>${esc(u.label)}</b> <span class="om-sub">${esc(u.username)}</span></label>`).join('')}</div>
+    <div class="om-field-err" id="om-sa-bulk-err"></div>
+    <div class="om-foot"><button class="btn-g" data-act="close">Cancel</button><button class="btn-p" data-act="sa-bulk-go">Change ticked to Admin</button></div></div>`;
+  ov.classList.add('show');
+}
+async function saBulkGo(){
+  const err=$('om-sa-bulk-err'),names=[...document.querySelectorAll('#om-overlay input[data-sabulk]:checked')].map(c=>c.dataset.sabulk);
+  if(!names.length){err.textContent='Tick at least one account.';return;}
+  try{await saType(names,true);closeModal();}catch(e){err.textContent=e.message;}
 }
 async function addSuperAdmin(){
   const err=$('om-sa-err');err.textContent='';
@@ -3147,7 +3327,7 @@ async function addSuperAdmin(){
   if(!zpAll('om-sa'))body.states=sts;   // everything ticked = every state: nothing is sent
   try{
     await authPost('add_super_admin',body);
-    toast(`${org==='hpcl'?'HPCL':'Rohan Energy'} Super Admin ${username} created`);
+    toast(org==='admin'?`Admin ${username} created`:`${org==='hpcl'?'HPCL':'Rohan Energy'} Super Admin ${username} created`);
     refreshUsers();
   }catch(e){err.textContent=e.message;}
 }
@@ -3241,7 +3421,7 @@ async function sapuFile(file){
     const rows=await sapuRead(file);
     const j=await omPost('sap_import',{mode:'preview',rows});
     if(!$('om-sapu-file')&&!$('om-sapu-drop'))return;   // the window was closed meanwhile
-    OM.sapu={rows,file:file.name,j,tab:j.summary.changed?'changed':(j.summary.new?'new':(j.summary.problems?'problems':'missing')),page:1,q:'',field:'',busy:false,add:true,update:true,remove:OM.kind==='admin'};   // the Super Admin's upload overwrites the list: outlets that are not in the sheet are removed too (the tick box can be taken off)
+    OM.sapu={rows,file:file.name,j,tab:j.summary.changed?'changed':(j.summary.new?'new':(j.summary.problems?'problems':'missing')),page:1,q:'',field:'',busy:false,add:true,update:true,remove:OM.kind==='admin'&&!noDel()};   // the Super Admin's upload overwrites the list: outlets that are not in the sheet are removed too (the tick box can be taken off)
     await sapuApply(true);   // simple overwrite: no review screen, the sheet is applied straight away
   }catch(e){
     if(msg)msg.textContent=e.message;
@@ -3297,7 +3477,7 @@ function sapuRender(){
   const f=$('om-sapu-f');if(f)f.addEventListener('change',e=>{u.field=e.target.value;u.page=1;sapuBody();});
   ['om-sapu-add','om-sapu-upd','om-sapu-rem'].forEach(id=>{const c=$(id);if(c)c.addEventListener('change',()=>{u.add=!$('om-sapu-add')||$('om-sapu-add').checked;u.update=!$('om-sapu-upd')||$('om-sapu-upd').checked;u.remove=!!$('om-sapu-rem')&&$('om-sapu-rem').checked;sapuGo();});});
 }
-function sapuCounts(){const u=OM.sapu,s=u.j.summary;return {add:s.new&&u.add?s.new:0,upd:s.changed&&u.update?s.changed:0,rem:OM.kind==='admin'&&s.missing&&u.remove?s.missing:0};}
+function sapuCounts(){const u=OM.sapu,s=u.j.summary;return {add:s.new&&u.add?s.new:0,upd:s.changed&&u.update?s.changed:0,rem:OM.kind==='admin'&&!noDel()&&s.missing&&u.remove?s.missing:0};}
 function sapuGo(){
   const b=$('om-sapu-go');if(!b)return;
   const c=sapuCounts(),n=c.add+c.upd+c.rem;
@@ -3422,8 +3602,12 @@ function drawSap(){
   if(drawSapFilters()){loadSap();return;}
   const card=(cls,lbl,val,sub)=>`<div class="mc ${cls}"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub||'&nbsp;'}</div></div>`;
   const scopeTxt=sapScopeText(j);
-  $('om-sap-metrics').innerHTML=card('bl','SAP numbers',fmtN(sc.total),esc(scopeTxt))+card('bl','States',fmtN(new Set(sc.regions.map(r=>r.state).filter(Boolean)).size),esc(fmtN(new Set(sc.regions.filter(r=>r.count).map(r=>r.state).filter(Boolean)).size)+' with SAP numbers'))+card('gr','Regions',fmtN(sc.regions.length),sc.regions.some(r=>!r.count)?esc(fmtN(sc.regions.filter(r=>r.count).length)+' with SAP numbers'):'')+card('am','Districts',fmtN(sc.districts_n),'');
   const filtered=!!(f.q||f.sz||f.state||(f.ro&&sc.regions.length>1)||f.district);   // a single region is not a filter, it is all this user has
+  const fd=j.found||null,sStates=new Set(sc.regions.map(r=>r.state).filter(Boolean)).size;
+  // the cards follow the filters: with a filter they count what is found, with "of N" for everything this user has
+  $('om-sap-metrics').innerHTML=filtered&&fd
+    ?card('bl','SAP numbers',fmtN(fd.total),'of '+esc(fmtN(sc.total))+' · filtered')+card('bl','States',fmtN(fd.states),'of '+esc(fmtN(sStates)))+card('gr','Regions',fmtN(fd.regions),'of '+esc(fmtN(sc.regions.length)))+card('am','Districts',fmtN(fd.districts),'of '+esc(fmtN(sc.districts_n)))
+    :card('bl','SAP numbers',fmtN(sc.total),esc(scopeTxt))+card('bl','States',fmtN(sStates),esc(fmtN(new Set(sc.regions.filter(r=>r.count).map(r=>r.state).filter(Boolean)).size)+' with SAP numbers'))+card('gr','Regions',fmtN(sc.regions.length),sc.regions.some(r=>!r.count)?esc(fmtN(sc.regions.filter(r=>r.count).length)+' with SAP numbers'):'')+card('am','Districts',fmtN(sc.districts_n),'');
   const where=[f.sz,f.state,f.ro&&sc.regions.length>1?roName(f.ro):'',f.district].filter(Boolean).join(' › ')||scopeTxt;   // what is selected in the filters
   $('om-sap-title').textContent=`SAP numbers — ${where} (${fmtN(j.total)}${filtered?' found':''})`;
   $('om-sap-btns').innerHTML=edit?'<button class="btn-g" data-act="sap-upload" title="Update the list from an Excel sheet - the differences are shown before anything is saved">⬆ Upload Excel</button><button class="btn-p" data-act="sap-add">+ Add SAP number</button>':'';
@@ -3629,7 +3813,7 @@ function drawFoc(){
   const prods=(OM.meta.products||[]).filter(p=>p.foc!==false);   // the 1X5L has no FOC: no tab for it
   if(!prods.some(p=>p.pid===OM.focPid))OM.focPid=prods.length?prods[0].pid:null;
   const cur=prods.find(p=>p.pid===OM.focPid);
-  sec.innerHTML=`<div class="as"><div class="om-pghead"><h3>FOC (free of cost)</h3>${logBtn('foc')}</div>
+  sec.innerHTML=`<div class="as"><div class="om-pghead"><h3>FOC (free of cost)</h3>${OM.meta.foc_edit?logBtn('foc'):'<span class="om-sub">View only</span>'}</div>
     <div class="om-foc-tabs" id="om-foc-tabs" role="tablist" aria-label="SKU">${prods.map(focTabHtml).join('')}</div>
     <div id="om-foc-wrap">${cur?focSkuCard(cur):'<div class="om-empty">No SKU yet.</div>'}</div></div>`;
   sec.oninput=focInput;sec.onchange=focChange;
@@ -3639,10 +3823,10 @@ function focTabUpdate(pid){const p=(OM.meta.products||[]).find(x=>x.pid===pid),e
 /* one SKU: view (read only, "Edit" to change) or edit mode (cells, tick boxes to select rows, Save / Discard) */
 function focSkuCard(p){
   const d=OM.focDraft[p.pid];if(!d)return'';
-  const ed=!!d.edit,lpe=litresOf(p.name),dlp=focDlpOf(d),brandName=(OM.meta.brands[p.brand]||{}).name||p.brand,pid=p.pid,nsel=d.sel.size;
-  const rows=d.rows.map((r,i)=>focRowHtml(p,d,i,dlp,lpe)).join('')||`<tr><td colspan="${FOC_COLS.length+2}" style="color:#9ca3af;text-align:center;padding:18px!important">No rows yet${ed?' - add a row or upload the Excel sheet.':' - press Edit to add rows.'}</td></tr>`;
+  const may=!!(OM.meta&&OM.meta.foc_edit),ed=may&&!!d.edit,lpe=litresOf(p.name),dlp=focDlpOf(d),brandName=(OM.meta.brands[p.brand]||{}).name||p.brand,pid=p.pid,nsel=d.sel.size;
+  const rows=d.rows.map((r,i)=>focRowHtml(p,d,i,dlp,lpe)).join('')||`<tr><td colspan="${FOC_COLS.length+2}" style="color:#9ca3af;text-align:center;padding:18px!important">No rows yet${ed?' - add a row or upload the Excel sheet.':may?' - press Edit to add rows.':'.'}</td></tr>`;
   const head=ed?`<button type="button" class="om-fb" data-act="foc-reset" data-pid="${pid}">Discard changes</button><button type="button" class="om-fb pri" data-act="foc-save" data-pid="${pid}">✓ Save</button>`
-    :`<button type="button" class="om-fb" data-act="foc-template" data-pid="${pid}">⬇ Sheet format</button><button type="button" class="om-fb" data-act="foc-upload" data-pid="${pid}">⬆ Upload Excel</button><button type="button" class="om-fb on" data-act="foc-edit" data-pid="${pid}">✎ Edit</button>`;
+    :!may?'':`<button type="button" class="om-fb" data-act="foc-template" data-pid="${pid}">⬇ Sheet format</button><button type="button" class="om-fb" data-act="foc-upload" data-pid="${pid}">⬆ Upload Excel</button><button type="button" class="om-fb on" data-act="foc-edit" data-pid="${pid}">✎ Edit</button>`;
   const fields=ed?`<div class="om-minrow om-foc-fields"><div class="field"><label>MRP / Non-MRP</label><select data-foc="type" data-pid="${pid}"><option${d.mrp_type==='MRP'?' selected':''}>MRP</option><option value="Non-MRP"${d.mrp_type==='Non-MRP'?' selected':''}>Non-MRP</option></select></div>
       <div class="field"><label>MRP (Rs/EA)</label><input type="text" inputmode="decimal" autocomplete="off" data-foc="mrp" data-pid="${pid}" value="${esc(d.mrp)}" placeholder="e.g. 1790"><div class="om-field-err" id="om-foc-e-mrp-${pid}"></div><div class="om-hint">Reference only</div></div>
       <div class="field"><label>GST %</label><input type="text" inputmode="decimal" autocomplete="off" data-foc="gst" data-pid="${pid}" value="${esc(d.gst)}" placeholder="18"><div class="om-field-err" id="om-foc-e-gst-${pid}"></div></div>
@@ -3724,6 +3908,7 @@ async function focSave(pid){
     const j=await omPost('save_foc_list',{pid,gst:d.gst,dlp:d.dlp,mrp:d.mrp,mrp_type:d.mrp_type,rows:rows.map(r=>({purchase:+r.p,free:+r.f}))});
     OM.meta.foc=j.foc;OM.meta.foc_info=j.foc_info;if(j.prices)OM.meta.prices=j.prices;
     OM.focDraft[pid]=focDraftsFromMeta()[pid];focRedraw(pid);toast('FOC list saved');
+    refreshMeta().catch(()=>{});   // the announcement pops up for the person who saved, too
   }catch(err){
     if(err.fields){Object.keys(err.fields).forEach(k=>{const m=/^(purchase|free)_(\d+)$/.exec(k);if(m)d.err[(m[1]==='purchase'?'p':'f')+m[2]]=err.fields[k];else if(k==='mrp'||k==='dlp'||k==='gst'){const x=$('om-foc-e-'+k+'-'+pid);if(x)x.textContent=err.fields[k];}});
       d.rows=rows;focRedraw(pid);const e2=$('om-foc-e-'+pid);if(e2)e2.textContent=err.message||'Please fix the highlighted cells.';}
@@ -3846,6 +4031,15 @@ const PERM_DEFS=[
   {key:'hpcl_edit_rates',title:'Allow HPCL officers to edit product rates',
    on:'HPCL officers get the “₹ Set prices & GST %” button and can change the price and GST % of every product.',
    off:'Only Rohan Energy officers set the product prices and GST %. HPCL officers see the rates but cannot change them.'},
+  {key:'hpcl_rf_admin',title:'Allow the HPCL Super Admin to edit Rate and FOC while placing orders',
+   on:'The HPCL Super Admin gets editable Rate / GST % and FOC boxes on New Order (a line left as it is follows the price list and the FOC list).',
+   off:'The HPCL Super Admin places orders with the price list and the FOC list only.'},
+  {key:'hpcl_rf_zone',title:'Allow HPCL Zone Officers to edit Rate and FOC while placing orders',
+   on:'HPCL Zone Officers get editable Rate / GST % and FOC boxes on New Order (a line left as it is follows the price list and the FOC list).',
+   off:'HPCL Zone Officers place orders with the price list and the FOC list only.'},
+  {key:'hpcl_rf_regional',title:'Allow HPCL Regional Officers to edit Rate and FOC while placing orders',
+   on:'HPCL Regional Officers get editable Rate / GST % and FOC boxes on New Order (a line left as it is follows the price list and the FOC list).',
+   off:'HPCL Regional Officers place orders with the price list and the FOC list only.'},
   {key:'auto_invoice',title:'Auto-generate the Tax Invoice',
    on:'Approving an order (placed by HPCL or by Rohan Energy) generates the Sales Order and the Tax Invoice (with its number and QR code).',
    off:'Approving generates only the Sales Order. The Tax Invoice is then uploaded from the order page (PDF, Word, Excel, CSV or image) — by you or by a Rohan Energy officer, for orders placed by HPCL and by Rohan Energy alike. HPCL officers can view and download it. The choice is fixed on each order when it is approved.'},
@@ -3853,11 +4047,14 @@ const PERM_DEFS=[
    on:'Rohan Energy and HPCL officers can both upload the payment receipt.',
    off:'Only Rohan Energy officers can upload the payment receipt. HPCL officers can still view and download it.'},
   {key:'payment_step',title:'Keep the “Confirm payment” step in the order flow',
-   on:'After Transit, a Rohan Energy Super Admin, Zone Officer or Regional Officer must confirm the payment with the UTR / transaction id (or reject it with a reason). The Proof of Delivery can be uploaded only after it.',
-   off:'The Confirm payment step is skipped: nobody is asked for a UTR and the Proof of Delivery can be uploaded as soon as the payment receipt is there. Payments already confirmed stay in the order history.'},
+   on:'After Transit, a Rohan Energy Super Admin, Zone Officer or Regional Officer must confirm the payment with the UTR / transaction id (or reject it with a reason). HP DEF orders: the Proof of Delivery can be uploaded only after it. Tata Motors orders: it comes after the Proof of Delivery and before the payment receipt.',
+   off:'The Confirm payment step is skipped: nobody is asked for a UTR. HP DEF orders: the Proof of Delivery can be uploaded as soon as the payment receipt is there. Tata Motors orders: the payment receipt can be uploaded as soon as the Proof of Delivery is there. Payments already confirmed stay in the order history.'},
   {key:'hpcl_tax_invoice',title:'Allow HPCL to see the Tax Invoice',
    on:'Everybody at HPCL who can see an order (officers, outlets, the HPCL Super Admin) sees its Tax Invoice (number, PDF / uploaded file, download) next to the Sales Order.',
-   off:'The Tax Invoice is hidden from HPCL (officers, outlets and the HPCL Super Admin): they see the Sales Order only - no Tax Invoice button, number or file, in the order lists, the order page and the RO Report. Rohan Energy officers and the Rohan Energy Super Admin still see it.'}
+   off:'The Tax Invoice is hidden from HPCL (officers, outlets and the HPCL Super Admin): they see the Sales Order only - no Tax Invoice button, number or file, in the order lists, the order page and the RO Report. Rohan Energy officers and the Rohan Energy Super Admin still see it.'},
+  {key:'hpcl_admin_bulk',title:'Allow the HPCL Super Admin to place bulk orders',
+   on:'The HPCL Super Admin gets the “⬆ Bulk order (Excel)” button on New Order. The orders are submitted straight away for approval (no drafts), like an HPCL officer’s bulk upload.',
+   off:'The HPCL Super Admin places orders one at a time on New Order. HPCL officers can still use Bulk order.'}
 ];
 async function renderPerms(){
   const sec=$('tab-perms');if(!sec)return;
@@ -3873,6 +4070,9 @@ function drawPerms(){
   sec.innerHTML=`<div class="as"><h3>Permissions</h3><p class="om-psub">Tick what you want to allow, then press Save. A change applies to everyone straight away. Orders that are already approved keep the way their Tax Invoice was made.</p>
     ${PERM_DEFS.map(d=>`<label class="om-perm"><input type="checkbox" data-perm="${d.key}"${p[d.key]?' checked':''}><span><b>${esc(d.title)}</b>
       <span class="om-sub" data-perm-hint="${d.key}">${esc(p[d.key]?d.on:d.off)}</span></span></label>`).join('')}
+    <div class="om-perm-ret"><h4>FOC page: who may edit</h4><p class="om-sub">Rohan Energy only. Whoever is ticked can change the FOC list and the MRP / DLP / GST % on the FOC page (the DLP is the price new orders use). Everybody else who has the FOC page (Users &amp; Zones → Edit → Page access) can only view it.</p>
+      <div class="om-ret-grid"><div class="om-ret-org"><div class="om-ret-h">Rohan Energy</div><label class="om-perm om-perm-s"><input type="checkbox" checked disabled><span><b>Super Admin (always)</b></span></label>
+        ${[['zone','Zone Officers'],['regional','Regional Officers']].map(([lv,ln])=>`<label class="om-perm om-perm-s"><input type="checkbox" data-perm="foc_rohan_${lv}"${p['foc_rohan_'+lv]?' checked':''}><span><b>${ln}</b></span></label>`).join('')}</div></div></div>
     <div class="om-perm-ret"><h4>Return approval</h4><p class="om-sub">Anybody who can see a completed order (Super Admin, Zone Officer, Regional Officer) can request its return with a reason and a credit note. Choose who may <b>approve or reject</b> a return — they decide the returns of their own zone / regions. Tick one or more:</p>
       <div class="om-ret-grid">${RET_ORGS.map(([og,on])=>`<div class="om-ret-org"><div class="om-ret-h">${esc(on)}</div>${RET_LVLS.map(([lv,ln])=>`<label class="om-perm om-perm-s"><input type="checkbox" data-perm="ret_${og}_${lv}"${p['ret_'+og+'_'+lv]?' checked':''}><span><b>${esc(ln)}</b></span></label>`).join('')}</div>`).join('')}</div>
       <div class="om-sub" id="om-ret-sum"></div></div>
