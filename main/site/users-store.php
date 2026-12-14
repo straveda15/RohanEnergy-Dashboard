@@ -22,6 +22,19 @@ function usersWorkDir(): string {
 }
 
 /**
+ * The "Admin" account type: a Rohan Energy Super Admin (role superadmin) with the flag 'nodelete'. It has every right of a Super Admin - orders, approvals,
+ * returns, all pages - except deleting anything, and it cannot touch Super Admin accounts. Read from users.php on every call, so a change counts at once.
+ */
+const NO_DELETE_MSG = 'Admin accounts cannot delete. Please ask a Super Admin.';
+function isAdminNoDelete(?array $u): bool {
+    return $u !== null && ($u['role'] ?? '') === 'superadmin' && !empty($u['nodelete']);
+}
+function portalNoDelete(): bool {
+    $n = (string)($_SESSION['hpcl_user']['username'] ?? '');
+    return $n !== '' && empty($_SESSION['hpcl_user']['outlet']) && isAdminNoDelete(usersLoad()[$n] ?? null);
+}
+
+/**
  * Hold an exclusive lock until this request ends (PHP releases it by itself). Call it BEFORE reading the users you are about to change.
  * Reading alone never needs it.
  */

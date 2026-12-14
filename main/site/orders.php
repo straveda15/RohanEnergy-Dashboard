@@ -128,6 +128,11 @@ const ORD_PERMS   = ['hpcl_edit_rates' => false,   // HPCL officers may set the 
                      'hpcl_receipt'    => true,    // HPCL officers may upload the payment receipt
                      'payment_step'    => true,    // the Confirm payment step (UTR) after Transit; off: it is skipped and the Proof of Delivery follows the receipt directly
                      'hpcl_tax_invoice' => true,   // HPCL users (officers, outlets, the HPCL super admin) may see / download the Tax Invoice (off: it is hidden from them)
+                     'hpcl_admin_bulk' => false,   // the HPCL super admin may place orders in bulk (Excel upload)
+                     // who at HPCL may change the Rate / GST % and the FOC of each line while placing an order (everybody at Rohan Energy always may)
+                     'hpcl_rf_admin' => false, 'hpcl_rf_zone' => false, 'hpcl_rf_regional' => false,
+                     // who at Rohan Energy besides the Super Admin may edit the FOC page (everybody else who has the page only views it)
+                     'foc_rohan_zone' => false, 'foc_rohan_regional' => false,
                      // who may approve / reject a RETURN of a completed order (inside their own zone / regions): organisation x level. Standard: the Rohan Energy super admin only.
                      'ret_rohan_admin' => true, 'ret_rohan_zone' => false, 'ret_rohan_regional' => false,
                      'ret_hpcl_admin'  => false, 'ret_hpcl_zone' => false, 'ret_hpcl_regional'  => false];
@@ -344,6 +349,9 @@ function ordEnsureSchema(PDO $pdo): void {
     // payment confirmation (the step after Transit): '' = waiting | 'confirmed' (with the UTR / transaction id) | 'rejected' (with the reason; it can be confirmed later)
     ordAddColumns($pdo, ORD_T, ['pay_status' => "VARCHAR(10) NOT NULL DEFAULT ''", 'pay_utr' => "VARCHAR(60) NULL", 'pay_by' => "VARCHAR(100) NULL",
         'pay_by_name' => "VARCHAR(150) NULL", 'pay_at' => "DATETIME NULL", 'pay_reason' => "VARCHAR(500) NULL"]);
+    // the amount received against the order's total at that moment; less than the total = a short payment (status 'short' until somebody proceeds with a reason)
+    ordAddColumns($pdo, ORD_T, ['pay_amount' => "DECIMAL(14,2) NULL", 'pay_total' => "DECIMAL(14,2) NULL", 'pay_short_reason' => "VARCHAR(500) NULL",
+        'pay_short_by' => "VARCHAR(150) NULL", 'pay_short_at' => "DATETIME NULL"]);
     // Sales Order voucher no. (also the buyer's ref.), given when the order is approved; unique
     ordAddColumns($pdo, ORD_T, ['voucher_no' => "VARCHAR(30) NULL"]);
     // 'so' = placed by a Rohan officer and approved by the HPCL officer of the zone | 'invoice' = placed by an HPCL officer and approved by the super admin
@@ -360,6 +368,9 @@ function ordEnsureSchema(PDO $pdo): void {
     ordAddColumns($pdo, ORD_T, ['invoice_edits' => "TEXT NULL"]);
     // orders placed by HPCL before the Sales Order was generated for them kept the invoice number in voucher_no: move it, a Sales Order no. is given on next open
     $pdo->exec("UPDATE `" . ORD_T . "` SET invoice_no = voucher_no, voucher_no = NULL WHERE doc_type = 'invoice' AND invoice_no IS NULL AND voucher_no LIKE '" . ORD_INV_PREFIX . "/%'");
+    // a mixed HP DEF + TATA order is two sets of documents, one per brand: the first set (voucher_no, invoice_no, ...) is HP DEF, these are the TATA one.
+    // NULL = one set (single-brand orders, and mixed orders numbered before the split)
+    ordAddColumns($pdo, ORD_T, ['voucher_no2' => "VARCHAR(30) NULL", 'invoice_no2' => "VARCHAR(30) NULL", 'invoice_edits2' => "TEXT NULL", 'doc_token2' => "VARCHAR(32) NULL"]);
     // random link token of a Tax Invoice: the QR code on the PDF opens invoice.html?t=<token> (no login), so it must be unguessable
     ordAddColumns($pdo, ORD_T, ['doc_token' => "VARCHAR(32) NULL"]);
     foreach ($pdo->query("SELECT id FROM `" . ORD_T . "` WHERE doc_type = 'invoice' AND (doc_token IS NULL OR doc_token = '')")->fetchAll(PDO::FETCH_COLUMN) as $oid)
@@ -373,8 +384,19 @@ function ordEnsureSchema(PDO $pdo): void {
     $ix = $pdo->prepare("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = 'uk_invoice_no'");
     $ix->execute([ORD_T]);
     if (!(int)$ix->fetchColumn()) $pdo->exec("ALTER TABLE `" . ORD_T . "` ADD UNIQUE KEY `uk_invoice_no` (`invoice_no`)");
+    foreach (['voucher_no2', 'invoice_no2'] as $col) {
+        $has = $pdo->query("SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" . ORD_T . "' AND INDEX_NAME = 'uk_$col'")->fetchColumn();
+        if (!(int)$has) $pdo->exec("ALTER TABLE `" . ORD_T . "` ADD UNIQUE KEY `uk_$col` (`$col`)");
+    }
     // rate (per EA, before GST) and GST % of each line, fixed on the order when it is approved
-    ordAddColumns($pdo, ORD_T_ITEMS, ['rate' => "DECIMAL(12,2) NULL", 'gst' => "DECIMAL(5,2) NULL"]);
+    ordAddColumns($pdo, ORD_T_ITEMS, ['rate' => "DECIMAL(12,4) NULL", 'gst' => "DECIMAL(5,2) NULL"]);
+    // the rate keeps 4 decimals (it was 2): the DLP typed (incl. GST) is divided by (1 + GST %) and must give the very same DLP back to the paisa, e.g. 1,650 -> 1,398.3051 -> 1,650.00
+    // (with 2 decimals it came back as 1,650.01). Values already stored are kept as they are.
+    $rs = $pdo->prepare("SELECT NUMERIC_SCALE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'rate'");
+    $rs->execute([ORD_T_ITEMS]);
+    if ((int)$rs->fetchColumn() < 4) $pdo->exec("ALTER TABLE `" . ORD_T_ITEMS . "` MODIFY `rate` DECIMAL(12,4) NULL");
+    // px = 1: the order is billed from the DLP (price incl. GST x quantity, GST backed out of it); 0 = an order from before, billed as it always was (rate x quantity + GST on top)
+    ordAddColumns($pdo, ORD_T, ['px' => "TINYINT(1) NOT NULL DEFAULT 0"]);
     // FOC (free of cost) EA inside the line's quantity (ea = paid + foc). paid = the quantity the officer ordered and is billed for; NULL = an older line
     // (FOC inside the quantity, billed whole on the Tax Invoice). From the FOC page on, every new line has paid + foc.
     ordAddColumns($pdo, ORD_T_ITEMS, ['foc' => "INT NULL", 'paid' => "INT NULL"]);
@@ -425,6 +447,32 @@ function ordEnsureSchema(PDO $pdo): void {
             } catch (Throwable $e) { /* the MIS table does not exist yet: its rows are made from the (now correct) lines */ }
         }
         $pdo->exec("INSERT INTO `" . ORD_T_SET . "` (skey, svalue, updated_by, updated_at) VALUES ('pack_litres_v1', '1', 'system', NOW()) ON DUPLICATE KEY UPDATE svalue = '1'");
+    }
+    // one-time: an order holds HP DEF or Tata Motors goods, never both (see ordSplitMixed). An order that is still waiting for approval and holds both is split now, so each
+    // brand is approved and delivered on its own. (Drafts and rejected orders split when they are sent for approval; approved orders are left as they are.)
+    $fx = $pdo->prepare("SELECT 1 FROM `" . ORD_T_SET . "` WHERE skey = 'split_mixed_v1'");
+    $fx->execute();
+    if (!$fx->fetchColumn()) {
+        try {
+            $sys = ['username' => 'system', 'label' => 'System', 'kind' => 'admin'];
+            $ids = $pdo->query("SELECT id FROM `" . ORD_T . "` WHERE status = 'pending'")->fetchAll(PDO::FETCH_COLUMN);
+            foreach (array_chunk($ids, 400) as $chunk) {
+                foreach (ordItemsFor($pdo, array_map('intval', $chunk)) as $oid => $lines) {
+                    if (!ordMixed($lines)) continue;
+                    $pdo->beginTransaction();
+                    $new = ordSplitMixed($pdo, (int)$oid, $sys);
+                    if ($new) {
+                        $pdo->prepare("UPDATE `" . ORD_T . "` SET doc_token = IF(doc_type = 'invoice', ?, NULL) WHERE id = ?")->execute([bin2hex(random_bytes(16)), $new]);
+                        ordLogEvent($pdo, $new, 'submitted', 'draft', 'pending', $sys);
+                    }
+                    $pdo->commit();
+                }
+            }
+            $pdo->exec("INSERT INTO `" . ORD_T_SET . "` (skey, svalue, updated_by, updated_at) VALUES ('split_mixed_v1', '1', 'system', NOW()) ON DUPLICATE KEY UPDATE svalue = '1'");
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            error_log('orders.php split_mixed_v1: ' . $e->getMessage());
+        }
     }
 }
 
@@ -564,6 +612,31 @@ function ordPerms(PDO $pdo): array {
     }
     return $out;
 }
+/** May this user change the Rate / GST % and the FOC of each line while placing an order? Everybody at Rohan Energy (super admin, zone, regional officers); at HPCL the levels the Permissions page allows (outlet logins never). */
+function ordMayRateFoc(PDO $pdo, array $me): bool {
+    if ($me['kind'] === 'rohan' || ordAdminPlaces($me)) return true;
+    if (!empty($me['outlet'])) return false;
+    if ($me['kind'] !== 'hpcl' && empty($me['hsuper'])) return false;
+    [, $level] = ordRetWho($me);
+    return !empty(ordPerms($pdo)['hpcl_rf_' . $level]);
+}
+/** May this user edit the FOC page? The Rohan Energy Super Admin / Admin always; Rohan Zone / Regional Officers when Permissions allows their level. HPCL never. */
+function ordMayEditFoc(PDO $pdo, array $me): bool {
+    if ($me['kind'] === 'admin') return empty($me['hsuper']);
+    if ($me['kind'] !== 'rohan') return false;
+    return !empty(ordPerms($pdo)['foc_rohan_' . (($me['level'] ?? 'zone') === 'regional' ? 'regional' : 'zone')]);
+}
+/** The last change of the FOC scheme ({v, at}) or null. Its announcement pops up for everybody who has the FOC page - the person who made
+ *  the change included - every time they open the portal (the browser remembers only until then that it was closed). */
+function ordFocAnn(PDO $pdo): ?array {
+    $r = $pdo->query("SELECT svalue, updated_at FROM `" . ORD_T_SET . "` WHERE skey = 'foc_ann'")->fetch();
+    return $r ? ['v' => (int)$r['svalue'], 'at' => (string)$r['updated_at']] : null;
+}
+/** Announce a change of the FOC scheme to everybody who has the FOC page. */
+function ordFocAnnounce(PDO $pdo, array $me): void {
+    $pdo->prepare("INSERT INTO `" . ORD_T_SET . "` (skey, svalue, updated_by, updated_at) VALUES ('foc_ann', '1', ?, NOW())
+                   ON DUPLICATE KEY UPDATE svalue = CAST(svalue AS UNSIGNED) + 1, updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)")->execute([(string)$me['username']]);
+}
 /** Must the Tax Invoice be hidden from this user? HPCL users (officers, outlet logins, the HPCL super admin) see it only while the Rohan Energy super admin allows it (Permissions). */
 function ordHpclInvHidden(PDO $pdo, array $me): bool {
     return ($me['kind'] === 'hpcl' || !empty($me['hsuper'])) && !ordPerms($pdo)['hpcl_tax_invoice'];
@@ -571,6 +644,7 @@ function ordHpclInvHidden(PDO $pdo, array $me): bool {
 /** An order as an HPCL user sees it when the Tax Invoice is hidden from them: no Tax Invoice, no number, no uploaded file, no corrections. */
 function ordHideInv(array &$o): void {
     $o['tax_inv'] = false; $o['has_invoice_file'] = false; $o['invoice_no'] = null; $o['invoice_edits'] = null; $o['inv_hidden'] = true;
+    $o['invoice_no2'] = null; $o['invoice_edits2'] = null; $o['doc_token'] = null; $o['doc_token2'] = null;   // (a token opens the invoice without signing in)
 }
 /** Selling price (per EA, before GST) and GST % of each product. Set by the Rohan officers (and by HPCL officers when the super admin allows it); GST defaults to 18%. */
 function ordPrices(PDO $pdo): array {
@@ -968,7 +1042,8 @@ function ordCaps(PDO $pdo, array $me, array &$orders): void {
         else                             $edit = $adminOwn && in_array($st, ['draft', 'rejected', 'pending'], true);
         $correct = ordAdminPlaces($me) && !$adminOwn && $st === 'pending' && (($o['doc_type'] ?? 'so') !== 'invoice' || ordApprCovers($me, (string)($o['state'] ?? '')));
         $pay = false;
-        if ($payer && $st === 'approved' && ($o['delivery_stage'] ?? '') !== 'delivered' && (($o['pay']['status'] ?? '') !== 'confirmed')) {
+        $tata = !empty($o['tata_flow']);   // Transit -> Proof of Delivery -> Confirm payment -> Payment receipt -> Delivery confirmed
+        if ($payer && $st === 'approved' && ($o['delivery_stage'] ?? '') !== 'delivered' && (($o['pay']['status'] ?? '') !== 'confirmed') && (!$tata || !empty($o['has_pod']))) {
             if ($payStep === null) $payStep = ordPerms($pdo)['payment_step'];
             $pay = $payStep && ($me['kind'] !== 'rohan'
                 || ((ordOwns($me, (string)$o['created_by']) || (($o['doc_type'] ?? 'so') === 'invoice' && ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? ''))))
@@ -983,20 +1058,23 @@ function ordCaps(PDO $pdo, array $me, array &$orders): void {
             && (empty($me['sap_code']) || (string)($o['sap_code'] ?? '') === (string)$me['sap_code']);
         $recWho = !$hsuper && ($me['kind'] === 'admin' || ($me['kind'] === 'rohan' && $rohanMine && $inZ) || ($me['kind'] === 'hpcl' && $perms['hpcl_receipt'] && $hpclMine && $inZ));
         $podWho = !$hsuper && ($me['kind'] === 'admin' || ($me['kind'] === 'rohan' && $rohanMine && $inZ));
-        $podStep = !empty($o['has_receipt']) && (!$perms['payment_step'] || (($o['pay']['status'] ?? '') === 'confirmed'));
+        $payDone = !$perms['payment_step'] || (($o['pay']['status'] ?? '') === 'confirmed');
+        $podStep = $tata || (!empty($o['has_receipt']) && $payDone);   // Tata flow: the Proof of Delivery comes first (it can be replaced until the order is complete)
+        $recStep = !$tata || (!empty($o['has_pod']) && $payDone);       // Tata flow: the payment receipt comes last, after the Proof of Delivery and the confirmed payment
         $invWho = !$hsuper && !empty($o['tax_inv']) && ($me['kind'] === 'admin' || ($me['kind'] === 'rohan' && ($inv ? ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? '')) : ordOwns($me, (string)$o['created_by'])) && $inZ));
         $invStep = $st === 'approved' && ($o['invoice_mode'] ?? 'auto') === 'manual' && !(!empty($o['has_invoice_file']) && ($o['delivery_stage'] ?? '') === 'delivered');
         $retLast = (string)($o['ret']['status'] ?? '');
         $o['can'] = [
             'edit' => $edit, 'correct' => $correct,
-            'upload_receipt' => $open && $recWho,
+            'upload_receipt' => $open && $recWho && $recStep,
             'upload_pod' => $open && $podWho && $podStep,
             'upload_invoice' => $invStep && $invWho,
             'return_request' => $st === 'approved' && ($o['delivery_stage'] ?? '') === 'delivered' && $retLast !== 'pending' && $retLast !== 'approved',
             'submit' => $placer && $own && $inZ && in_array($st, ['draft', 'rejected'], true),
             'delete' => $placer && $own && $inZ && $st === 'draft',
             'decide' => !empty($o['can_decide']),
-            'pay_confirm' => $pay, 'pay_reject' => $pay && (($o['pay']['status'] ?? '') !== 'rejected'),
+            'pay_confirm' => $pay, 'pay_reject' => $pay && !in_array($o['pay']['status'] ?? '', ['rejected', 'short'], true),
+            'pay_proceed' => $pay && (($o['pay']['status'] ?? '') === 'short'),
             'sales_order' => $st === 'approved' && (string)($o['created_by'] ?? '') !== ORD_HIST_USER,
             'tax_invoice' => $st === 'approved' && !empty($o['tax_inv']) && ($o['invoice_mode'] ?? 'auto') !== 'manual' && !($invHidden ??= ordHpclInvHidden($pdo, $me)),
             'edit_invoice' => ($me['kind'] === 'rohan' || ordAdminPlaces($me)) && $st === 'approved' && !empty($o['tax_inv']) && ($o['invoice_mode'] ?? 'auto') !== 'manual' && ($o['delivery_stage'] ?? '') !== 'delivered',
@@ -1039,27 +1117,79 @@ function ordFormat(array $r, array $items = []): array {
     unset($r['inv_flag']);
     $r['decided_org'] = in_array($r['status'], ['approved', 'rejected'], true) ? ((string)($r['decided_org'] ?? '') ?: 'admin') : '';   // who decided: hpcl, rohan (an officer) or admin (the Rohan Energy super admin)
     $r['has_receipt'] = !empty($r['has_receipt']);
+    $r['has_pod'] = !empty($r['has_pod']);
+    $r['tata_flow'] = ordTataFlow($items);   // Tata Motors goods: Transit -> Proof of Delivery -> Confirm payment -> Payment receipt -> Delivery confirmed
     $r['has_invoice_file'] = !empty($r['has_invoice_file']);
     $r['invoice_mode'] = ($r['invoice_mode'] ?? 'auto') === 'manual' ? 'manual' : 'auto';
     $ie = isset($r['invoice_edits']) && $r['invoice_edits'] !== '' ? json_decode((string)$r['invoice_edits'], true) : null;
     $r['invoice_edits'] = is_array($ie) && $ie ? $ie : null;   // corrections made to the generated Tax Invoice, or null
+    $ie2 = isset($r['invoice_edits2']) && $r['invoice_edits2'] !== '' ? json_decode((string)$r['invoice_edits2'], true) : null;
+    $r['invoice_edits2'] = is_array($ie2) && $ie2 ? $ie2 : null;   // the same for the TATA invoice of a split order
     $r['total_ea'] = (int)$r['total_ea'];
     $r['total_vol'] = (int)$r['total_vol'];
     $r['delivery_stage'] = $r['status'] === 'approved' ? ($r['delivery_stage'] === 'delivered' ? 'delivered' : 'transit') : '';
     $ps = (string)($r['pay_status'] ?? '');
-    $r['pay'] = $r['status'] === 'approved' && in_array($ps, ['confirmed', 'rejected'], true)
-        ? ['status' => $ps, 'utr' => $ps === 'confirmed' ? (string)$r['pay_utr'] : '', 'reason' => $ps === 'rejected' ? (string)$r['pay_reason'] : '',
-           'by' => (string)$r['pay_by_name'], 'at' => (string)$r['pay_at']]
+    $paid = isset($r['pay_amount']) ? (float)$r['pay_amount'] : null; $due = isset($r['pay_total']) ? (float)$r['pay_total'] : null;
+    $got = $ps === 'confirmed' || $ps === 'short';   // money was received (all of it or a part)
+    $r['pay'] = $r['status'] === 'approved' && in_array($ps, ['confirmed', 'rejected', 'short'], true)
+        ? ['status' => $ps, 'utr' => $got ? (string)$r['pay_utr'] : '', 'reason' => $ps === 'rejected' ? (string)$r['pay_reason'] : '',
+           'by' => (string)$r['pay_by_name'], 'at' => (string)$r['pay_at'], 'amount' => $got ? $paid : null, 'total' => $got ? $due : null,
+           'short' => $got && $paid !== null && $due !== null && $paid < $due - 0.001,
+           'short_reason' => (string)($r['pay_short_reason'] ?? ''), 'short_by' => (string)($r['pay_short_by'] ?? ''), 'short_at' => (string)($r['pay_short_at'] ?? '')]
         : null;
-    unset($r['pay_status'], $r['pay_utr'], $r['pay_by'], $r['pay_by_name'], $r['pay_at'], $r['pay_reason']);
+    unset($r['pay_status'], $r['pay_utr'], $r['pay_by'], $r['pay_by_name'], $r['pay_at'], $r['pay_reason'], $r['pay_amount'], $r['pay_total'], $r['pay_short_reason'], $r['pay_short_by'], $r['pay_short_at']);
     // ea = every EA delivered (paid + foc: the quantity, stock and MIS); paid = the EA billed (amount, Tax Invoice); foc = the free EA, listed on the Sales Order and Tax Invoice.
     // paid = null: a line from before the FOC list - its FOC (if any) is inside ea, billed whole on the Tax Invoice.
     $r['items']     = array_map(fn($i) => ['item' => $i['item'], 'ea' => (int)$i['ea'], 'vol' => (int)$i['vol'],
                                            'rate' => isset($i['rate']) ? (float)$i['rate'] : null, 'gst' => isset($i['gst']) ? (float)$i['gst'] : null,
-                                           'foc' => (int)($i['foc_eff'] ?? 0), 'paid' => isset($i['paid']) ? (int)$i['paid'] : null], $items);
+                                           'foc' => (int)($i['foc_eff'] ?? 0), 'paid' => isset($i['paid']) ? (int)$i['paid'] : null, 'direct' => !empty($i['direct'])], $items);
+    $r['px']        = !empty($r['px']);   // billed from the DLP (price incl. GST x quantity); false = an order from before, billed rate x quantity + GST (the Sales Order / Tax Invoice use it)
     $r['direct']    = (bool)array_filter($items, fn($i) => !empty($i['direct']));   // sold straight to the outlet: Invoice to = Dispatch to
+    $r['split']     = !empty($r['voucher_no2']) && ordMixed($items);   // two Sales Orders / Tax Invoices: HP DEF and TATA
     unset($r['order_ref']);
     return $r;
+}
+
+/** Does the order follow the Tata Motors delivery flow? Any line of a brand billed through the HPCL office (TATA, not sold straight to the outlet) puts the whole order on it:
+ *  Transit -> Proof of Delivery -> Confirm payment -> Payment receipt -> Delivery confirmed (the receipt completes the order).
+ *  An HP DEF only order keeps: Transit -> Payment receipt -> Confirm payment -> Proof of Delivery (completes it). */
+function ordTataFlow(array $items): bool {
+    return (bool)array_filter($items, fn($i) => empty($i['direct']));
+}
+/** Is the payment step done (switched off in Permissions, or confirmed on this order)? */
+function ordPayOk(PDO $pdo, array $cur): bool {
+    return !ordPerms($pdo)['payment_step'] || ($cur['pay_status'] ?? '') === 'confirmed';
+}
+/** Of an order on the Tata flow: are the Proof of Delivery and the payment receipt both in and the payment done? Then it is Delivery confirmed. Returns true when it just became so. */
+function ordTataFinish(PDO $pdo, int $id): bool {
+    $st = $pdo->prepare("SELECT * FROM `" . ORD_T . "` WHERE id = ?");
+    $st->execute([$id]);
+    $cur = $st->fetch();
+    if (!$cur || $cur['status'] !== 'approved' || $cur['delivery_stage'] === 'delivered') return false;
+    $k = $pdo->prepare("SELECT COUNT(DISTINCT kind) FROM `" . ORD_T_FILE . "` WHERE order_id = ? AND kind IN ('pod','payment')");
+    $k->execute([$id]);
+    if ((int)$k->fetchColumn() < 2 || !ordPayOk($pdo, $cur)) return false;
+    $pdo->prepare("UPDATE `" . ORD_T . "` SET delivery_stage='delivered', updated_at=NOW() WHERE id=?")->execute([$id]);
+    ordLogEvent($pdo, $id, 'delivered', 'approved', 'approved', ['username' => 'system', 'label' => 'System', 'kind' => 'admin']);
+    return true;
+}
+
+/** Do the lines hold both a brand sold straight to the outlet (HP DEF) and one billed through the HPCL office (TATA)? */
+function ordMixed(array $items): bool {
+    $direct = count(array_filter($items, fn($i) => !empty($i['direct'])));
+    return $direct > 0 && $direct < count($items);
+}
+
+/** One brand's half of a split order, as a single-brand order: its lines, totals, numbers and corrections. $tata = false: the HP DEF half. */
+function ordPart(array $o, bool $tata): array {
+    $o['items'] = array_values(array_filter($o['items'], fn($i) => !empty($i['direct']) !== $tata));
+    $o['direct'] = !$tata;
+    $o['total_ea'] = array_sum(array_column($o['items'], 'ea'));
+    $o['total_vol'] = array_sum(array_column($o['items'], 'vol'));
+    if ($tata) foreach (['voucher_no', 'invoice_no', 'invoice_edits', 'doc_token'] as $k) $o[$k] = $o[$k . '2'] ?? null;
+    unset($o['voucher_no2'], $o['invoice_no2'], $o['invoice_edits2'], $o['doc_token2']);
+    $o['split'] = false;
+    return $o;
 }
 
 function ordItemsFor(PDO $pdo, array $ids): array {
@@ -1081,6 +1211,7 @@ function ordItemsFor(PDO $pdo, array $ids): array {
 /** Columns of an order row for the lists / order page: everything plus whether a payment receipt has been uploaded. */
 function ordSelect(): string {
     return "o.*, EXISTS(SELECT 1 FROM `" . ORD_T_FILE . "` f WHERE f.order_id = o.id AND f.kind = 'payment') AS has_receipt,
+            EXISTS(SELECT 1 FROM `" . ORD_T_FILE . "` f WHERE f.order_id = o.id AND f.kind = 'pod') AS has_pod,
             EXISTS(SELECT 1 FROM `" . ORD_T_FILE . "` f WHERE f.order_id = o.id AND f.kind = 'invoice') AS has_invoice_file,
             (SELECT e.org FROM `" . ORD_T_EVENT . "` e WHERE e.order_id = o.id AND e.action IN ('approved','rejected') ORDER BY e.id DESC LIMIT 1) AS decided_org";
 }
@@ -1094,6 +1225,7 @@ function ordLoad(PDO $pdo, array $me, int $id): ?array {
     if (!$row) return null;
     $items = ordItemsFor($pdo, [$id])[$id] ?? [];
     $o = [ordFormat($row, $items)];
+    if ($o[0]['status'] === 'approved') $o[0]['pay_total'] = ordPayTotal($o[0]);   // what Confirm payment asks for
     ordRetAttach($pdo, $o);
     ordMarkDecidable($pdo, $me, $o);
     ordCaps($pdo, $me, $o);   // mobile app: what this user may do with it
@@ -1197,11 +1329,14 @@ function ordCheck(PDO $pdo, array $body, array $me, bool $forSubmit): array {
         $paid = (int)$paid;
         $foc  = ordFocFor($focRules, $name, $paid);
         // the Rohan super admin editing an order sets the FOC of each line himself (this order only; the FOC list is not touched)
-        if (!empty($me['focEdit']) && ordHasFoc($name)) {
+        if ((!empty($me['focEdit']) || !empty($me['focOpt'])) && ordHasFoc($name)) {
             $fv = $it['foc'] ?? null;
             if (is_string($fv)) $fv = trim($fv);
-            if ($fv === null || $fv === '' || !is_numeric($fv) || (int)$fv != $fv || (int)$fv < 0 || (int)$fv > ORD_MAX_EA) { $errors["foc_$i"] = 'FOC must be a whole number, 0 or more.'; continue; }
-            $foc = (int)$fv;
+            if (!empty($me['focOpt']) && empty($me['focEdit']) && ($fv === null || $fv === '')) { /* placing: no FOC typed - the FOC list decides */ }
+            else {
+                if ($fv === null || $fv === '' || !is_numeric($fv) || (int)$fv != $fv || (int)$fv < 0 || (int)$fv > ORD_MAX_EA) { $errors["foc_$i"] = 'FOC must be a whole number, 0 or more.'; continue; }
+                $foc = (int)$fv;
+            }
         }
         $per  = ordPerCarton($name);
         if ($per > 1) {   // the 1X5L is ordered in whole cartons (the form sends cans = cartons x 4) and has no FOC
@@ -1214,11 +1349,12 @@ function ordCheck(PDO $pdo, array $body, array $me, bool $forSubmit): array {
         if ($avail !== null && $ea > $avail) { $errors["item_$i"] = 'Only ' . number_format($avail) . ' EA of this product is available' . ($foc > 0 ? ' (' . number_format($paid) . ' ordered + ' . number_format($foc) . ' FOC).' : '.'); continue; }
         // the super admin, correcting an order placed by HPCL, also sets the rate (per EA, before GST) and GST % of every line
         $rate = $gst = null;
-        if (!empty($me['rates'])) {
-            $r = $it['rate'] ?? null; $g = $it['gst'] ?? null;
+        $r = $it['rate'] ?? null; $g = $it['gst'] ?? null;
+        $blank = ($r === null || $r === '') && ($g === null || $g === '');
+        if (!empty($me['rates']) || (!empty($me['ratesOpt']) && !$blank)) {   // ratesOpt (placing): a line without a typed rate follows the price list
             if (!is_numeric($r) || (float)$r <= 0 || (float)$r > ORD_MAX_RATE) { $errors["rate_$i"] = 'Enter a rate between 0.01 and ' . number_format(ORD_MAX_RATE) . '.'; continue; }
             if (!is_numeric($g) || (float)$g < 0 || (float)$g > 100) { $errors["gst_$i"] = 'Enter a GST % between 0 and 100.'; continue; }
-            $rate = round((float)$r, 2); $gst = round((float)$g, 2);
+            $rate = round((float)$r, 4); $gst = round((float)$g, 2);   // the rate keeps 4 decimals (the DLP typed / (1 + GST %)), see rate4 in orders.js
         }
         $items[] = ['item' => $name, 'ea' => $ea, 'paid' => $paid, 'foc' => $foc, 'vol' => $ea * ordPackLitres($name), 'rate' => $rate, 'gst' => $gst];
     }
@@ -1228,7 +1364,7 @@ function ordCheck(PDO $pdo, array $body, array $me, bool $forSubmit): array {
         // the minimum order quantity applies to Rohan Energy AND HPCL officers; only the super admin correcting an order HPCL already placed is exempt
         if (empty($me['byHpcl']) && ($mm = ordMinCheck($items, ordMinOrder($pdo)))) $errors['items'] = $mm;
         // when the super admin gives the rates on the form the list prices are not needed
-        if (!isset($errors['items']) && empty($me['rates']) && ($miss = ordMissingPrices($pdo, array_column($items, 'item')))) $errors['items'] = ordMissingPricesMsg($miss, $byHpcl);
+        if (!isset($errors['items']) && empty($me['rates']) && ($miss = ordMissingPrices($pdo, array_column(array_filter($items, fn($l) => $l['rate'] === null), 'item')))) $errors['items'] = ordMissingPricesMsg($miss, $byHpcl);
     }
 
     if ($errors) return [null, $errors];
@@ -1255,12 +1391,13 @@ if ($action === 'public_invoice') {
     try { ordEnsureSchema($pdo); } catch (Exception $e) { error_log('orders.php schema: ' . $e->getMessage()); ordFail(500, 'Service unavailable.'); }
     $t = (string)($_GET['t'] ?? '');
     if (!preg_match('/^[0-9a-f]{32}$/', $t)) ordFail(404, 'Invoice not found.');
-    $st = $pdo->prepare("SELECT * FROM `" . ORD_T . "` WHERE doc_token = ? AND (doc_type = 'invoice' OR inv_flag = 1) AND status = 'approved' AND invoice_no IS NOT NULL");   // an uploaded (manual) invoice has no generated page
-    $st->execute([$t]);
+    $st = $pdo->prepare("SELECT * FROM `" . ORD_T . "` WHERE (doc_token = ? OR doc_token2 = ?) AND (doc_type = 'invoice' OR inv_flag = 1) AND status = 'approved' AND invoice_no IS NOT NULL");   // an uploaded (manual) invoice has no generated page
+    $st->execute([$t, $t]);
     $row = $st->fetch();
     if (!$row) ordFail(404, 'Invoice not found.');
     $o = ordFormat($row, ordItemsFor($pdo, [(int)$row['id']])[(int)$row['id']] ?? []);
-    foreach (['remarks', 'created_by', 'created_by_name', 'decided_by', 'decided_by_name', 'decided_org', 'sales_area', 'doc_token'] as $k) unset($o[$k]);
+    if ($o['split']) $o = ordPart($o, (string)($row['doc_token2'] ?? '') === $t);   // only the invoice whose code was scanned
+    foreach (['remarks', 'created_by', 'created_by_name', 'decided_by', 'decided_by_name', 'decided_org', 'sales_area', 'doc_token', 'doc_token2', 'pay'] as $k) unset($o[$k]);
     $o['items'] = array_map(fn($i) => $i['paid'] === null ? array_diff_key($i, ['foc' => 1]) : $i, $o['items']);   // an older line has no FOC on its Tax Invoice; the others list it
     ordOut(['order' => $o]);
 }
@@ -1275,7 +1412,7 @@ if ($method === 'POST' && !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'
 if ($method === 'POST') ordRequireCsrf($body);
 
 // The HPCL super admin reads everything, places orders like an HPCL officer, decides Rohan Energy's orders and maintains the SAP numbers - nothing else.
-if (!empty($me['hsuper']) && !in_array($action, ['meta', 'outlet', 'save', 'quote', 'sap_list', 'sap_save', 'sap_import', 'sap_history', 'ro_report', 'ro_report_xlsx', 'list', 'dash_pending_xlsx', 'get', 'doc_pdf', 'history', 'submit', 'delete', 'approve', 'reject', 'pod_download', 'file_download', 'return_request', 'return_list', 'return_decide', 'change_log', 'outlet_officers', 'profile', 'superiors'], true)) {
+if (!empty($me['hsuper']) && !in_array($action, ['meta', 'outlet', 'save', 'quote', 'sap_list', 'sap_save', 'sap_import', 'sap_history', 'ro_report', 'ro_report_xlsx', 'list', 'dash_pending_xlsx', 'get', 'doc_pdf', 'history', 'submit', 'delete', 'approve', 'reject', 'pod_download', 'file_download', 'return_request', 'return_list', 'return_decide', 'change_log', 'outlet_officers', 'profile', 'superiors', 'bulk', 'bulk_template'], true)) {   // bulk: only while Permissions allows it (ordMayBulk)
     ordFail(403, 'This action is not available to an HPCL super admin.');
 }
 
@@ -1308,7 +1445,7 @@ try {
         case 'foc_template': require_once __DIR__ . '/app-orders.php'; appFocTemplate($pdo, $me, $body); break;   // mobile app: the FOC page's sheet format
         case 'dash_pending_xlsx': require_once __DIR__ . '/app-dash.php'; appDashPendingXlsx($pdo, $me); break;   // mobile app: the dashboard's "Orders pending approval" Excel
         case 'submit':  ordSubmit($pdo, $me, $body);         break;
-        case 'delete':  ordDelete($pdo, $me, $body);         break;
+        case 'delete':  if (portalNoDelete()) ordFail(403, NO_DELETE_MSG); ordDelete($pdo, $me, $body); break;
         case 'bulk':    if (!empty($_FILES['file']) || !empty($body['client_ref'])) { require_once __DIR__ . '/app-orders.php'; $GLOBALS['ORD_BULK_FILE'] = appBulkFile($body); appBulkRef($pdo, $me, $body); }   // mobile app
                         ordBulk($pdo, $me, $body);           break;
         case 'bulk_template': ordBulkTemplate($pdo, $me);    break;
@@ -1317,13 +1454,14 @@ try {
         case 'set_prices':    ordSetPrices($pdo, $me, $body);   break;
         case 'set_stock':     ordSetStock($pdo, $me, $body);    break;
         case 'add_product':   ordAddProduct($pdo, $me, $body);  break;
-        case 'delete_product': ordDeleteProduct($pdo, $me, $body); break;
+        case 'delete_product': if (portalNoDelete()) ordFail(403, NO_DELETE_MSG); ordDeleteProduct($pdo, $me, $body); break;
         case 'save_foc_list': ordSaveFocList($pdo, $me, $body); break;
         case 'upload_pod':   ordUploadFile($pdo, $me, $body, 'pod');      break;
         case 'upload_receipt': ordUploadFile($pdo, $me, $body, 'payment'); break;
         case 'upload_invoice': ordUploadFile($pdo, $me, $body, 'invoice'); break;
         case 'confirm_payment': ordPayDecide($pdo, $me, $body, true);  break;
         case 'reject_payment':  ordPayDecide($pdo, $me, $body, false); break;
+        case 'proceed_payment': ordPayProceed($pdo, $me, $body); break;
         case 'edit_invoice':   if (isset($body['form']) && !isset($body['edits'])) { require_once __DIR__ . '/app-orders.php'; $body['edits'] = appInvoiceEdits($pdo, $me, $body); }   // mobile app
                                ordEditInvoice($pdo, $me, $body);   break;
         case 'pod_download': ordFileDownload($pdo, $me, 'pod');           break;
@@ -1378,10 +1516,13 @@ function ordMeta(PDO $pdo, array $me): void {
         'brands'    => ORD_BRANDS,
         'foc'       => ordFocRules($pdo),
         'foc_info'  => ordFocInfo($pdo),
+        'foc_edit'  => ordMayEditFoc($pdo, $me),
+        'foc_ann'   => ordFocAnn($pdo),
         'litres_per_ea' => ORD_L_PER_EA,
         'min_order'     => ordMinOrder($pdo) + ['max' => ORD_MAX_EA],
         'prices'        => ordPrices($pdo),
         'perms'         => ordPerms($pdo),
+        'rate_foc'      => ordMayRateFoc($pdo, $me),   // may change the Rate / GST % and the FOC of each line while placing
         'stock'         => ordStock($pdo, (int)($_GET['exclude'] ?? 0)),   // exclude = the order open in the edit form
         'stock_enabled' => ordStockEnabled($pdo),                          // the Inventory check box: off = no stock limits at all
         'pod'          => ['max_bytes' => ordPodMaxBytes(), 'types' => array_keys(ORD_POD_EXT)],
@@ -1392,7 +1533,7 @@ function ordMeta(PDO $pdo, array $me): void {
         'awaiting'  => $awaiting,
         'month'     => $month,
         'ret'       => ordRetMeta($pdo, $me),   // returns: may this user decide them, and how many wait for them
-        'app_caps'  => ['set_prices' => $me['kind'] === 'hpcl' ? (bool)ordPerms($pdo)['hpcl_edit_rates'] : ($me['kind'] === 'rohan' || ordAdminPlaces($me)), 'bulk' => ordMayBulk($me)],   // mobile app
+        'app_caps'  => ['set_prices' => $me['kind'] === 'hpcl' ? (bool)ordPerms($pdo)['hpcl_edit_rates'] : ($me['kind'] === 'rohan' || ordAdminPlaces($me)), 'bulk' => ordMayBulk($me, $pdo)],   // mobile app
     ]);
 }
 
@@ -1419,7 +1560,7 @@ function ordSetPrices(PDO $pdo, array $me, array $body): void {
     if ($errors) { http_response_code(422); echo json_encode(['ok' => false, 'error' => 'Please correct the highlighted prices.', 'fields' => $errors]); exit; }
     $up = "INSERT INTO `" . ORD_T_SET . "` (skey, svalue, updated_by, updated_at) VALUES (?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE svalue = VALUES(svalue), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)";
     foreach ($save as $i => [$rate, $gst]) {
-        $pdo->prepare($up)->execute(["rate_$i", number_format((float)$rate, 2, '.', ''), $me['label']]);
+        $pdo->prepare($up)->execute(["rate_$i", number_format((float)$rate, 4, '.', ''), $me['label']]);   // 4 decimals: the DLP typed comes back exactly
         $pdo->prepare($up)->execute(["gst_$i", rtrim(rtrim(number_format((float)$gst, 2, '.', ''), '0'), '.'), $me['label']]);
     }
     ordOut(['prices' => ordPrices($pdo)]);
@@ -1493,7 +1634,7 @@ function ordDeleteProduct(PDO $pdo, array $me, array $body): void {
 /** Super admin only: save the FOC list of one SKU (the FOC page): the MRP / Non-MRP and MRP of the scheme, the SKU's rate and GST % (shared with Set prices) plus every row "Purchase Qty -> Free Qty". The rows sent
  *  replace the SKU's old rows (the Excel upload fills the same list). Orders already placed keep the FOC fixed on their lines. */
 function ordSaveFocList(PDO $pdo, array $me, array $body): void {
-    if ($me['kind'] !== 'admin' || !empty($me['hsuper'])) ordFail(403, 'Only the super admin can change the FOC list.');
+    if (!ordMayEditFoc($pdo, $me)) ordFail(403, 'You do not have permission to change the FOC list.');
     $items = ordItems($pdo);
     $pid = $body['pid'] ?? null;
     $errors = [];
@@ -1527,6 +1668,7 @@ function ordSaveFocList(PDO $pdo, array $me, array $body): void {
     $oldInfo = ordFocInfo($pdo)[$pid] ?? ['mrp' => null, 'mrp_type' => 'MRP', 'dlp' => null];
     $oldGst = null; foreach (ordPrices($pdo) as $pp) if ((int)$pp['pid'] === $pid) $oldGst = $pp['gst_set'] ? $pp['gst'] : null;
     $oldRows = []; foreach (ordFocRules($pdo) as $rr) if ($rr['pid'] === $pid) $oldRows[$rr['min_qty']] = $rr['foc_qty'];
+    if (count($clean) < count($oldRows) && portalNoDelete()) ordFail(403, NO_DELETE_MSG);   // an Admin may change and add FOC rows, not take rows away
     $pdo->beginTransaction();
     $pdo->prepare("DELETE FROM `" . ORD_T_FOC . "` WHERE pid = ?")->execute([$pid]);
     $ins = $pdo->prepare("INSERT INTO `" . ORD_T_FOC . "` (pid, min_qty, foc_qty, created_by, created_at) VALUES (?, ?, ?, ?, NOW())");
@@ -1535,7 +1677,7 @@ function ordSaveFocList(PDO $pdo, array $me, array $body): void {
     $pdo->prepare($up)->execute(["foc_mrp_$pid", $mrp === '' ? '' : number_format((float)$mrp, 2, '.', ''), $me['label']]);
     $pdo->prepare($up)->execute(["foc_mt_$pid", $mt, $me['label']]);
     if ($dlp !== '') {   // orders read the price from these two keys (the rate is fixed on an order line when it is approved)
-        $pdo->prepare($up)->execute(["rate_$pid", number_format((float)$dlp / (1 + (float)$gst / 100), 2, '.', ''), $me['label']]);
+        $pdo->prepare($up)->execute(["rate_$pid", number_format((float)$dlp / (1 + (float)$gst / 100), 4, '.', ''), $me['label']]);
         $pdo->prepare($up)->execute(["gst_$pid", rtrim(rtrim(number_format((float)$gst, 2, '.', ''), '0'), '.'), $me['label']]);
     }
     $pdo->commit();
@@ -1555,7 +1697,7 @@ function ordSaveFocList(PDO $pdo, array $me, array $body): void {
         elseif ($oldRows[$p] !== $f) $chg[] = ["Buy $p EA", $oldRows[$p] . ' EA free', $f . ' EA free'];
     }
     foreach ($oldRows as $p => $f) if (!isset($newRows[$p])) $chg[] = ["Row removed: buy $p EA", "$f EA free", null];
-    if ($chg) chgAdd($pdo, 'foc', 'edited', $items[$pid], 'FOC list updated', $chg);
+    if ($chg) { chgAdd($pdo, 'foc', 'edited', $items[$pid], 'FOC list updated', $chg); ordFocAnnounce($pdo, $me); }
     ordOut(['foc' => ordFocRules($pdo), 'foc_info' => ordFocInfo($pdo), 'prices' => ordPrices($pdo)]);
 }
 
@@ -1589,6 +1731,7 @@ function ordSetPerms(PDO $pdo, array $me, array $body): void {
     $in = is_array($body['perms'] ?? null) ? $body['perms'] : [];
     $new = [];
     foreach (ORD_PERMS as $k => $_) {
+        if (in_array($k, ['hpcl_admin_bulk', 'hpcl_rf_admin', 'hpcl_rf_zone', 'hpcl_rf_regional', 'foc_rohan_zone', 'foc_rohan_regional'], true) && !array_key_exists($k, $in)) continue;   // the mobile app does not have these switches yet: leave them as they are
         if (!array_key_exists($k, $in) || !is_bool($in[$k])) ordFail(422, 'Invalid permission settings. Please reload the page and try again.');
         $new[$k] = $in[$k];
     }
@@ -1608,32 +1751,56 @@ function ordAutoSteps(PDO $pdo, int $id): void {
 /** Sales Order details fixed on an approved order: the unique voucher no. (RCSO2/26-27/1) and, per line, the rate and GST % in force
  *  (a line approved before any price was set takes the first price that is set afterwards). Safe to call repeatedly. */
 function ordFinalizeSO(PDO $pdo, int $id, bool $fixFoc = false): void {
-    $st = $pdo->prepare("SELECT voucher_no, invoice_no, order_date, doc_type, invoice_mode, inv_flag FROM `" . ORD_T . "` WHERE id = ?");
+    $st = $pdo->prepare("SELECT voucher_no, invoice_no, voucher_no2, invoice_no2, doc_token2, order_date, doc_type, invoice_mode, inv_flag FROM `" . ORD_T . "` WHERE id = ?");
     $st->execute([$id]);
     $o = $st->fetch();
     if (!$o) return;
+    // HP DEF + TATA in one order: one Sales Order and one Tax Invoice per brand. Decided when the order is first numbered - a document already issued is never split.
+    $split = !empty($o['voucher_no2']);   // only an order numbered in two sets before orders were split by brand; a new order never holds both brands
+    $inv = ($o['doc_type'] === 'invoice' || (int)$o['inv_flag'] === 1) && $o['invoice_mode'] !== 'manual';   // the Tax Invoice (every order that has one)
+    $own = !$pdo->inTransaction();
+    if ($own) $pdo->beginTransaction();   // both numbers of a split order, or neither
     if (!$o['voucher_no']) ordGiveNumber($pdo, $id, 'voucher_no', ORD_VOUCHER_PREFIX, $o['order_date']);
-    if (($o['doc_type'] === 'invoice' || (int)$o['inv_flag'] === 1) && !$o['invoice_no'] && $o['invoice_mode'] !== 'manual') ordGiveNumber($pdo, $id, 'invoice_no', ORD_INV_PREFIX, $o['order_date']);   // the Tax Invoice (every order that has one)
+    if ($split && !$o['voucher_no2']) ordGiveNumber($pdo, $id, 'voucher_no2', ORD_VOUCHER_PREFIX, $o['order_date']);
+    if ($inv && !$o['invoice_no']) ordGiveNumber($pdo, $id, 'invoice_no', ORD_INV_PREFIX, $o['order_date']);
+    if ($inv && $split && !$o['invoice_no2']) ordGiveNumber($pdo, $id, 'invoice_no2', ORD_INV_PREFIX, $o['order_date']);
+    if ($inv && $split && !$o['doc_token2']) $pdo->prepare("UPDATE `" . ORD_T . "` SET doc_token2 = ? WHERE id = ? AND doc_token2 IS NULL")->execute([bin2hex(random_bytes(16)), $id]);
+    if ($own) $pdo->commit();
     $prices = [];
     foreach (ordPrices($pdo) as $p) $prices[$p['item']] = $p;
     $its = $pdo->prepare("SELECT id, item FROM `" . ORD_T_ITEMS . "` WHERE order_id = ? AND rate IS NULL");
     $its->execute([$id]);
     foreach ($its->fetchAll() as $it) {
         $p = $prices[$it['item']] ?? null;
-        if ($p && $p['rate'] > 0) $pdo->prepare("UPDATE `" . ORD_T_ITEMS . "` SET rate = ?, gst = ? WHERE id = ?")->execute([$p['rate'], $p['gst'], $it['id']]);
+        if ($p && $p['rate'] > 0) {
+            $pdo->prepare("UPDATE `" . ORD_T_ITEMS . "` SET rate = ?, gst = ? WHERE id = ?")->execute([$p['rate'], $p['gst'], $it['id']]);
+            $pdo->prepare("UPDATE `" . ORD_T . "` SET px = 1 WHERE id = ? AND px = 0")->execute([$id]);   // priced only now (an order placed before the DLP billing): its documents are made from the DLP
+        }
     }
     // (the FOC of a line is fixed when the order is saved - paid + foc = ea - so approval no longer decides it; $fixFoc is kept for the callers)
 }
-/** Next unique number "<prefix>/<financial year>/<n>" for the voucher_no (Sales Order) or invoice_no (Tax Invoice) column of an order that has none yet. */
+/** Next unique number "<prefix>/<financial year>/<n>" for the voucher_no (Sales Order) or invoice_no (Tax Invoice) column of an order that has none yet.
+ *  voucher_no2 / invoice_no2 (the TATA half of a split order) draw from the same series as voucher_no / invoice_no. */
 function ordGiveNumber(PDO $pdo, int $id, string $col, string $prefix, string $orderDate): void {
-    if (!in_array($col, ['voucher_no', 'invoice_no'], true)) return;
+    if (!in_array($col, ['voucher_no', 'invoice_no', 'voucher_no2', 'invoice_no2'], true)) return;
+    $base = rtrim($col, '2');
     $y = (int)substr($orderDate, 0, 4); $m = (int)substr($orderDate, 5, 2);
     $a = $m >= 4 ? $y : $y - 1;
     $pre = $prefix . '/' . sprintf('%02d-%02d', $a % 100, ($a + 1) % 100) . '/';
-    for ($try = 0; $try < 5; $try++) {
-        $q = $pdo->prepare("SELECT COALESCE(MAX(CAST(SUBSTRING(`$col`, ?) AS UNSIGNED)), 0) FROM `" . ORD_T . "` WHERE `$col` LIKE ?");
-        $q->execute([strlen($pre) + 1, $pre . '%']);
-        $next = (int)$q->fetchColumn() + 1;
+    // one request numbers at a time: the series spans two columns, which no unique key can guard. Released when the request ends, after its commit.
+    $pdo->query("SELECT GET_LOCK(CONCAT(DATABASE(), '.docno'), 15)")->fetchColumn();
+    $last = function (PDO $db) use ($base, $pre): int {
+        $max = 0;
+        foreach ([$base, $base . '2'] as $c) {
+            $q = $db->prepare("SELECT COALESCE(MAX(CAST(SUBSTRING(`$c`, ?) AS UNSIGNED)), 0) FROM `" . ORD_T . "` WHERE `$c` LIKE ?");
+            $q->execute([strlen($pre) + 1, $pre . '%']);
+            $max = max($max, (int)$q->fetchColumn());
+        }
+        return $max;
+    };
+    $fresh = ordDB();   // sees what others have committed since this request's transaction began; $pdo sees this request's own numbers
+    for ($try = 0, $next = 0; $try < 5; $try++) {
+        $next = max($next, $last($pdo), $last($fresh)) + 1;
         try {
             $pdo->prepare("UPDATE `" . ORD_T . "` SET `$col` = ? WHERE id = ? AND `$col` IS NULL")->execute([$pre . $next, $id]);
             return;
@@ -1757,30 +1924,37 @@ function ordUploadFile(PDO $pdo, array $me, array $body, string $kind): void {
     if ($isInv && $cur['invoice_mode'] !== 'manual') { $pdo->rollBack(); ordFail(409, 'The Tax Invoice of this order was generated by the portal, so it cannot be uploaded.'); }
     if (!$isInv && $cur['delivery_stage'] === 'delivered') { $pdo->rollBack(); ordFail(409, $isPod ? 'The Proof of Delivery has already been uploaded for this order.' : 'Delivery has already been confirmed, so the payment receipt can no longer be changed.'); }
     $old = null;
-    $q = $pdo->prepare("SELECT stored_name FROM `" . ORD_T_FILE . "` WHERE order_id = ? AND kind = 'payment'");
-    $q->execute([$id]);
-    $have = $q->fetchColumn();
-    if ($isPod && ORD_RECEIPT_REQUIRED && $have === false) { $pdo->rollBack(); ordFail(409, 'Upload the payment receipt first - the Proof of Delivery comes after it.'); }
-    if ($isPod && ($cur['pay_status'] ?? '') !== 'confirmed' && ordPerms($pdo)['payment_step']) { $pdo->rollBack(); ordFail(409, 'Confirm the payment first (enter the UTR / transaction id) - the Proof of Delivery comes after it.'); }
+    $tata = !$isInv && ordTataFlow(ordItemsFor($pdo, [$id])[$id] ?? []);   // Tata Motors: Transit -> Proof of Delivery -> Confirm payment -> Payment receipt (completes the order)
+    $fileOf = function (string $k) use ($pdo, $id) {
+        $q = $pdo->prepare("SELECT stored_name FROM `" . ORD_T_FILE . "` WHERE order_id = ? AND kind = ?");
+        $q->execute([$id, $k]);
+        return $q->fetchColumn();
+    };
+    $haveRec = $fileOf('payment');
+    $havePod = $fileOf('pod');
+    if ($isPod && !$tata && ORD_RECEIPT_REQUIRED && $haveRec === false) { $pdo->rollBack(); ordFail(409, 'Upload the payment receipt first - the Proof of Delivery comes after it.'); }
+    if ($isPod && !$tata && ($cur['pay_status'] ?? '') !== 'confirmed' && ordPerms($pdo)['payment_step']) { $pdo->rollBack(); ordFail(409, 'Confirm the payment first (enter the UTR / transaction id) - the Proof of Delivery comes after it.'); }
+    if ($kind === 'payment' && $tata && $havePod === false) { $pdo->rollBack(); ordFail(409, 'Upload the Proof of Delivery first - on this order the payment receipt comes after it.'); }
+    if ($kind === 'payment' && $tata && !ordPayOk($pdo, $cur)) { $pdo->rollBack(); ordFail(409, 'Confirm the payment first (enter the UTR / transaction id) - on this order the payment receipt comes after it.'); }
+    $haveThis = $isPod ? $havePod : $haveRec;
     if ($isInv) {   // a new invoice replaces the earlier one
-        $q = $pdo->prepare("SELECT stored_name FROM `" . ORD_T_FILE . "` WHERE order_id = ? AND kind = 'invoice'");
-        $q->execute([$id]);
-        $have = $q->fetchColumn();
+        $haveThis = $fileOf('invoice');
         // a completed (delivered) order keeps its Tax Invoice as it is: the first invoice can still be added if there is none, but an uploaded one is no longer replaced
-        if ($have !== false && $cur['delivery_stage'] === 'delivered') { $pdo->rollBack(); ordFail(409, 'This order is completed (delivery confirmed), so its Tax Invoice can no longer be changed.'); }
+        if ($haveThis !== false && $cur['delivery_stage'] === 'delivered') { $pdo->rollBack(); ordFail(409, 'This order is completed (delivery confirmed), so its Tax Invoice can no longer be changed.'); }
     }
-    if (!$isPod && $have !== false) $old = (string)$have;   // a new receipt / invoice replaces the earlier one
+    if ((!$isPod || $tata) && $haveThis !== false) $old = (string)$haveThis;   // a new receipt / invoice replaces the earlier one (so does a new Proof of Delivery on the Tata flow, where it does not complete the order)
     $stored = bin2hex(random_bytes(16)) . '.' . $ext;
     if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $stored)) { $pdo->rollBack(); ordFail(500, 'Could not save the file on the server. Please contact the administrator.'); }
     try {
         if ($old !== null) $pdo->prepare("DELETE FROM `" . ORD_T_FILE . "` WHERE order_id = ? AND kind = ?")->execute([$id, $kind]);
         $pdo->prepare("INSERT INTO `" . ORD_T_FILE . "` (order_id, kind, orig_name, stored_name, mime, size, uploaded_by, uploaded_by_name, created_at) VALUES (?,?,?,?,?,?,?,?,NOW())")
             ->execute([$id, $kind, $orig, $stored, $types[$ext], $size, $me['username'], $me['label']]);
-        if ($isPod) $pdo->prepare("UPDATE `" . ORD_T . "` SET delivery_stage='delivered', updated_at=NOW() WHERE id=?")->execute([$id]);
-        else        $pdo->prepare("UPDATE `" . ORD_T . "` SET updated_at=NOW() WHERE id=?")->execute([$id]);
+        if ($isPod && !$tata) $pdo->prepare("UPDATE `" . ORD_T . "` SET delivery_stage='delivered', updated_at=NOW() WHERE id=?")->execute([$id]);
+        else                  $pdo->prepare("UPDATE `" . ORD_T . "` SET updated_at=NOW() WHERE id=?")->execute([$id]);
         ordHealStages($pdo, $id);
         ordLogEvent($pdo, $id, $isPod ? 'pod_uploaded' : ($isInv ? 'invoice_uploaded' : 'receipt_uploaded'), 'approved', 'approved', $me, $orig);
-        if ($isPod) ordLogEvent($pdo, $id, 'delivered', 'approved', 'approved', ['username' => 'system', 'label' => 'System', 'kind' => 'admin']);
+        if ($isPod && !$tata) ordLogEvent($pdo, $id, 'delivered', 'approved', 'approved', ['username' => 'system', 'label' => 'System', 'kind' => 'admin']);
+        if ($tata && !$isInv) ordTataFinish($pdo, $id);   // the Proof of Delivery, the confirmed payment and the receipt are all there: Delivery confirmed
         $pdo->commit();
     } catch (Exception $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
@@ -1794,23 +1968,57 @@ function ordUploadFile(PDO $pdo, array $me, array $body, string $kind): void {
     $o['invoice_file'] = ordFileInfo($pdo, $id, 'invoice');
     ordOut(['order' => $o]);
 }
-/** The Confirm payment step (after Transit): the Rohan Energy super admin, or a Rohan Energy Zone / Regional Officer who can see the order.
- *  Confirm needs the UTR / transaction id; reject needs a reason (no UTR). A rejected payment can be confirmed later; a confirmed one is final.
- *  The Proof of Delivery (and so Delivery Confirmed) comes only after the payment is confirmed. */
-function ordPayDecide(PDO $pdo, array $me, array $body, bool $confirm): void {
+/** The amount the outlet pays for an approved order: the total of its Tax Invoice, rounded to whole rupees as the invoice is (salesorder.js money_ - keep the two in step).
+ *  HP DEF + TATA on one order: the two invoices added. Null while a line has no rate. */
+function ordPayTotal(array $o): ?float {
+    $items = $o['items'] ?? [];
+    if (!$items) return null;
+    $parts = !empty($o['split'])
+        ? [[array_filter($items, fn($i) => !empty($i['direct'])), $o['invoice_edits'] ?? null, true],
+           [array_filter($items, fn($i) => empty($i['direct'])), $o['invoice_edits2'] ?? null, false]]
+        : [[$items, $o['invoice_edits'] ?? null, !empty($o['direct'])]];
+    $sum = 0.0;
+    foreach ($parts as [$lines, $edits, $direct]) {
+        // same state as Rohan Energy (Chhattisgarh, GST code 22): CGST + SGST, otherwise IGST (on the older orders the two can differ by a paisa)
+        $buyer = is_array($edits) && array_key_exists('buyer_gstin', $edits) ? (string)$edits['buyer_gstin'] : null;
+        $gstin = $buyer ?? ($direct ? (string)($o['outlet_gstin'] ?? '') : ((string)($o['invoice_gstin'] ?? '') ?: (string)($o['outlet_gstin'] ?? '')));
+        $og = trim((string)($o['outlet_gstin'] ?? ''));
+        if ($buyer !== null && preg_match('/^\d{2}/', $buyer)) $intra = substr($buyer, 0, 2) === '22';
+        elseif (preg_match('/^\d{2}/', $og)) $intra = substr($og, 0, 2) === '22';
+        elseif (!empty($o['state'])) $intra = $o['state'] === 'Chhattisgarh';
+        else $intra = str_starts_with($gstin, '22');
+        $total = 0.0; $groups = [];   // in paise
+        foreach ($lines as $i) {
+            if (empty($i['rate']) || $i['rate'] <= 0) return null;
+            $rate = (float)$i['rate']; $gst = isset($i['gst']) ? (float)$i['gst'] : ORD_GST_DEFAULT;
+            $qty = isset($i['paid']) ? (int)$i['paid'] : (int)$i['ea'];
+            if (!empty($o['px'])) { $total += round(round($rate * (1 + $gst / 100), 2) * 100) * $qty; continue; }   // DLP x quantity
+            $groups[(string)$gst] = ($groups[(string)$gst] ?? 0) + round($rate * $qty * 100);
+        }
+        foreach ($groups as $g => $taxable) $total += $taxable + ($intra ? 2 * round($taxable * (float)$g / 200) : round($taxable * (float)$g / 100));
+        $sum += round($total / 100);
+    }
+    return $sum > 0 ? $sum : null;
+}
+/** Rupees with Indian grouping (1,65,200 or 1,65,200.50). */
+function ordRs(float $n): string {
+    [$int, $dec] = explode('.', number_format($n, 2, '.', ''));
+    if (strlen($int) > 3) $int = preg_replace('/\B(?=(\d{2})+(?!\d))/', ',', substr($int, 0, -3)) . ',' . substr($int, -3);
+    return '₹' . $int . ($dec === '00' ? '' : '.' . $dec);
+}
+/** Who may act on the payment, and only while the step is switched on. */
+function ordPayMay(PDO $pdo, array $me): void {
     if (!($me['kind'] === 'rohan' || ($me['kind'] === 'admin' && empty($me['hsuper'])))) ordFail(403, 'Only the Super Admin or a Rohan Energy officer (Zone / Regional Officer) can confirm the payment.');
     if (!ordPerms($pdo)['payment_step']) ordFail(409, 'The payment confirmation step is switched off (Permissions).');
-    $id = (int)($body['id'] ?? 0);
-    $utr = ''; $reason = '';
-    if ($confirm) {
-        $utr = ordStr($body['utr'] ?? '', 60);
-        if ($utr === '') ordFail(422, 'Enter the UTR id or transaction id.');
-        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9\-_\/.]{5,39}$/', $utr)) ordFail(422, 'Enter a valid UTR id / transaction id (6 to 40 letters, digits, - _ / .).');
-    } else {
-        $reason = ordStr($body['reason'] ?? '', 500);
-        if ($reason === '') ordFail(422, 'Enter the reason for rejecting the payment.');
-        if (mb_strlen($reason) < 3) ordFail(422, 'The reason is too short.');
-    }
+}
+/** A part of the total is still to be received on this order (short paid, whether or not somebody already proceeded with it). */
+function ordPayDue(array $cur): bool {
+    return in_array($cur['pay_status'] ?? '', ['short', 'confirmed'], true) && isset($cur['pay_amount'], $cur['pay_total'])
+        && (float)$cur['pay_amount'] < (float)$cur['pay_total'] - 0.001;
+}
+/** The approved order whose payment is still open, locked (opens the transaction): [row, on the Tata flow].
+ *  $balance: the call takes the remaining amount of a short payment, which stays possible after proceeding and after delivery. */
+function ordPayOrder(PDO $pdo, array $me, int $id, bool $balance = false): array {
     $pdo->beginTransaction();
     $st = $pdo->prepare("SELECT * FROM `" . ORD_T . "` WHERE id = ? FOR UPDATE");
     $st->execute([$id]);
@@ -1821,20 +2029,98 @@ function ordPayDecide(PDO $pdo, array $me, array $body, bool $confirm): void {
     }
     if (!$cur) { $pdo->rollBack(); ordFail(404, 'Order not found.'); }
     if ($cur['status'] !== 'approved') { $pdo->rollBack(); ordFail(409, 'The payment can only be confirmed after the order is approved.'); }
-    if ($cur['delivery_stage'] === 'delivered') { $pdo->rollBack(); ordFail(409, 'This order is completed (delivery confirmed).'); }
-    if (($cur['pay_status'] ?? '') === 'confirmed') { $pdo->rollBack(); ordFail(409, 'The payment of this order is already confirmed.'); }
-    if (!$confirm && ($cur['pay_status'] ?? '') === 'rejected') { $pdo->rollBack(); ordFail(409, 'The payment of this order is already rejected. Confirm it once it has been made.'); }
+    $rest = $balance && ordPayDue($cur);
+    if (!$rest && $cur['delivery_stage'] === 'delivered') { $pdo->rollBack(); ordFail(409, 'This order is completed (delivery confirmed).'); }
+    if (!$rest && ($cur['pay_status'] ?? '') === 'confirmed') { $pdo->rollBack(); ordFail(409, 'The payment of this order is already confirmed.'); }
+    $tata = ordTataFlow(ordItemsFor($pdo, [$id])[$id] ?? []);   // Tata Motors: the payment is confirmed after the Proof of Delivery
+    if ($tata) {
+        $pd = $pdo->prepare("SELECT COUNT(*) FROM `" . ORD_T_FILE . "` WHERE order_id = ? AND kind = 'pod'");
+        $pd->execute([$id]);
+        if (!(int)$pd->fetchColumn()) { $pdo->rollBack(); ordFail(409, 'Upload the Proof of Delivery first - on this order the payment is confirmed after it.'); }
+    }
     ordHealStages($pdo, $id);
-    $pdo->prepare("UPDATE `" . ORD_T . "` SET pay_status = ?, pay_utr = ?, pay_reason = ?, pay_by = ?, pay_by_name = ?, pay_at = NOW(), updated_at = NOW() WHERE id = ?")
-        ->execute([$confirm ? 'confirmed' : 'rejected', $confirm ? $utr : null, $confirm ? null : $reason, $me['username'], $me['label'], $id]);
-    ordLogEvent($pdo, $id, $confirm ? 'payment_confirmed' : 'payment_rejected', 'approved', 'approved', $me, $confirm ? $utr : $reason);
-    $pdo->commit();
+    return [$cur, $tata];
+}
+/** The order as it is now, after a payment action. */
+function ordPayReply(PDO $pdo, array $me, int $id): void {
     $o = ordLoad($pdo, $me, $id);
     $o['events']  = ordEvents($pdo, $id);
     $o['pod']     = ordFileInfo($pdo, $id, 'pod');
     $o['receipt'] = ordFileInfo($pdo, $id, 'payment');
     $o['invoice_file'] = ordFileInfo($pdo, $id, 'invoice');
     ordOut(['order' => $o]);
+}
+/** Rohan officers: confirm (or reject) the payment of an approved order - the step after Transit. The Super Admin, Zone Officers and Regional Officers of Rohan Energy.
+ *  Confirm needs the UTR / transaction id and the amount paid; reject needs a reason. Less than the order's total is a SHORT payment: the order is marked and waits
+ *  until somebody proceeds with a reason (ordPayProceed), or the rest is paid. A rejected payment can be confirmed later.
+ *  On a short payment each further confirm is ONE MORE payment (its own UTR), added to what is already paid and never more than what remains - also after
+ *  proceeding and after delivery. A payment in full is final.
+ *  The Proof of Delivery (and so Delivery Confirmed) comes only after the payment is confirmed. */
+function ordPayDecide(PDO $pdo, array $me, array $body, bool $confirm): void {
+    ordPayMay($pdo, $me);
+    $id = (int)($body['id'] ?? 0);
+    $utr = ''; $reason = ''; $raw = '';
+    if ($confirm) {
+        $utr = ordStr($body['utr'] ?? '', 60);
+        if ($utr === '') ordFail(422, 'Enter the UTR id or transaction id.');
+        if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9\-_\/.]{5,39}$/', $utr)) ordFail(422, 'Enter a valid UTR id / transaction id (6 to 40 letters, digits, - _ / .).');
+        $raw = ordStr($body['amount'] ?? '', 20);
+    } else {
+        $reason = ordStr($body['reason'] ?? '', 500);
+        if ($reason === '') ordFail(422, 'Enter the reason for rejecting the payment.');
+        if (mb_strlen($reason) < 3) ordFail(422, 'The reason is too short.');
+    }
+    [$cur, $tata] = ordPayOrder($pdo, $me, $id, $confirm);
+    $was = (string)($cur['pay_status'] ?? '');
+    $prior = ordPayDue($cur) ? (float)$cur['pay_amount'] : 0.0;   // already received on a short payment
+    if (!$confirm && $was === 'rejected') { $pdo->rollBack(); ordFail(409, 'The payment of this order is already rejected. Confirm it once it has been made.'); }
+    if (!$confirm && $was === 'short') { $pdo->rollBack(); ordFail(409, 'A part of the payment is recorded on this order. Enter the remaining amount, or proceed with a reason.'); }
+    $amount = null; $total = null; $paid = null; $short = false;
+    if ($confirm) {
+        $o = ordLoad($pdo, $me, $id);
+        $total = $o['pay_total'] ?? null;   // null (an order without prices): the amount cannot be checked and is not asked for
+        if ($total === null && $prior > 0) $total = (float)$cur['pay_total'];
+        $due = $total === null ? null : round($total - $prior, 2);
+        $bad = null;
+        if ($raw === '') { if ($total !== null) $bad = 'Enter the amount paid.'; }
+        elseif (!preg_match('/^\d{1,12}(\.\d{1,2})?$/', $raw)) $bad = 'Enter the amount paid in numbers only (up to 2 decimals).';
+        else {
+            $amount = (float)$raw;
+            if ($amount <= 0) $bad = 'The amount paid must be more than 0. If nothing was received, reject the payment.';
+            elseif ($due !== null && $amount > $due + 0.001) $bad = 'The amount paid cannot be more than the ' . ($prior > 0 ? 'remaining' : 'total') . ' amount (' . ordRs($due) . ').';
+        }
+        if ($bad !== null) { $pdo->rollBack(); ordFail(422, $bad); }
+        $paid = $amount === null ? null : round($prior + $amount, 2);
+        $short = $paid !== null && $total !== null && $paid < $total - 0.001;
+    }
+    // a short payment somebody already proceeded with stays open for the next steps while the rest comes in
+    $status = !$confirm ? 'rejected' : ($short && $was !== 'confirmed' ? 'short' : 'confirmed');
+    $keep = $prior > 0 ? '' : ', pay_short_reason = NULL, pay_short_by = NULL, pay_short_at = NULL';   // the reason for proceeding stays on record
+    $pdo->prepare("UPDATE `" . ORD_T . "` SET pay_status = ?, pay_utr = ?, pay_reason = ?, pay_amount = ?, pay_total = ?$keep,
+                   pay_by = ?, pay_by_name = ?, pay_at = NOW(), updated_at = NOW() WHERE id = ?")
+        ->execute([$status, $confirm ? $utr : null, $confirm ? null : $reason, $paid, $total, $me['username'], $me['label'], $id]);
+    if ($prior > 0) ordLogEvent($pdo, $id, 'payment_balance', 'approved', 'approved', $me, 'UTR ' . $utr . ' · Received ' . ordRs($amount) . ' · Total paid ' . ordRs($paid) . ' of ' . ordRs($total) . ($short ? ' (remaining ' . ordRs($total - $paid) . ')' : ' (paid in full)'));
+    elseif ($short) ordLogEvent($pdo, $id, 'payment_short', 'approved', 'approved', $me, 'UTR ' . $utr . ' · Amount paid ' . ordRs($paid) . ' of ' . ordRs($total) . ' (remaining ' . ordRs($total - $paid) . ')');
+    else ordLogEvent($pdo, $id, $confirm ? 'payment_confirmed' : 'payment_rejected', 'approved', 'approved', $me, $confirm ? $utr : $reason);
+    if ($tata && $status === 'confirmed') ordTataFinish($pdo, $id);   // an order whose receipt was uploaded before this flow existed completes here
+    $pdo->commit();
+    ordPayReply($pdo, $me, $id);
+}
+/** Carry on with a short payment: a reason is required, then the next steps open. The order stays marked as short paid. */
+function ordPayProceed(PDO $pdo, array $me, array $body): void {
+    ordPayMay($pdo, $me);
+    $id = (int)($body['id'] ?? 0);
+    $reason = ordStr($body['reason'] ?? '', 500);
+    if ($reason === '') ordFail(422, 'Enter the reason for proceeding with a short payment.');
+    if (mb_strlen($reason) < 3) ordFail(422, 'The reason is too short.');
+    [$cur, $tata] = ordPayOrder($pdo, $me, $id);
+    if (($cur['pay_status'] ?? '') !== 'short') { $pdo->rollBack(); ordFail(409, 'There is no short payment waiting on this order.'); }
+    $pdo->prepare("UPDATE `" . ORD_T . "` SET pay_status = 'confirmed', pay_short_reason = ?, pay_short_by = ?, pay_short_at = NOW(), updated_at = NOW() WHERE id = ?")
+        ->execute([$reason, $me['label'], $id]);
+    ordLogEvent($pdo, $id, 'payment_proceeded', 'approved', 'approved', $me, $reason);
+    if ($tata) ordTataFinish($pdo, $id);
+    $pdo->commit();
+    ordPayReply($pdo, $me, $id);
 }
 /** Rohan officers: correct the content of the auto-generated Tax Invoice of an approved order placed by HPCL.
  *  Not recorded in the status history. The whole set of corrections is sent each time (only the fields that differ from the generated invoice); an empty set puts the invoice back as generated.
@@ -1865,14 +2151,18 @@ function ordEditInvoice(PDO $pdo, array $me, array $body): void {
         }
         $new[$k] = $v;
     }
-    $names = array_column($o['items'], 'item');
-    $its = is_array($in['items'] ?? null) ? $in['items'] : [];
+    $tata = $o['split'] && ($body['part'] ?? '') === 'tata';   // a split order has two invoices, each with its own corrections
+    $col = $tata ? 'invoice_edits2' : 'invoice_edits';
+    $names = array_column(($o['split'] ? ordPart($o, $tata) : $o)['items'], 'item');
+    // the rate and GST % of a line are the ones of the order: the Tax Invoice can no longer be given other rates (any such correction made earlier is dropped when the invoice is saved again)
+    if (!empty($in['items'])) { http_response_code(422); echo json_encode(['ok' => false, 'error' => 'The rate and GST % of the Tax Invoice cannot be edited.']); exit; }
+    $its = [];
     foreach ($its as $name => $l) {
         if (!in_array((string)$name, $names, true) || !is_array($l)) { $err['items'] = 'Unknown item "' . $name . '".'; continue; }
         $row = [];
         if (isset($l['rate'])) {
             if (!is_numeric($l['rate']) || (float)$l['rate'] <= 0 || (float)$l['rate'] > ORD_MAX_RATE) $err["rate:$name"] = 'Enter a rate between 0.01 and ' . number_format(ORD_MAX_RATE) . '.';
-            else $row['rate'] = round((float)$l['rate'], 2);
+            else $row['rate'] = round((float)$l['rate'], 4);
         }
         if (isset($l['gst'])) {
             if (!is_numeric($l['gst']) || (float)$l['gst'] < 0 || (float)$l['gst'] > 100) $err["gst:$name"] = 'Enter a GST % between 0 and 100.';
@@ -1882,9 +2172,9 @@ function ordEditInvoice(PDO $pdo, array $me, array $body): void {
     }
     if ($err) { http_response_code(422); echo json_encode(['ok' => false, 'error' => 'Please correct the highlighted fields.', 'fields' => $err]); exit; }
 
-    if (($o['invoice_edits'] ?? []) == $new) ordOut(['order' => $o]);   // nothing changed (12 and 12.0 count as equal)
+    if (($o[$col] ?? []) == $new) ordOut(['order' => $o]);   // nothing changed (12 and 12.0 count as equal)
     // the corrections are kept on the order only; they are deliberately not written to the status history
-    $pdo->prepare("UPDATE `" . ORD_T . "` SET invoice_edits = ?, updated_at = NOW() WHERE id = ? AND status = 'approved'")
+    $pdo->prepare("UPDATE `" . ORD_T . "` SET `$col` = ?, updated_at = NOW() WHERE id = ? AND status = 'approved'")
         ->execute([$new ? json_encode($new, JSON_UNESCAPED_UNICODE) : null, $id]);
     ordOut(['order' => ordLoad($pdo, $me, $id)]);
 }
@@ -2051,6 +2341,11 @@ function ordSapList(PDO $pdo, array $me): void {
     $rows = $st->fetchAll();
     if (($_GET['pick'] ?? '') === '1') ordOut(['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages, 'per' => ORD_SAP_PAGE]);   // the picker at the bottom of New Order needs the rows only
 
+    // what the filters leave: its states / regions / districts (the cards above the list follow the filters)
+    $st = $pdo->prepare("SELECT COUNT(DISTINCT NULLIF(state, '')), COUNT(DISTINCT NULLIF(ro, '')), COUNT(DISTINCT CASE WHEN district NOT IN ('', '(Empty)') THEN LOWER(district) END) FROM `" . ORD_T_OUT . "` WHERE $w");
+    $st->execute($params);
+    $fc = $st->fetch(PDO::FETCH_NUM);
+    $found = ['total' => $total, 'states' => (int)$fc[0], 'regions' => (int)$fc[1], 'districts' => (int)$fc[2]];
     // everything this user can see (not narrowed by the filters): the regions with their outlet counts, and the districts of each region
     $st = $pdo->prepare("SELECT ro, sheet_zone, zone, state, COUNT(*) c FROM `" . ORD_T_OUT . "` WHERE $scope GROUP BY ro, sheet_zone, zone, state ORDER BY sheet_zone, ro");
     $st->execute($sp);
@@ -2072,7 +2367,7 @@ function ordSapList(PDO $pdo, array $me): void {
 
     ordOut([
         'rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages, 'per' => ORD_SAP_PAGE,
-        'can_edit' => $acc['edit'],
+        'can_edit' => $acc['edit'], 'found' => $found,
         'scope' => ['total' => $all, 'regions' => $regions, 'districts' => (object)$districts, 'districts_n' => count($names)],
         'edit_regions' => $acc['edit'] ? array_values(array_filter(array_map('ordRegionInfo', $acc['regions']))) : [],
     ]);
@@ -2266,6 +2561,7 @@ function ordSapImport(PDO $pdo, array $me, array $body): void {
     $doAdd = !empty($body['add']); $doUpd = !empty($body['update']);
     $doRem = !empty($body['remove']);   // "replace the list": the outlets that are not in the sheet are removed (Super Admin only; the sheet must be sent whole)
     if ($doRem) {
+        if (portalNoDelete()) ordFail(403, NO_DELETE_MSG);
         if ($me['kind'] !== 'admin') ordFail(403, 'Only the Super Admin can remove outlets with an upload.');
         if ((int)($body['remove_n'] ?? -1) !== count($plan['missing'])) ordFail(409, 'The list is not the same as when you reviewed the sheet (' . count($plan['missing']) . ' outlets would be removed now). Please choose the file again.');
     }
@@ -2315,7 +2611,7 @@ function ordChangeLog(PDO $pdo, array $me): void {
     $area = (string)($_GET['area'] ?? '');
     if (!isset(CHG_AREAS[$area])) ordFail(400, 'Unknown page.');
     $page = max(1, (int)($_GET['page'] ?? 1)); $q = trim((string)($_GET['q'] ?? ''));
-    if ($area === 'foc' && $me['kind'] !== 'admin') ordFail(403, 'The FOC page is only for the super admin.');
+    if ($area === 'foc' && !ordMayEditFoc($pdo, $me)) ordFail(403, 'The change log of the FOC page is for those who may edit it.');
     if ($area !== 'sap') ordOut(['area' => $area] + chgFetch($pdo, $area, $page, mb_substr($q, 0, 80)));
 
     // SAP Numbers: the history table of the page, limited to the SAP numbers this user can see
@@ -2350,7 +2646,7 @@ function ordChangeLog(PDO $pdo, array $me): void {
 /** Name, role, organisation and contact of the signed-in user (top bar of every page). An outlet login has the outlet's phone number only. */
 function ordMeInfo(PDO $pdo, array $me): array {
     $org = !empty($me['outlet']) || $me['kind'] === 'hpcl' ? 'hpcl' : ($me['kind'] === 'rohan' ? 'rohan' : (!empty($me['hsuper']) ? 'hpcl' : 'rohan'));
-    $lvl = !empty($me['outlet']) ? 'Retail Outlet' : ($me['kind'] === 'admin' ? 'Super Admin' : (($me['level'] ?? 'zone') === 'regional' ? 'Regional Officer (RO)' : 'Zone Officer'));
+    $lvl = !empty($me['outlet']) ? 'Retail Outlet' : ($me['kind'] === 'admin' ? (portalNoDelete() ? 'Admin' : 'Super Admin') : (($me['level'] ?? 'zone') === 'regional' ? 'Regional Officer (RO)' : 'Zone Officer'));
     if (!empty($me['outlet'])) {
         $p = ordOutletProfile($pdo, (string)$me['sap_code']);
         return ['email' => '', 'mobile' => (string)($p['phone'] ?? ''), 'org' => $org, 'org_name' => 'HPCL', 'role_name' => $lvl];
@@ -2461,7 +2757,7 @@ function ordSuperiors(PDO $pdo, array $me): void {
         if ($zs && $zone !== "" && !in_array($zone, $zs, true)) continue;
         $zn = [];
         foreach ($zs as $z) foreach (ORD_SHEET_ZONES as $sn => $d) if ($d['zone'] === $z) $zn[] = $sn;
-        $buckets[$org]['sa'][] = $mk(['name' => (string)($u['label'] ?? $n), 'email' => (string)($u['email'] ?? ""), 'mobile' => (string)($u['mobile'] ?? "")], $org, 'Super Admin',
+        $buckets[$org]['sa'][] = $mk(['name' => (string)($u['label'] ?? $n), 'email' => (string)($u['email'] ?? ""), 'mobile' => (string)($u['mobile'] ?? "")], $org, isAdminNoDelete($u) ? 'Admin' : 'Super Admin',
             $zn ? implode(', ', array_values(array_unique($zn))) : 'All zones', $creator !== "" && (string)$n === $creator);
     }
     $chains = [];
@@ -2569,7 +2865,7 @@ function ordRoReportOrders(PDO $pdo, array $ids, bool $hideInv = false): array {
     foreach (array_chunk(array_values($ids), 400) as $chunk) {
         $ph = implode(',', array_fill(0, count($chunk), '?'));
         $st = $pdo->prepare("SELECT id, order_ref, status, delivery_stage, doc_type, order_date, zone, state, ro, ro_code, outlet, district, sales_area, outlet_address, outlet_gstin,
-                                    total_ea, total_vol, created_by_name, created_at, submitted_at, decided_by_name, decided_at, review_comment, remarks, voucher_no, invoice_no, invoice_mode, inv_flag, invoice_edits
+                                    total_ea, total_vol, created_by_name, created_at, submitted_at, decided_by_name, decided_at, review_comment, remarks, voucher_no, invoice_no, invoice_mode, inv_flag, invoice_edits, voucher_no2, invoice_no2, invoice_edits2, px
                              FROM `" . ORD_T . "` WHERE id IN ($ph)");
         $st->execute($chunk);
         $rows = $st->fetchAll();
@@ -2588,11 +2884,14 @@ function ordRoReportOrders(PDO $pdo, array $ids, bool $hideInv = false): array {
             $taxInv = ($isInv || !empty($r['inv_flag'])) && !$hideInv;   // hidden from HPCL users while the super admin has not allowed them the Tax Invoice
             $ie = ($r['invoice_edits'] ?? '') !== '' ? json_decode((string)$r['invoice_edits'], true) : null;
             $ie = is_array($ie) ? $ie : [];
+            $ie2 = ($r['invoice_edits2'] ?? '') !== '' ? json_decode((string)$r['invoice_edits2'], true) : null;
+            if (is_array($ie2['items'] ?? null)) $ie['items'] = ($ie['items'] ?? []) + $ie2['items'];   // the two halves hold different products
+            $split = !empty($r['voucher_no2']) && ordMixed($items[$id] ?? []);
             $stage = $r['status'] === 'pending' ? 'pending' : ($r['status'] === 'rejected' ? 'rejected' : ($r['delivery_stage'] === 'delivered' ? 'completed' : 'transit'));
             $lines = []; $taxable = 0.0; $gstAmt = 0.0; $est = false; $missing = false;
             foreach ($items[$id] ?? [] as $i) {
                 $rate = isset($i['rate']) ? (float)$i['rate'] : null; $gst = isset($i['gst']) ? (float)$i['gst'] : null; $lineEst = false;
-                $ed = $ie['items'][$i['item']] ?? null;
+                $ed = null;   // (rate corrections of an invoice are no longer made or used: the rate is the order's)
                 if (is_array($ed) && isset($ed['rate']) && is_numeric($ed['rate'])) $rate = (float)$ed['rate'];
                 if (is_array($ed) && isset($ed['gst']) && is_numeric($ed['gst'])) $gst = (float)$ed['gst'];
                 if ($rate === null) {   // not fixed yet: the current list price
@@ -2600,8 +2899,15 @@ function ordRoReportOrders(PDO $pdo, array $ids, bool $hideInv = false): array {
                     if ($p && $p['rate'] > 0) { $rate = (float)$p['rate']; $gst = (float)$p['gst']; $lineEst = true; }
                 }
                 if ($rate !== null && $gst === null) $gst = ORD_GST_DEFAULT;
-                $amt = $rate !== null ? round($rate * (isset($i['paid']) ? (int)$i['paid'] : (int)$i['ea']), 2) : null;   // the FOC EA are not billed
-                $gAmt = $amt !== null ? round($amt * $gst / 100, 2) : null;
+                $qty = isset($i['paid']) ? (int)$i['paid'] : (int)$i['ea'];   // the FOC EA are not billed
+                if ($rate !== null && !empty($r['px'])) {   // billed from the DLP, as the Sales Order / Tax Invoice are: DLP x quantity is the line total, the GST is the part of it
+                    $gross = round(round($rate * (1 + $gst / 100), 2) * $qty, 2);
+                    $amt = round($gross / (1 + $gst / 100), 2);
+                    $gAmt = round($gross - $amt, 2);
+                } else {
+                    $amt = $rate !== null ? round($rate * $qty, 2) : null;
+                    $gAmt = $amt !== null ? round($amt * $gst / 100, 2) : null;
+                }
                 if ($amt === null) $missing = true; else { $taxable += $amt; $gstAmt += $gAmt; }
                 if ($lineEst) $est = true;
                 $lines[] = ['item' => (string)$i['item'], 'ea' => (int)$i['ea'], 'vol' => (int)$i['vol'], 'foc' => (int)($i['foc_eff'] ?? 0), 'paid' => isset($i['paid']) ? (int)$i['paid'] : null, 'rate' => $rate, 'gst' => $gst, 'amount' => $amt, 'gst_amount' => $gAmt, 'est' => $lineEst];
@@ -2619,7 +2925,7 @@ function ordRoReportOrders(PDO $pdo, array $ids, bool $hideInv = false): array {
                 'items' => $lines, 'ea' => (int)$r['total_ea'], 'litres' => (int)$r['total_vol'],
                 'taxable' => $missing && !$lines ? 0.0 : round($taxable, 2), 'gst_amount' => round($gstAmt, 2), 'total' => round($taxable + $gstAmt, 2),
                 'est' => $est, 'unpriced' => $missing,
-                'so_no' => (string)($r['voucher_no'] ?? ''), 'inv_no' => $hideInv ? '' : (string)($r['invoice_no'] ?? ''), 'tax_inv' => $taxInv, 'inv_mode' => $taxInv ? ($manual ? 'Uploaded' : 'Generated') : '', 'inv_date' => $invDate,
+                'split' => $split, 'so_no' => implode(', ', array_filter([(string)($r['voucher_no'] ?? ''), (string)($r['voucher_no2'] ?? '')])), 'inv_no' => $hideInv ? '' : implode(', ', array_filter([(string)($r['invoice_no'] ?? ''), (string)($r['invoice_no2'] ?? '')])), 'tax_inv' => $taxInv, 'inv_mode' => $taxInv ? ($manual ? 'Uploaded' : 'Generated') : '', 'inv_date' => $invDate,
                 'receipt_at' => (string)($files[$id]['payment'] ?? ''), 'dispatch_at' => (string)($events[$id]['transit'] ?? ''),
                 'pod_at' => (string)($files[$id]['pod'] ?? ''), 'delivered_at' => (string)($events[$id]['delivered'] ?? ($r['status'] === 'approved' && $r['delivery_stage'] === 'delivered' ? ($files[$id]['pod'] ?? '') : '')),
             ];
@@ -2911,6 +3217,8 @@ function ordSave(PDO $pdo, array $me, array $body): void {
     }
     // a super admin made for some states places orders only for the SAP numbers of those states (his own orders; he still corrects other people's pending orders wherever they are)
     if (!empty($me['ast']) && ($adminOwn || ($isHp && !empty($me['hsuper'])))) $vme['sapStates'] = array_values($me['ast']);
+    // placing (a new order, or the placer's own draft / rejected / pending order): the Rate + GST % and the FOC of each line may be typed, where this user is allowed to (blank = price list / FOC list)
+    if (ordMayRateFoc($pdo, $me) && ($adminOwn || $me['kind'] !== 'admin' || $isHp)) { $vme['ratesOpt'] = true; $vme['focOpt'] = true; }
     $submit = !empty($body['submit']) && ($me['kind'] === 'rohan' || $adminOwn || $isHp);
 
     // Mobile app: client_ref = one id per order form. A NEW order saved again with the same client_ref (a double tap, or a retry after the
@@ -2936,17 +3244,21 @@ function ordSave(PDO $pdo, array $me, array $body): void {
         $byHpclOrder = $cur['doc_type'] === 'invoice';
         // An order placed by HPCL has no minimum quantity, and the super admin who corrects it also sets the rate and GST % of each line.
         if ($me['kind'] === 'admin' && !$isHp && $byHpclOrder) { $vme['byHpcl'] = true; $vme['rates'] = true; }
-        if ($me['kind'] === 'admin' && !$isHp) $vme['focEdit'] = true;   // the Edit form of the Rohan super admin has a FOC column
+        if ($me['kind'] === 'admin' && !$isHp) {   // the Rohan super admin correcting a pending order (Rohan- or HPCL-placed): quantity, FOC, rate and GST % of every line
+            $vme['focEdit'] = true;
+            if (!$adminOwn) $vme['rates'] = true;
+        }
         // A pending order stays pending after an edit, so it is checked as strictly as a submission.
         // (ordValidate ends the request on errors; the open transaction is then rolled back by PDO.)
         // The order date is today's date when the order is created. Only the Rohan super admin, on an order of his own, may set another date; for everybody else it is never edited.
         if (!$adminOwn || ordStr($body['date'] ?? '', 10) === '') $body['date'] = substr((string)$cur['order_date'], 0, 10);
         $data = ordValidate($pdo, $body, $vme, $submit || $from === 'pending');
+        if ($from === 'pending' && ordMixed(ordFlagDirect($pdo, $data['items']))) { $pdo->rollBack(); ordFail(422, 'An order holds HP DEF or Tata Motors items, not both. Keep one brand in this order and place the other brand as a new order.'); }
         $pdo->prepare("UPDATE `" . ORD_T . "` SET order_date=?, state=?, ro=?, ro_code=?, outlet=?, district=?, sales_area=?, outlet_address=?, outlet_phone=?, outlet_pincode=?, outlet_gstin=?, outlet_pan=?, invoice_name=?, invoice_address=?, invoice_state=?, invoice_pan=?, invoice_gstin=?, remarks=?, total_ea=?, total_vol=?, updated_at=? WHERE id=?")
             ->execute([$data['order_date'], $data['state'], $data['ro'], $data['ro_code'], $data['outlet'], $data['district'], $data['sales_area'], ...array_values($data['detail']), $data['remarks'], $data['total_ea'], $data['total_vol'], $now, $id]);
         // What changed, kept as lines of "Label: old → new" for the order's history section.
         $oldItems = [];
-        $fmtRate = fn($r, $g) => $r === null ? '' : ' @ ₹' . number_format((float)$r, 2, '.', '') . ' + ' . rtrim(rtrim(number_format((float)$g, 2, '.', ''), '0'), '.') . '% GST';
+        $fmtRate = fn($r, $g) => $r === null ? '' : ' @ ₹' . (round((float)$r, 2) == round((float)$r, 4) ? number_format((float)$r, 2, '.', '') : number_format((float)$r, 4, '.', '')) . ' + ' . rtrim(rtrim(number_format((float)$g, 2, '.', ''), '0'), '.') . '% GST';
         foreach (ordItemsFor($pdo, [$id])[$id] ?? [] as $i) {
             $ofoc = (int)($i['foc_eff'] ?? 0); $opaid = isset($i['paid']) ? (int)$i['paid'] : (int)$i['ea'] - $ofoc;
             $oldItems[] = $i['item'] . ' × ' . $opaid . ' EA' . ($ofoc > 0 ? ' + ' . $ofoc . ' FOC' : '') . $fmtRate($i['rate'] ?? null, $i['gst'] ?? null);
@@ -2978,11 +3290,17 @@ function ordSave(PDO $pdo, array $me, array $body): void {
     }
 
     ordInsertItems($pdo, $id, $data['items']);
+    if (array_filter($data['items'], fn($i) => isset($i['rate']))) $pdo->prepare("UPDATE `" . ORD_T . "` SET px = 1 WHERE id = ? AND px = 0")->execute([$id]);   // rates saved now: billed from the DLP
 
-    if ($submit && $from !== 'pending') ordMoveToPending($pdo, $id, $from ?? 'draft', $me);
+    $id2 = null;
+    if ($submit && $from !== 'pending') {
+        $id2 = ordSplitMixed($pdo, $id, $me);   // HP DEF + Tata Motors in one form: two orders
+        ordMoveToPending($pdo, $id, $from ?? 'draft', $me);
+        if ($id2) ordMoveToPending($pdo, $id2, $from ?? 'draft', $me);
+    }
     $pdo->commit();
 
-    ordOut(['order' => ordLoad($pdo, $me, $id), 'submitted' => $submit]);
+    ordOut(['order' => ordLoad($pdo, $me, $id), 'submitted' => $submit] + ($id2 ? ['order2' => ordLoad($pdo, $me, $id2), 'split' => true] : []));
 }
 
 // ── mobile app: idempotent save (client_ref) ────────────────────────────────────────────────────────────────────────────
@@ -3150,7 +3468,7 @@ function ordInsertDraft(PDO $pdo, array $me, array $data, string $now, ?string $
     $pdo->prepare("INSERT INTO `" . ORD_T . "` (status, order_date, zone, state, ro, ro_code, outlet, district, sales_area, outlet_address, outlet_phone, outlet_pincode, outlet_gstin, outlet_pan, invoice_name, invoice_address, invoice_state, invoice_pan, invoice_gstin, remarks, total_ea, total_vol, created_by, created_by_name, created_at, updated_at) VALUES ('draft',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         ->execute([$data['order_date'], $data['zone'], $data['state'], $data['ro'], $data['ro_code'], $data['outlet'], $data['district'], $data['sales_area'], ...array_values($data['detail']), $data['remarks'], $data['total_ea'], $data['total_vol'], $me['username'], $me['label'], $now, $now]);
     $id = (int)$pdo->lastInsertId();
-    $pdo->prepare("UPDATE `" . ORD_T . "` SET order_ref = ?, placed_role = ?, doc_type = ? WHERE id = ?")
+    $pdo->prepare("UPDATE `" . ORD_T . "` SET order_ref = ?, placed_role = ?, doc_type = ?, px = 1 WHERE id = ?")
         ->execute([sprintf('RE-ORD-%06d', $id), ordPlacerRole($me), ($me['kind'] === 'hpcl' || !empty($me['hsuper'])) ? 'invoice' : 'so', $id]);   // an order placed by HPCL is an 'invoice' order (Sales Order + Tax Invoice)
     ordLogEvent($pdo, $id, 'created', null, 'draft', $me, $comment);
     return $id;
@@ -3159,6 +3477,40 @@ function ordInsertItems(PDO $pdo, int $id, array $items): void {
     $ins = $pdo->prepare("INSERT INTO `" . ORD_T_ITEMS . "` (order_id, item, ea, vol, rate, gst, foc, paid) VALUES (?,?,?,?,?,?,?,?)");
     // ea = paid + foc (the FOC is fixed on the line when it is saved); rate / GST % only when the super admin set them on an order placed by HPCL
     foreach ($items as $it) $ins->execute([$id, $it['item'], $it['ea'], $it['vol'], $it['rate'] ?? null, $it['gst'] ?? null, (int)($it['foc'] ?? 0), $it['paid'] ?? $it['ea']]);
+}
+
+/** The lines (['item' => name, ...]) with the 'direct' flag of their brand, as ordMixed() reads it. */
+function ordFlagDirect(PDO $pdo, array $lines): array {
+    $direct = array_flip(ordDirectNames($pdo));
+    return array_map(fn($l) => ['item' => $l['item'], 'direct' => isset($direct[$l['item']])], $lines);
+}
+/** An order holds HP DEF (sold straight to the outlet) OR Tata Motors goods (billed through the HPCL office), never both: each has its own approval, documents and delivery steps.
+ *  A form may still hold both brands (one go for the officer); when it is sent for approval this moves the Tata Motors lines of a mixed order into a NEW order that is a copy of
+ *  the header (same outlet, date, placer, remarks), the HP DEF lines stay in the first. Returns the new order's id, or null when the order was not mixed.
+ *  Call it inside the transaction, with the order still a draft / rejected one, and then send both for approval (ordMoveToPending). */
+function ordSplitMixed(PDO $pdo, int $id, array $me): ?int {
+    $items = ordItemsFor($pdo, [$id])[$id] ?? [];
+    if (!ordMixed($items)) return null;
+    $cols = $pdo->prepare("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?");
+    $cols->execute([ORD_T]);
+    $skip = ['id', 'order_ref', 'voucher_no', 'voucher_no2', 'invoice_no', 'invoice_no2', 'doc_token', 'doc_token2', 'invoice_edits', 'invoice_edits2'];   // numbers / tokens are given again when each order is approved
+    $use = array_values(array_diff($cols->fetchAll(PDO::FETCH_COLUMN), $skip));
+    $list = implode(',', array_map(fn($c) => "`$c`", $use));
+    $pdo->prepare("INSERT INTO `" . ORD_T . "` ($list) SELECT $list FROM `" . ORD_T . "` WHERE id = ?")->execute([$id]);
+    $new = (int)$pdo->lastInsertId();
+    $pdo->prepare("UPDATE `" . ORD_T . "` SET order_ref = ? WHERE id = ?")->execute([sprintf('RE-ORD-%06d', $new), $new]);
+    $tata = array_column(array_filter($items, fn($i) => empty($i['direct'])), 'item');
+    $mv = $pdo->prepare("UPDATE `" . ORD_T_ITEMS . "` SET order_id = ? WHERE order_id = ? AND item = ?");
+    foreach ($tata as $nm) $mv->execute([$new, $id, $nm]);
+    foreach ([$id, $new] as $oid)
+        $pdo->prepare("UPDATE `" . ORD_T . "` o SET total_ea = (SELECT COALESCE(SUM(ea), 0) FROM `" . ORD_T_ITEMS . "` i WHERE i.order_id = o.id), total_vol = (SELECT COALESCE(SUM(vol), 0) FROM `" . ORD_T_ITEMS . "` i WHERE i.order_id = o.id) WHERE o.id = ?")->execute([$oid]);
+    $st = $pdo->prepare("SELECT status, order_ref FROM `" . ORD_T . "` WHERE id = ?");
+    $st->execute([$id]);
+    $cur = $st->fetch();
+    $ref1 = $cur['order_ref'] ?: sprintf('RE-ORD-%06d', $id);
+    ordLogEvent($pdo, $new, 'created', null, 'draft', $me, 'Created with ' . $ref1 . ': the Tata Motors items of one order form are placed as a separate order.');
+    ordLogEvent($pdo, $id, 'edited', $cur['status'], $cur['status'], $me, 'The Tata Motors items were placed as a separate order, ' . sprintf('RE-ORD-%06d', $new) . '.');
+    return $new;
 }
 
 function ordMoveToPending(PDO $pdo, int $id, string $from, array $me): void {
@@ -3170,6 +3522,8 @@ function ordMoveToPending(PDO $pdo, int $id, string $from, array $me): void {
         $pdo->rollBack();
         ordFail(409, 'No HPCL officer is mapped to the ' . $ro . ' region (' . ($rd['zone'] ?? $me['zone']) . ')' . (!empty($rd['sales_area']) ? ', ' . $rd['sales_area'] . ' sales area,' : '') . ' yet, so this order cannot be submitted. Please contact the administrator.');
     }
+    // no backdated orders: a draft (or a rejected order) saved on an earlier day is dated today when it is sent for approval. Only the Rohan Energy super admin may keep an earlier date, on an order of his own.
+    if (!ordAdminPlaces($me)) $pdo->prepare("UPDATE `" . ORD_T . "` SET order_date = ? WHERE id = ? AND order_date < ?")->execute([ordToday(), $id, ordToday()]);
     $u =$pdo->prepare("UPDATE `" . ORD_T . "` SET status='pending', submitted_at=NOW(), updated_at=NOW(), decided_by=NULL, decided_by_name=NULL, decided_at=NULL, doc_token = IF(doc_type = 'invoice' AND (doc_token IS NULL OR doc_token = ''), ?, doc_token) WHERE id=? AND status IN ('draft','rejected')");
     $u->execute([bin2hex(random_bytes(16)), $id]);
     if ($u->rowCount() !== 1) { $pdo->rollBack(); ordFail(409, 'This order has already been submitted.'); }
@@ -3201,9 +3555,11 @@ function ordSubmit(PDO $pdo, array $me, array $body): void {
     }
     if ($miss = ordMissingPrices($pdo, array_column($lines, 'item'))) { $pdo->rollBack(); ordFail(422, ordMissingPricesMsg($miss, $isHp)); }
     if ($isHp && !ordSuperApprovers((string)$cur['state'], false)) { $pdo->rollBack(); ordFail(422, 'No Rohan Energy super admin is set to approve the orders of ' . ($cur['state'] !== '' ? $cur['state'] : 'this outlet') . ', so this order cannot be submitted. Please contact the administrator.'); }
+    $id2 = ordSplitMixed($pdo, $id, $me);   // HP DEF + Tata Motors in one draft: two orders
     ordMoveToPending($pdo, $id, $cur['status'], $me);
+    if ($id2) ordMoveToPending($pdo, $id2, $cur['status'], $me);
     $pdo->commit();
-    ordOut(['order' => ordLoad($pdo, $me, $id)]);
+    ordOut(['order' => ordLoad($pdo, $me, $id)] + ($id2 ? ['order2' => ordLoad($pdo, $me, $id2), 'split' => true] : []));
 }
 
 /* ── bulk orders (Excel upload) ───────────────────────────────────────────────
@@ -3217,9 +3573,9 @@ function ordSubmit(PDO $pdo, array $me, array $body): void {
 function ordBulkBrand(string $b): ?string {
     $k = trim(preg_replace('/[^A-Z0-9]+/', ' ', strtoupper($b)));
     if (in_array($k, ['TATA', 'TATA HP', 'TATA MOTORS HP', 'TATA MOTORS HP GENUINE DEF 20L'], true)) return 'TATA MOTORS HP GENUINE DEF 20L';
-    if (in_array($k, ['HP DEF', 'HPDEF', 'HP DEF 1X20L', 'HP DEF 20L'], true)) return 'HP DEF - 1X20L';
+    if (in_array($k, ['HP DEF', 'HPDEF', 'HP DEF 1X20L', 'HP DEF 20L', 'HPCL', 'HP', 'HPCL DEF', 'HPCL HP DEF', 'HPCL 20L', 'HP 20L', 'HPCL 1X20L', 'HP DEF HPCL'], true)) return 'HP DEF - 1X20L';   // "HPCL" is what the client writes for HP DEF
     if (in_array($k, ['TATA 5L', 'TATA HP 5L', 'TATA MOTORS HP 5L', 'TATA MOTORS HP GENUINE DEF 1X5L'], true)) return 'TATA MOTORS HP GENUINE DEF 1X5L';
-    if (in_array($k, ['HP DEF 5L', 'HPDEF 5L', 'HP DEF 1X5L'], true)) return 'HP DEF - 1X5L';
+    if (in_array($k, ['HP DEF 5L', 'HPDEF 5L', 'HP DEF 1X5L', 'HPCL 5L', 'HP 5L', 'HPCL 1X5L', 'HPCL DEF 5L'], true)) return 'HP DEF - 1X5L';
     return null;
 }
 function ordBulkInt($v, int $min, int $max): ?int {
@@ -3229,12 +3585,18 @@ function ordBulkInt($v, int $min, int $max): ?int {
 }
 function ordBulkName(string $s): string { return preg_replace('/^(MS|M S)/', '', preg_replace('/[^A-Z0-9]+/', '', strtoupper($s))); }
 
-/** Who may order in bulk: Rohan Energy and HPCL officers (and outlet logins), and the Rohan Energy super admin - not the HPCL super admin. */
-function ordMayBulk(array $me): bool { return $me['kind'] === 'rohan' || $me['kind'] === 'hpcl' || ordAdminPlaces($me); }
+/** Who may order in bulk: Rohan Energy and HPCL officers (and outlet logins), the Rohan Energy super admin, and the HPCL super admin while Permissions allows it. */
+function ordMayBulk(array $me, ?PDO $pdo = null): bool {
+    if (!empty($me['hsuper'])) return $pdo !== null && ordPerms($pdo)['hpcl_admin_bulk'];
+    return $me['kind'] === 'rohan' || $me['kind'] === 'hpcl' || ordAdminPlaces($me);
+}
+function ordNoBulkMsg(array $me): string {
+    return !empty($me['hsuper']) ? 'The Rohan Energy Super Admin has not allowed bulk orders for the HPCL Super Admin.' : 'Only Rohan Energy or HPCL officers can create orders.';
+}
 
 /** GET: the bulk order Excel format with this user's outlets, the products, prices and FOC lists (see order-xlsx.php). Same people as ordBulk(). */
 function ordBulkTemplate(PDO $pdo, array $me): void {
-    if (!ordMayBulk($me)) ordFail(403, 'Only Rohan Energy or HPCL officers can create orders.');
+    if (!ordMayBulk($me, $pdo)) ordFail(403, ordNoBulkMsg($me));
     require_once __DIR__ . '/order-xlsx.php';
     [$scope, $sp] = ordSapScope($me);   // the same zone / regions / sales areas / own SAP number ordCheck() accepts
     $st = $pdo->prepare("SELECT " . ORD_SAP_COLS . " FROM `" . ORD_T_OUT . "` WHERE $scope ORDER BY sap_code");
@@ -3269,14 +3631,17 @@ function ordBulkTemplate(PDO $pdo, array $me): void {
 }
 
 function ordBulk(PDO $pdo, array $me, array $body): void {
-    if (!ordMayBulk($me)) ordFail(403, 'Only Rohan Energy or HPCL officers can create orders.');
+    if (!ordMayBulk($me, $pdo)) ordFail(403, ordNoBulkMsg($me));
     // the super admin has no zone of their own: checked like a Rohan Energy officer of every zone (and of their states only, when made for some), as in ordSave()
     $vme = $me;
     if (ordAdminPlaces($me)) {
         $vme = ordAllZones($me);
         if (!empty($me['ast'])) $vme['sapStates'] = array_values($me['ast']);
+    } elseif (!empty($me['hsuper'])) {   // the HPCL super admin: checked as an HPCL officer of every zone (of their states only, when made for some), as in ordSave()
+        $vme = ordHpclAs($me);
+        if (!empty($me['ast'])) $vme['sapStates'] = array_values($me['ast']);
     }
-    $byH = $me['kind'] === 'hpcl';
+    $byH = $me['kind'] === 'hpcl' || !empty($me['hsuper']);
     $mode = (string)($body['mode'] ?? 'preview');
     if (!in_array($mode, $byH ? ['preview', 'submit'] : ['preview', 'draft', 'submit'], true)) ordFail(400, 'Unknown mode.');
     $rows = $body['rows'] ?? null;
@@ -3307,7 +3672,7 @@ function ordBulk(PDO $pdo, array $me, array $body): void {
         $item = ordBulkBrand($brandRaw);
         // the order date follows New Order (ordSave): today for everybody; only the Rohan Energy super admin may choose an earlier one
         if ($date !== '' && $date < ordToday() && !ordAdminPlaces($me)) $why[] = 'PO Date must be today (' . date('d-m-Y', strtotime(ordToday())) . ').';
-        if (!$item) $why[] = $brandRaw === '' ? 'Brand is missing (TATA HP or HP DEF).' : "Brand \"$brandRaw\" is not recognised (use TATA HP or HP DEF).";
+        if (!$item) $why[] = $brandRaw === '' ? 'Brand is missing (TATA HP or HP DEF).' : "Brand \"$brandRaw\" is not recognised (use TATA HP or HP DEF / HPCL).";
         $pack = $r['pack'] ?? null;
         $litres = $item ? ordPackLitres($item) : ORD_L_PER_EA;
         $per    = $item ? ordPerCarton($item) : 1;   // the 5 L cans are ordered in cartons: ORDER Qty is then the number of cartons
@@ -3329,15 +3694,30 @@ function ordBulk(PDO $pdo, array $me, array $body): void {
             continue;
         }
         $key = "$sap|$date";
-        if (!isset($groups[$key])) $groups[$key] = ['sap' => $sap, 'date' => $date, 'name' => $name, 'rows' => [], 'items' => [], 'foc' => []];
+        if (!isset($groups[$key])) $groups[$key] = ['sap' => $sap, 'date' => $date, 'name' => $name, 'rows' => [], 'items' => [], 'foc' => [], 'rowOf' => []];
         $groups[$key]['rows'][] = $n;
+        $groups[$key]['rowOf'][$item] = $n;
         $groups[$key]['items'][$item] = $qty * $per;   // EA (cans) ordered and billed; the FOC of the FOC list comes on top
         $groups[$key]['foc'][$item] = $foc;
     }
 
     // one order per outlet + date
     $cands = [];
-    foreach ($groups as $key => $g) {
+    // an outlet + date with both brands is two orders (HP DEF and Tata Motors): each brand is checked, previewed and created on its own
+    $direct = array_flip(ordDirectNames($pdo));
+    $parts = [];
+    foreach ($groups as $key => $g0) {
+        if (isset($badKeys[$key])) { $parts[] = [$key, $g0]; continue; }
+        $hp = array_filter($g0['items'], fn($ea, $it) => isset($direct[$it]), ARRAY_FILTER_USE_BOTH);
+        $tt = array_filter($g0['items'], fn($ea, $it) => !isset($direct[$it]), ARRAY_FILTER_USE_BOTH);
+        foreach ([$hp, $tt] as $sub) {
+            if (!$sub) continue;
+            $g = $g0; $g['items'] = $sub; $g['foc'] = array_intersect_key($g0['foc'], $sub);
+            $g['rows'] = array_values(array_unique(array_map(fn($it) => $g0['rowOf'][$it], array_keys($sub))));
+            $parts[] = [$key, $g];
+        }
+    }
+    foreach ($parts as [$key, $g]) {
         if (isset($badKeys[$key])) {
             foreach ($g['rows'] as $n) $bad[] = ['row' => $n, 'sap_code' => $g['sap'], 'name' => $g['name'], 'error' => 'Not created: another row for this outlet and date has a problem.'];
             continue;

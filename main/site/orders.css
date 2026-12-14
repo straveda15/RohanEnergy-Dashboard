@@ -86,9 +86,18 @@ td.om-wrap{white-space:normal;min-width:110px}
 .has-err input,.has-err select,.has-err textarea{border-color:#e02424!important}
 
 /* order items table */
-.om-items{width:100%;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;margin-top:8px}
+.om-items{table-layout:fixed;min-width:1260px;width:100%;border:1px solid #e5e7eb;border-radius:8px;border-collapse:separate;border-spacing:0;overflow:hidden;margin-top:8px}
 .om-items thead th{background:#f9fafb}
 .om-items td{vertical-align:middle;padding:9px 10px;font-size:13px}
+@media(min-width:601px){
+  .om-items thead th{white-space:nowrap;vertical-align:middle}
+  /* every box of a row sits on the same line (top aligned), the text cells share the boxes' height - so nothing sits higher or lower than its neighbour */
+  .om-items tr[data-row]>td{height:124px;vertical-align:top;padding-top:16px}
+  .om-items tr[data-row]>td:first-child,.om-items tr[data-row]>td[data-vol],.om-items tr[data-row]>td[data-amt],.om-items tr[data-row]>td[data-rate],.om-items tr[data-row]>td[data-r0],.om-items tr[data-row] [data-gstamt]{line-height:34px}
+  .om-items tr[data-row] [data-gstamt]{white-space:nowrap}
+  .om-items tr[data-row]>td:last-child .om-btn{margin-top:3px}
+}
+#om-w-items{overflow-x:auto}
 .om-items select,.om-items input{padding:6px 8px;font-size:12px;border:1px solid #e5e7eb;border-radius:6px;background:#fff;font-family:inherit;outline:none}
 .om-items input{width:100px;text-align:right}
 .om-items select{width:100%;max-width:360px;color:#1a1a2e}
@@ -268,6 +277,7 @@ table.om-mini tr.tot td{background:#f9fafb;font-weight:700;border-bottom:none}
   table.om-items,table.om-items tbody{display:block;min-width:0;width:100%}
   table.om-items tr{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:6px 10px;padding:10px 12px;border-bottom:1px solid #f3f4f6}
   table.om-items td{display:block;padding:0;border:none}
+  table.om-items tr[data-row]>td{height:auto}
   table.om-items tr>td:first-child{grid-column:1/-1;font-weight:600}
   table.om-items tr.om-addrow{grid-template-columns:minmax(0,1fr) auto;padding-bottom:26px}
   table.om-items tr.om-addrow>td:nth-child(3){display:none}
@@ -691,7 +701,7 @@ details.om-rrd .tw{overflow-x:auto}
 .om-items input.om-gstin{width:52px;padding:3px 6px;font-size:12px;font-weight:600;border:1.5px solid #2563eb;background:#eff6ff;border-radius:6px;text-align:right}
 
 /* order form / edit form: headings wrap so the table fits narrower screens too */
-.om-items thead th{white-space:normal;line-height:1.25;vertical-align:bottom}
+.om-items thead th{white-space:nowrap;line-height:1.25;vertical-align:middle}
 @media(min-width:701px){
   .om-items td{padding:9px 7px}
   .om-items input.om-plain{width:92px;padding-left:24px;background-position:6px center}
@@ -842,3 +852,33 @@ details.om-rrd .tw{overflow-x:auto}
 .om-pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px 16px;margin-top:8px}
 .om-pages label.om-pchk{display:flex;align-items:center;justify-content:flex-start;gap:8px;font-size:13px;font-weight:500;color:#1f2937;text-transform:none;letter-spacing:0;text-align:left;cursor:pointer;margin:0;white-space:normal}
 .om-pages label.om-pchk input{flex:0 0 16px;width:16px;height:16px;min-width:16px;padding:0;margin:0;accent-color:#1a56db}
+
+/* short payment (amount paid less than the order's total): orange */
+.om-pill.p-short{background:#ffedd5;color:#c2410c}
+table tbody tr.om-short>td{background:#fff7ed}
+table tbody tr.om-short>td:first-child{box-shadow:inset 3px 0 0 #f97316}
+.om-note.short{background:#fff7ed;border:1px solid #fdba74;color:#9a3412}
+.om-short-card{border-top:3px solid #f97316}
+.om-tli.s-short::before{background:#f97316;border-color:#f97316}
+.om-btn-short{background:#ea580c;color:#fff;border:0;border-radius:8px;padding:8px 14px;font-size:12px;font-weight:600;font-family:inherit;cursor:pointer}
+.om-btn-short:hover{background:#c2410c}
+.om-btn-short:disabled{opacity:.55;cursor:not-allowed}
+.om-payrow{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:start}
+.om-payrow input{width:100%}
+.om-paytotal{padding:8px 10px;border:1.5px solid #e5e7eb;border-radius:8px;background:#f9fafb;font-size:14px;font-weight:700;color:#1a1a2e}
+.om-payhint{font-size:11px;color:#6b7280;min-height:14px}
+.om-payhint.warn{color:#c2410c;font-weight:600}
+.om-payhint.bad{color:#e02424;font-weight:600}
+.om-overlay .om-retform .btn-s:disabled{background:#d1d5db;color:#6b7280;border-color:#d1d5db;opacity:1}
+.om-ann-date{font-size:13px;color:#1a1a2e;background:#f3f4f6;border-radius:8px;padding:8px 10px;margin:10px 0 8px}
+@media (max-width:480px){.om-payrow{grid-template-columns:1fr}}
+.om-retform .om-blk input[type=text]{width:100%;padding:8px 10px;border:1.5px solid #e5e7eb;border-radius:8px;font-size:13px;font-family:inherit;outline:none;box-sizing:border-box}
+.om-retform .om-blk input[type=text]:focus{border-color:#1a56db}
+.om-retform .om-blk input.bad,.om-retform .om-blk textarea.bad{border-color:#e02424}
+.om-sa-th{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.om-sa-list{display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto;margin-bottom:8px}
+.om-payrow.three{grid-template-columns:repeat(3,1fr)}
+.om-paytotal.paid{color:#057a55}
+.om-paytotal.due{color:#c2410c;border-color:#fdba74;background:#fff7ed}
+.om-note.short button{margin-top:8px}
+@media (max-width:480px){.om-payrow.three{grid-template-columns:1fr}}

@@ -116,14 +116,15 @@ function paint(){
   $('mis-up').style.display=d.can_edit?'':'none';
   $('mis-warn').innerHTML=d.warn?'<div class="mis-note warn">'+esc(d.warn)+'</div>':'';
   document.querySelectorAll('#mis-tabs button').forEach(b=>b.classList.toggle('on',+b.dataset.sheet===ST.sheet));
-  if(ST.sheet===1){paintTools();if(ST.cell||ST.saving)ST.stale=true;else paintData();}
-  else{$('mis-tools').innerHTML='';toolsBuilt=false;paintPivots();}
+  paintTools();   // the filters apply to all four sheets
+  if(ST.sheet!==1)paintPivots();
+  else if(ST.cell||ST.saving)ST.stale=true;else paintData();
 }
 function when(s){   // 2026-11-06 12:41:05 -> 6 Nov, 12:41
   const m=/^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(s||'');return m?(+m[3])+' '+MON[+m[2]-1]+', '+m[4]+':'+m[5]:'';
 }
 
-/* sheet 1 */
+/* filters (all sheets); sort and edit belong to sheet 1 */
 function opt(v,l,sel){return '<option value="'+esc(v)+'"'+(sel?' selected':'')+'>'+esc(l)+'</option>';}
 function paintTools(){
   const d=ST.data,q=ST.q;
@@ -143,8 +144,9 @@ function paintTools(){
   $('mis-f-zone').innerHTML=opt('','All zones',!q.zone)+d.zones.map(z=>opt(z,z,q.zone===z)).join('');
   $('mis-f-state').innerHTML=opt('','All states',!q.state)+d.states.map(z=>opt(z,z,q.state===z)).join('');
   $('mis-sort').textContent=q.sort==='desc'?'Newest first ↓':'Oldest first ↑';
+  $('mis-sort').style.display=ST.sheet===1?'':'none';
   const eb=$('mis-edit');
-  if(d.can_edit){eb.style.display='';eb.textContent=ST.edit?'✓ Done editing':'✎ Edit';eb.className='mis-btn'+(ST.edit?' on':'');}
+  if(d.can_edit&&ST.sheet===1){eb.style.display='';eb.textContent=ST.edit?'✓ Done editing':'✎ Edit';eb.className='mis-btn'+(ST.edit?' on':'');}
   else eb.style.display='none';
   $('mis-add').style.display=editing()?'':'none';
   $('mis-sum').innerHTML='<b>'+fmt(d.total)+'</b> rows · <b>'+fmt(d.sum.ea)+'</b> EA · <b>'+fmt(d.sum.litres)+'</b> litres'+(editing()?'<span class="mis-tip"> · click a cell, type, press Enter — it saves by itself</span>':'');
@@ -247,7 +249,7 @@ function pivotRows(p,nl){
   return h;
 }
 function pivotTable(p,left,nl,title,cls){
-  if(!p||!p.rows.length||p.rows.length===1&&!p.months.length)return '<div class="mis-empty">No data yet.</div>';
+  if(!p||!p.rows.length||p.rows.length===1&&!p.months.length)return '<div class="mis-empty">'+(ST.q.month||ST.q.zone||ST.q.state||ST.q.q?'No rows match.':'No data yet.')+'</div>';
   return (title?'<h3 class="mis-ph">'+esc(title)+'</h3>':'')+'<div class="mis-scroll"><table class="mis-tbl pv '+(cls||'')+'"><thead>'+head(p.months,left)+'</thead><tbody>'+pivotRows(p,nl)+'</tbody></table></div>';
 }
 function paintPivots(){
@@ -255,7 +257,7 @@ function paintPivots(){
   if(ST.sheet===2)h=pivotTable(pv[3],['Zone','Regional Office'],2,'Volume in Litres Total','a');
   else if(ST.sheet===3)h=pivotTable(pv[4],['Sales Area Name'],1,'Sales Area wise','b');
   else h=pivotTable(pv[6],['Zone','State'],2,'Volume in Litres Zone wise','c')+pivotTable(pv[5],['Item','State'],2,'Sum of Volume in Litres','d');
-  h+='<div class="mis-foot">These figures are calculated from the data sheet in litres, so they follow every change made there'+(canEdit()?' — press <b>Edit</b> on the <a href="#" data-act="to-data">Data</a> tab, change a cell and this sheet updates for everybody':'')+'.</div>';
+  h+='<div class="mis-foot">These figures are calculated from the data sheet in litres for the filters chosen above, so they follow every change made there'+(canEdit()?' — press <b>Edit</b> on the <a href="#" data-act="to-data">Data</a> tab, change a cell and this sheet updates for everybody':'')+'.</div>';
   $('mis-view').innerHTML=h;$('mis-lists').innerHTML='';
 }
 
@@ -526,7 +528,7 @@ async function startUpload(file){
   let u;
   try{u=await readWorkbook(file);}catch(e){toast(e.message,'er');return;}
   ST.up=u;
-  const d=ST.data,cur=d?d.months.reduce((a,m)=>a+m.n,0):0,adm=!!(d&&d.is_admin);   // only the Super Admin may replace the whole MIS
+  const d=ST.data,cur=d?d.months.reduce((a,m)=>a+m.n,0):0,adm=!!(d&&d.is_admin),mayReplace=adm&&!(typeof currentUser!=='undefined'&&currentUser&&currentUser.nodelete);   // only the Super Admin may replace the whole MIS
   const mths=Object.keys(u.months).sort().map(m=>mShow(m)+' ('+fmt(u.months[m])+')').join(' · ');
   const prev=u.rows.slice(0,6).map(r=>'<tr><td>'+esc(dShow(r.d))+'</td><td>'+esc(r.o||'')+'</td><td>'+esc(r.s||'')+'</td><td>'+esc(nbsp(r.i||''))+'</td><td class="r">'+esc(fmt(r.e))+'</td><td class="r">'+esc(fmt(r.v))+'</td></tr>').join('');
   const m=document.createElement('div');m.className='mis-modal';m.id='mis-upm';
@@ -537,8 +539,8 @@ async function startUpload(file){
    (u.skipped.length?'<div class="mis-note warn">'+fmt(u.skipped.length)+' line'+(u.skipped.length===1?' was':'s were')+' left out because they have no valid date (e.g. totals or empty lines): row'+(u.skipped.length===1?'':'s')+' '+esc(u.skipped.slice(0,8).join(', '))+(u.skipped.length>8?' …':'')+'.</div>':'')+
    (u.missing.length?'<div class="mis-note warn">Column not found in the file (left empty): '+esc(u.missing.map(k=>UP_NAME[k]).join(', '))+'.</div>':'')+
    '<div class="mis-scroll"><table class="mis-tbl data"><thead><tr><th>Date</th><th>Outlet</th><th>SAP Code</th><th>Item</th><th class="r">EA</th><th class="r">Litres</th></tr></thead><tbody>'+prev+'</tbody></table></div>'+
-   '<div class="mis-upmode">'+(adm?'<label><input type="radio" name="mis-upmode" value="replace" checked> <b>Replace all data</b> — the MIS becomes exactly this file (the '+fmt(cur)+' rows it has now are removed).</label>':'')+
-   '<label><input type="radio" name="mis-upmode" value="append"'+(adm?'':' checked')+'> <b>Add to the current data</b> — keep the current rows and add these '+fmt(u.rows.length)+' rows.'+(adm?'':' Only the rows of your own zone / regions are added; the others are left out.')+'</label></div>'+
+   '<div class="mis-upmode">'+(mayReplace?'<label><input type="radio" name="mis-upmode" value="replace" checked> <b>Replace all data</b> — the MIS becomes exactly this file (the '+fmt(cur)+' rows it has now are removed).</label>':'')+
+   '<label><input type="radio" name="mis-upmode" value="append"'+(mayReplace?'':' checked')+'> <b>Add to the current data</b> — keep the current rows and add these '+fmt(u.rows.length)+' rows.'+(adm?'':' Only the rows of your own zone / regions are added; the others are left out.')+'</label></div>'+
    '<div class="mis-upinfo">The Region Wise, SA Wise and State wise sheets, the Dashboard and Raw Data all follow at once. Orders approved from now on are added by themselves, as before.</div></div>'+
    '<div class="mis-mf"><button type="button" class="mis-btn" data-act="upx">Cancel</button><button type="button" class="mis-btn pri" data-act="upgo" id="mis-upgo">Import '+fmt(u.rows.length)+' rows</button></div></div>';
   m.addEventListener('click',onClick);   // the dialog lives in <body>, outside the page root that listens for clicks
@@ -546,7 +548,7 @@ async function startUpload(file){
 }
 async function runUpload(){
   const u=ST.up;if(!u)return;
-  const mode=(document.querySelector('input[name="mis-upmode"]:checked')||{}).value||'replace';
+  const mode=(document.querySelector('input[name="mis-upmode"]:checked')||{}).value||'append';
   if(mode==='replace'&&typeof showModal==='function'){
     const ok=await showModal({title:'Replace all MIS data',body:'All current MIS rows will be replaced by the '+fmt(u.rows.length)+' rows of "'+u.file+'". The Dashboard and Raw Data change with it. This cannot be undone.',confirmText:'Replace data',confirmClass:'btn-d'});
     if(!ok)return;

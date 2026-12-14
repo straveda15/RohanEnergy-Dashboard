@@ -99,7 +99,7 @@ class MisCache {
     public DOMXPath $xp;
     /** @var array<int, array<int, array{v:?string,u:bool}>> field => shared items in cache order */
     public array $items = [];
-    /** @var array<int, array<string,int>> field => value => index (current, not 'unused' items only) */
+    /** @var array<int, array<string,int>> field => value in small letters => index (Excel does not tell capitals apart in a list) */
     private array $map = [];
     private array $blank = [];
     public function __construct(string $xml) {
@@ -112,9 +112,11 @@ class MisCache {
                 if ($c->localName === 'm') { $list[] = ['v' => null, 'u' => false]; if ($this->blank[$f] === null) $this->blank[$f] = $i; }
                 else {
                     $u = $c->getAttribute('u') === '1'; $v = $c->getAttribute('v'); $list[] = ['v' => $v, 'u' => $u];
-                    if (!$u && !isset($this->map[$f][$v])) $this->map[$f][$v] = $i;
+                    if (!$u && !isset($this->map[$f][strtolower($v)])) $this->map[$f][strtolower($v)] = $i;
                 }
             }
+            // values the template keeps as "unused" (u="1") are in the list all the same: a row that uses one again must get that entry, never a second copy
+            foreach ($list as $i => $it) if ($it['u'] && !isset($this->map[$f][strtolower($it['v'])])) $this->map[$f][strtolower($it['v'])] = $i;
             $this->items[$f] = $list;
         }
     }
@@ -128,8 +130,19 @@ class MisCache {
             if ($this->blank[$f] === null) { $this->items[$f][] = ['v' => null, 'u' => false]; $this->blank[$f] = count($this->items[$f]) - 1; }
             return $this->blank[$f];
         }
-        if (isset($this->map[$f][$v])) return $this->map[$f][$v];
-        $this->items[$f][] = ['v' => $v, 'u' => false]; return $this->map[$f][$v] = count($this->items[$f]) - 1;
+        $k = strtolower($v);
+        if (isset($this->map[$f][$k])) {
+            $i = $this->map[$f][$k];
+            if ($this->items[$f][$i]['u']) $this->revive($f, $i);
+            return $i;
+        }
+        $this->items[$f][] = ['v' => $v, 'u' => false]; return $this->map[$f][$k] = count($this->items[$f]) - 1;
+    }
+    /** An "unused" entry that the data uses again becomes a normal one. */
+    private function revive(int $f, int $i): void {
+        $this->items[$f][$i]['u'] = false;
+        $n = 0;
+        foreach ($this->sharedNode($f)->childNodes as $c) if ($c instanceof DOMElement && $n++ === $i) { $c->removeAttribute('u'); return; }
     }
 }
 
@@ -211,7 +224,7 @@ function misPivotModel(array $rows, array $defs, array $caches): array {
             $rank[$f] = []; $hidden[$f] = []; $pos[$f] = [];
             foreach ($def->items($f) as $p => $it) {
                 if ($it['def']) continue;
-                $val = $cache->items[$f][$it['x']]['v'] ?? null; $key = $val === null ? "\0" : $val;
+                $val = $cache->items[$f][$it['x']]['v'] ?? null; $key = $val === null ? "\0" : strtolower($val);
                 if (!isset($rank[$f][$key])) { $rank[$f][$key] = $p; $pos[$f][$key] = $p; if ($it['h']) $hidden[$f][$key] = true; if ($it['m']) $mItem[$f][$key] = $it['x']; }
             }
             // the item x state table of the State wise sheet never shows a blank item (the workbook's own table has none)
@@ -223,7 +236,7 @@ function misPivotModel(array $rows, array $defs, array $caches): array {
             $months[(int)substr($d, 5, 2)] = true;   // every month that has a row is a column, as the column field of the workbook
             $key = []; $vals = []; $skip = false;
             foreach ($fields as $f) {
-                $v = misRowVal($r, $f); $k = $v === null ? "\0" : $v;
+                $v = misRowVal($r, $f); $k = $v === null ? "\0" : strtolower($v);
                 if (!isset($rank[$f][$k]) || isset($hidden[$f][$k])) { $skip = true; break; }
                 $key[] = $k; $vals[] = $v;
             }

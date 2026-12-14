@@ -26,6 +26,7 @@ $pdo = misDB();
 try { $warn = misEnsureSchema($pdo); }
 catch (Exception $e) { error_log('mis.php schema: ' . $e->getMessage()); if ($pdo->inTransaction()) $pdo->rollBack(); misFail(500, 'Could not prepare the MIS tables. Check that the database user may create tables.'); }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') misRequireCsrf($body ?: $_POST);   // (a file upload of the mobile app sends csrf as a form field)
+if (portalNoDelete() && (in_array($action, ['delete_row', 'delete_rows'], true) || ($action === 'import' && ($body['mode'] ?? '') !== 'append'))) misFail(403, NO_DELETE_MSG);   // the "Admin" account type cannot delete
 session_write_close();   // nothing below writes the session: parallel requests of the same user do not queue up
 try {
     if (in_array($action, ['get', 'ver', 'download'], true)) misSync($pdo);
