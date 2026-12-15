@@ -39,7 +39,6 @@ function poEnsure(PDO $pdo): void {
         `pass` VARCHAR(100) NOT NULL,
         `pass_by` VARCHAR(100) NOT NULL DEFAULT '',
         `pass_at` DATETIME NULL,
-        `active` TINYINT NOT NULL DEFAULT 1,
         `created_by` VARCHAR(100) NOT NULL DEFAULT '',
         `created_at` DATETIME NOT NULL,
         UNIQUE KEY `uk_user` (`username`)
@@ -177,7 +176,7 @@ function poWho(PDO $pdo): array {
     if ($uname === '') ordFail(401, 'Not authenticated. Please sign in again.');
     if (!empty($s['distributor'])) {
         $d = distFindId($pdo, (int)($s['dist_id'] ?? 0));
-        if (!$d || !(int)$d['active']) { session_destroy(); ordFail(401, 'This Distributor account is not active.'); }
+        if (!$d) { session_destroy(); ordFail(401, 'This Distributor account no longer exists.'); }
         return ['kind' => 'dist', 'd' => $d, 'username' => (string)$d['username'], 'label' => (string)$d['label']];
     }
     $users = usersLoad();
@@ -223,6 +222,7 @@ function poHandle(string $action, array $body): void {
             case 'po_geo': poAdmin($who); ordOut(['geo' => (object)poGeo($pdo)]); break;
             case 'po_dist_list': poAdmin($who); poDistList($pdo); break;
             case 'po_dist_save': poAdmin($who); poDistSave($pdo, $who, $body); break;
+            case 'po_dist_delete': poAdmin($who); if (portalNoDelete()) ordFail(403, NO_DELETE_MSG); poDistDelete($pdo, $body); break;
             case 'po_password':  poDist($who); poPassword($pdo, $who, $body); break;
             default: ordFail(400, 'Unknown action.');
         }
@@ -414,14 +414,14 @@ function poDownload(PDO $pdo, array $who): void {
 function poInventory(PDO $pdo, array $who): void {
     $prods = poProducts($pdo);
     $names = array_values(array_map(fn($p) => $p['name'], $prods));
-    $sql = "SELECT d.id, d.label, d.username, d.active, i.item, SUM(i.ea) ea FROM `" . PO_T_DIST . "` d
+    $sql = "SELECT d.id, d.label, d.username, i.item, SUM(i.ea) ea FROM `" . PO_T_DIST . "` d
             LEFT JOIN `" . PO_T . "` p ON p.dist_id = d.id AND p.status = 'completed'
-            LEFT JOIN `" . PO_T_ITEMS . "` i ON i.po_id = p.id" . ($who['kind'] === 'dist' ? " WHERE d.id = ?" : "") . " GROUP BY d.id, d.label, d.username, d.active, i.item ORDER BY d.label";
+            LEFT JOIN `" . PO_T_ITEMS . "` i ON i.po_id = p.id" . ($who['kind'] === 'dist' ? " WHERE d.id = ?" : "") . " GROUP BY d.id, d.label, d.username, i.item ORDER BY d.label";
     $st = $pdo->prepare($sql); $st->execute($who['kind'] === 'dist' ? [(int)$who['d']['id']] : []);
     $rows = []; $totals = array_fill_keys($names, 0);
     foreach ($st->fetchAll() as $r) {
         $id = (int)$r['id'];
-        if (!isset($rows[$id])) $rows[$id] = ['dist_id' => $id, 'dist' => $r['label'], 'username' => $r['username'], 'active' => (int)$r['active'], 'by_item' => array_fill_keys($names, 0), 'ea' => 0];
+        if (!isset($rows[$id])) $rows[$id] = ['dist_id' => $id, 'dist' => $r['label'], 'username' => $r['username'], 'by_item' => array_fill_keys($names, 0), 'ea' => 0];
         if ($r['item'] !== null && isset($rows[$id]['by_item'][$r['item']])) {
             $rows[$id]['by_item'][$r['item']] += (int)$r['ea']; $rows[$id]['ea'] += (int)$r['ea']; $totals[$r['item']] += (int)$r['ea'];
         }
@@ -444,10 +444,10 @@ function poGeo(PDO $pdo): array {
     return $out;
 }
 function poDistList(PDO $pdo): void {
-    $rows = $pdo->query("SELECT d.id, d.username, d.label, d.contact, d.phone, d.email, d.gstin, d.address, d.state, d.zones, d.regions, d.districts, d.active, d.created_by, d.created_at, d.pass_by, d.pass_at,
+    $rows = $pdo->query("SELECT d.id, d.username, d.label, d.contact, d.phone, d.email, d.gstin, d.address, d.state, d.zones, d.regions, d.districts, d.created_by, d.created_at, d.pass_by, d.pass_at,
             (SELECT COUNT(*) FROM `" . PO_T . "` p WHERE p.dist_id = d.id) AS pos, (SELECT COUNT(*) FROM `" . PO_T . "` p WHERE p.dist_id = d.id AND p.status = 'pending') AS pending
             FROM `" . PO_T_DIST . "` d ORDER BY d.label")->fetchAll();
-    foreach ($rows as &$r) { $r['zones'] = array_values((array)(json_decode((string)$r['zones'], true) ?: [])); $r['regions'] = array_values((array)(json_decode((string)$r['regions'], true) ?: [])); $r['districts'] = (object)(json_decode((string)$r['districts'], true) ?: []); $r['id'] = (int)$r['id']; $r['active'] = (int)$r['active']; $r['pos'] = (int)$r['pos']; $r['pending'] = (int)$r['pending']; }
+    foreach ($rows as &$r) { $r['zones'] = array_values((array)(json_decode((string)$r['zones'], true) ?: [])); $r['regions'] = array_values((array)(json_decode((string)$r['regions'], true) ?: [])); $r['districts'] = (object)(json_decode((string)$r['districts'], true) ?: []); $r['id'] = (int)$r['id']; $r['pos'] = (int)$r['pos']; $r['pending'] = (int)$r['pending']; }
     ordOut(['distributors' => $rows]);
 }
 function poDistSave(PDO $pdo, array $who, array $body): void {
@@ -500,17 +500,46 @@ function poDistSave(PDO $pdo, array $who, array $body): void {
     $zones = []; foreach (ORD_SHEET_ZONES as $zn => $z) if (array_intersect($z['ros'], $regions)) $zones[] = $zn;
     if ($errors) { http_response_code(422); echo json_encode(['ok' => false, 'error' => 'Please correct the highlighted fields.', 'fields' => $errors]); exit; }
     $f = ['label' => $label, 'contact' => ordStr($body['contact'] ?? '', 100), 'phone' => $phone, 'email' => $email, 'gstin' => $gstin, 'address' => ordStr($body['address'] ?? '', 400),
-          'state' => ordStr($body['state'] ?? '', 50), 'zones' => json_encode($zones, JSON_UNESCAPED_UNICODE), 'regions' => json_encode(array_values($regions), JSON_UNESCAPED_UNICODE), 'districts' => json_encode((object)$districts, JSON_UNESCAPED_UNICODE), 'active' => array_key_exists('active', $body) ? (empty($body['active']) ? 0 : 1) : ($cur ? (int)$cur['active'] : 1)];
+          'state' => ordStr($body['state'] ?? '', 50), 'zones' => json_encode($zones, JSON_UNESCAPED_UNICODE), 'regions' => json_encode(array_values($regions), JSON_UNESCAPED_UNICODE), 'districts' => json_encode((object)$districts, JSON_UNESCAPED_UNICODE)];
     if ($cur) {
         $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($f))); $args = array_values($f);
-        if ($pass !== '') { $set .= ', pass = ?, pass_by = ?, pass_at = NOW()'; array_push($args, password_hash($pass, PASSWORD_BCRYPT), $who['label']); }
+        if ($pass !== '') { $set .= ', pass = ?, pass_by = ?, pass_at = CURDATE()'; array_push($args, password_hash($pass, PASSWORD_BCRYPT), $who['label']); }
         $args[] = $id;
         $pdo->prepare("UPDATE `" . PO_T_DIST . "` SET $set WHERE id = ?")->execute($args);
     } else {
-        $pdo->prepare("INSERT INTO `" . PO_T_DIST . "` (username, label, contact, phone, email, gstin, address, state, zones, regions, districts, active, pass, pass_by, pass_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,NOW(),?,NOW())")
-            ->execute([$user, $f['label'], $f['contact'], $f['phone'], $f['email'], $f['gstin'], $f['address'], $f['state'], $f['zones'], $f['regions'], $f['districts'], $f['active'], password_hash($pass, PASSWORD_BCRYPT), $who['label'], $who['label']]);
+        $pdo->prepare("INSERT INTO `" . PO_T_DIST . "` (username, label, contact, phone, email, gstin, address, state, zones, regions, districts, pass, pass_by, pass_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,CURDATE(),?,NOW())")
+            ->execute([$user, $f['label'], $f['contact'], $f['phone'], $f['email'], $f['gstin'], $f['address'], $f['state'], $f['zones'], $f['regions'], $f['districts'], password_hash($pass, PASSWORD_BCRYPT), $who['label'], $who['label']]);
     }
     poDistList($pdo);
+}
+/** Delete a Distributor (Rohan Energy Super Admin only, not an Admin account). Without confirm=1 nothing is deleted: the answer lists what would go with it. With confirm=1 the profile,
+ *  its login, all its Purchase Orders (items, log) and the uploaded POD / payment files are removed. */
+function poDistDelete(PDO $pdo, array $body): void {
+    $id = (int)($body['id'] ?? 0);
+    $st = $pdo->prepare("SELECT id, username, label FROM `" . PO_T_DIST . "` WHERE id = ?"); $st->execute([$id]);
+    $d = $st->fetch();
+    if (!$d) ordFail(404, 'This Distributor was not found. Please reload the page.');
+    $st = $pdo->prepare("SELECT status, COUNT(*) c FROM `" . PO_T . "` WHERE dist_id = ? GROUP BY status"); $st->execute([$id]);
+    $by = []; $n = 0; foreach ($st->fetchAll() as $r) { $by[$r['status']] = (int)$r['c']; $n += (int)$r['c']; }
+    $st = $pdo->prepare("SELECT f.stored_name FROM `" . PO_T_FILES . "` f JOIN `" . PO_T . "` p ON p.id = f.po_id WHERE p.dist_id = ?"); $st->execute([$id]);
+    $files = $st->fetchAll(PDO::FETCH_COLUMN);
+    $st = $pdo->prepare("SELECT COALESCE(SUM(i.ea),0) FROM `" . PO_T_ITEMS . "` i JOIN `" . PO_T . "` p ON p.id = i.po_id WHERE p.dist_id = ? AND p.status = 'completed'"); $st->execute([$id]);
+    $inv = (int)$st->fetchColumn();
+    if (empty($body['confirm'])) ordOut(['distributor' => $d, 'pos' => $n, 'by_status' => (object)$by, 'files' => count($files), 'inventory_ea' => $inv]);
+    try {
+        $pdo->beginTransaction();
+        $ids = "SELECT id FROM `" . PO_T . "` WHERE dist_id = ?";
+        foreach ([PO_T_ITEMS, PO_T_FILES, PO_T_LOG] as $t) $pdo->prepare("DELETE FROM `$t` WHERE po_id IN ($ids)")->execute([$id]);
+        $pdo->prepare("DELETE FROM `" . PO_T . "` WHERE dist_id = ?")->execute([$id]);
+        $pdo->prepare("DELETE FROM `" . PO_T_DIST . "` WHERE id = ?")->execute([$id]);
+        $pdo->commit();
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        ordFail(500, 'The Distributor could not be deleted, nothing was changed.');
+    }
+    $dir = ordPodDir();
+    foreach ($files as $f) { $p = $dir . '/' . basename((string)$f); if (is_file($p)) @unlink($p); }
+    ordOut(['deleted' => $d['label']]);
 }
 function poPassword(PDO $pdo, array $who, array $body): void {
     $d = $who['d'];
@@ -518,6 +547,6 @@ function poPassword(PDO $pdo, array $who, array $body): void {
     $new = (string)($body['password'] ?? '');
     if (strlen($new) < 8) ordFail(422, 'The new password needs at least 8 characters.');
     if ($new === (string)($body['current'] ?? '')) ordFail(422, 'Choose a password different from the current one.');
-    $pdo->prepare("UPDATE `" . PO_T_DIST . "` SET pass = ?, pass_by = ?, pass_at = NOW() WHERE id = ?")->execute([password_hash($new, PASSWORD_BCRYPT), $d['label'], (int)$d['id']]);
+    $pdo->prepare("UPDATE `" . PO_T_DIST . "` SET pass = ?, pass_by = ?, pass_at = CURDATE() WHERE id = ?")->execute([password_hash($new, PASSWORD_BCRYPT), $d['label'], (int)$d['id']]);
     ordOut([]);
 }

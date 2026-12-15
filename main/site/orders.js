@@ -259,14 +259,16 @@ function init(user){
   refreshMeta().then(()=>{outletHeader();userHeader();}).catch(()=>{});
   // the Dashboard, Raw Data and Export stay available to officers too: they are common to every user (officers still land on their order screens)
   startPoll();
-  const appEl=$('app'),mask=!!BOOT_VIEW&&!!BOOT_VIEW.tab&&BOOT_VIEW.kind===kind;
+  const fresh=!!window.FRESH_LOGIN;window.FRESH_LOGIN=false;   // just signed in (not a page reload): always start on the Dashboard, whatever page was open last time
+  if(fresh)forgetView();
+  const appEl=$('app'),mask=!fresh&&!!BOOT_VIEW&&!!BOOT_VIEW.tab&&BOOT_VIEW.kind===kind;
   if(mask&&appEl)appEl.style.visibility='hidden';   // the original sign-in code opened the dashboard first: keep it out of sight until the saved page is back
   const unmask=()=>{if(appEl)appEl.style.visibility='';};
   setTimeout(unmask,5000);   // never leave the page hidden
-  restoreView(kind).then(done=>{
+  (fresh?Promise.resolve(false):restoreView(kind)).then(done=>{
     unmask();
     if(done||OM.kind!==kind)return;
-    const bt=window.BOOT_TAB;
+    const bt=fresh?null:window.BOOT_TAB;
     if(bt&&(bt==='mis'||bt==='dashboard'||bt==='rawdata'||TABS[kind].some(t=>t[0]===bt)))showTab(bt);   // stay on the tab we were on before the refresh (the MIS is open to everybody)
     else showTab('dashboard');   // (the showTab wrapper moves on to the first page the user has when the Dashboard is switched off)
   },()=>unmask());
@@ -719,6 +721,9 @@ function onClick(e){
   else if(act==='ug-none'){OM.ugOpen=new Set();drawGroups();}
   else if(act==='sap-add')openSapForm('');
   else if(act==='sap-upload')openSapUpload();
+  else if(act==='sap-template')sapTemplate();
+  else if(act==='sap-del')sapDeleteAsk(b.dataset.code);
+  else if(act==='sap-del-go')sapDeleteGo(b.dataset.code);
   else if(act==='sapu-tab'){if(OM.sapu){OM.sapu.tab=b.dataset.t;OM.sapu.page=1;OM.sapu.field='';sapuRender();}}
   else if(act==='sapu-page'){if(OM.sapu){OM.sapu.page=+b.dataset.p;sapuBody();}}
   else if(act==='sapu-again')openSapUpload();
@@ -847,7 +852,7 @@ function retBlock(o){
 }
 /* ── Change log of the SAP Numbers / MIS / FOC pages: a "Log" button at the top right of each page opens who changed what, from what to what, and when ── */
 const CHG_TTL={sap:'SAP Numbers',mis:'MIS',foc:'FOC'};
-const CHG_ACT={added:'Added',edited:'Edited',deleted:'Deleted',import:'Excel upload'};
+const CHG_ACT={added:'Added',edited:'Edited',deleted:'Deleted',removed:'Removed',import:'Excel upload'};
 function logBtn(area){return `<button type="button" class="om-logbtn" data-act="chglog" data-area="${area}" title="Who changed what on this page"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg> Log</button>`;}
 window.omChangeLog=a=>openChangeLog(a);   // the MIS page (mis.js) opens it too
 let _chgT=null;
@@ -912,7 +917,7 @@ function profileHtml(p){
   let h=`<div class="om-prof-head"><div class="om-prof-av">${esc(ini)}</div><div><div class="om-prof-name">${esc(p.name)}</div><div class="om-prof-role">${esc(p.role_name)} <span class="om-chip om-chip-${org}">${esc(p.org_name)}</span></div></div></div>
     <div class="om-dl om-prof-dl">${kv(p.outlet?'SAP number (user name)':'User name',esc(p.username))}${kv('Organisation',esc(p.org_name))}${kv('Role',esc(p.role_name))}
       ${kv('Mobile',p.mobile?`<a href="tel:${esc(p.mobile)}">${esc(p.mobile)}</a>`:'<span class="om-sub">Not added</span>')}${kv('E-mail',p.email?`<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>`:(p.outlet?'<span class="om-sub">—</span>':'<span class="om-sub">Not added</span>'))}
-      ${p.created_by?kv('Account created by',esc(p.created_by)):''}${p.password_changed&&p.password_changed.at?kv('Password last changed',esc(fmtDT(p.password_changed.at))+(p.password_changed.by&&p.password_changed.by!==p.username?' by '+esc(p.password_changed.by):'')):''}</div>`;
+      ${p.created_by?kv('Account created by',esc(p.created_by)):''}${p.password_changed&&p.password_changed.at?kv('Password last changed',esc(pwWhen(p.password_changed.at))+(p.password_changed.by&&p.password_changed.by!==p.username?' by '+esc(p.password_changed.by):'')):''}</div>`;
   if(!p.outlet)h+=`<div class="om-prof-edit"><button class="btn-g" type="button" id="om-pf-editbtn">✎ Edit mobile &amp; e-mail</button>
     <div id="om-pf-form" style="display:none"><div class="om-grid om-grid3" style="margin-top:8px"><div class="field"><label>Mobile</label><input type="text" id="om-pf-mobile" maxlength="20" inputmode="tel" value="${esc(p.mobile)}" autocomplete="off"></div>
       <div class="field om-wide"><label>E-mail</label><input type="text" id="om-pf-email" maxlength="120" value="${esc(p.email)}" autocomplete="off"></div></div>
@@ -2462,7 +2467,7 @@ function refreshUsers(){
 /* password boxes with the show / hide eye (pwField lives in index.html) */
 const pwBox=(id,ph)=>typeof pwField==='function'?pwField(id,ph,'new-password'):`<input type="password" id="${id}" placeholder="${esc(ph||'')}" autocomplete="new-password">`;
 /* the readable password of an officer, for the people above them: hidden until the eye is pressed; says who set it last, so a change made by the officer themselves stands out */
-function pwWhen(t){const m=/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(t||'');return m?`${+m[3]} ${MON[+m[2]-1]}, ${m[4]}:${m[5]}`:'';}
+function pwWhen(t){const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(t||'');return m?`${+m[3]} ${MON[+m[2]-1]} ${m[1]}`:'';}   // the date only (no time): old entries that carry a time show the date too
 function pwCell(u){
   if(!u.canSee)return '<span class="om-sub">—</span>';
   if(!u.password)return '<span class="om-sub">Not recorded</span><div class="om-sub">Reset it to set one</div>';
@@ -3623,7 +3628,7 @@ function drawSap(){
     :card('bl','SAP numbers',fmtN(sc.total),esc(scopeTxt))+card('bl','States',fmtN(sStates),esc(fmtN(new Set(sc.regions.filter(r=>r.count).map(r=>r.state).filter(Boolean)).size)+' with SAP numbers'))+card('gr','Regions',fmtN(sc.regions.length),sc.regions.some(r=>!r.count)?esc(fmtN(sc.regions.filter(r=>r.count).length)+' with SAP numbers'):'')+card('am','Districts',fmtN(sc.districts_n),'');
   const where=[f.sz,f.state,f.ro&&sc.regions.length>1?roName(f.ro):'',f.district].filter(Boolean).join(' › ')||scopeTxt;   // what is selected in the filters
   $('om-sap-title').textContent=`SAP numbers — ${where} (${fmtN(j.total)}${filtered?' found':''})`;
-  $('om-sap-btns').innerHTML=edit?'<button class="btn-g" data-act="sap-upload" title="Update the list from an Excel sheet - the differences are shown before anything is saved">⬆ Upload Excel</button><button class="btn-p" data-act="sap-add">+ Add SAP number</button>':'';
+  $('om-sap-btns').innerHTML=edit?'<button class="btn-g" data-act="sap-template" title="Download an empty sheet with the columns the upload expects">⬇ Sheet format</button><button class="btn-g" data-act="sap-upload" title="Update the list from an Excel sheet - the differences are shown before anything is saved">⬆ Upload Excel</button><button class="btn-p" data-act="sap-add">+ Add SAP number</button>':'';
   $('om-sap-note').innerHTML=edit
     ?'<div class="om-note info">A change saved here applies to <b>new orders straight away</b> — the SAP code lookup on the New Order form reads this list. Orders that are already placed keep the details they were created with. To update many outlets at once use <b>Upload Excel</b>: you see every difference before it is saved.</div>'
     :'<div class="om-note info">These are the SAP numbers of your region. Only the Super Admin and Zone Officers can add or change them — ask your Zone Officer for a correction.</div>';
@@ -3637,7 +3642,7 @@ function drawSap(){
       <td class="om-wrap" data-label="Sales area">${esc(r.sales_area)||'—'}</td>
       <td data-label="Contact">${esc(r.phone)||'—'}<div class="om-sub">${r.gstin?esc(r.gstin):'No GSTIN'}</div></td>
       <td data-label="Last changed">${r.updated_at?`${esc(r.updated_by||'')}<div class="om-sub">${fmtDS(r.updated_at)}</div>`:'<span class="om-sub">Original list</span>'}</td>
-      <td data-label="Actions"><div class="om-acts"><button class="om-btn${edit?' e':''}" data-act="sap-open" data-code="${esc(r.sap_code)}">${edit?'Edit':'View'}</button></div></td></tr>`).join('');
+      <td data-label="Actions" style="white-space:nowrap"><div class="om-acts nw"><button class="om-btn${edit?' e':''}" data-act="sap-open" data-code="${esc(r.sap_code)}">${edit?'Edit':'View'}</button>${canSapDelete()?`<button class="om-btn d fill" data-act="sap-del" data-code="${esc(r.sap_code)}">Delete</button>`:''}</div></td></tr>`).join('');
   box.innerHTML=`<table class="om-sap"><thead><tr><th>SAP code</th><th>Outlet</th><th>Region</th><th>State</th><th>District</th><th>Sales area</th><th>Contact / GSTIN</th><th>Last changed</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>`+sapPager(j.page,j.pages,j.total,j.per);
 }
 
@@ -3693,6 +3698,46 @@ function openSapForm(code){
     const d=$('om-sp-dl');if(d)d.innerHTML=(j.scope.districts[$('om-sp-ro').value]||[]).map(x=>`<option value="${esc(x)}">`).join('');
   });
   if(row)loadSapHistory(code);
+}
+/* ── SAP Numbers: the sheet format for the Excel upload, and deleting one SAP number (Rohan Energy Super Admin only; the server checks it too) ── */
+const SAP_SHEET_HEAD=['SAP_CODE','NAME','REGIONAL_OFFICE_NAME','SALES_AREA_NAME','STATE_NAME','DISTRICT_NM','ADD_LN_1','ADD_LN_2','ADD_LN_3','ADD_LN_4','ADD_LN_5','TELE_NUM','PINCODE','GST_NUMBER','PAN_NUM'];
+async function sapTemplate(){
+  try{
+    await ensureXlsx();
+    const ex=['41044372','Example Fuels (replace this row)','INDORE RET RO','INDORE-1 RETAIL SA','Madhya Pradesh','Indore','Plot 12, Example Road','Near Example Chowk','','','','9876543210','452001','23ABCDE1234F1Z5','ABCDE1234F'];
+    const ws=XLSX.utils.aoa_to_sheet([SAP_SHEET_HEAD,ex]);
+    ws['!cols']=SAP_SHEET_HEAD.map((h,i)=>({wch:[12,32,24,24,18,16,26,26,16,16,16,14,10,18,12][i]}));
+    const notes=XLSX.utils.aoa_to_sheet([['How to fill the sheet'],[''],['One row per outlet. Keep the column headings in row 1 exactly as they are.'],['SAP_CODE, NAME and REGIONAL_OFFICE_NAME are required. The region must be spelled as in the client\'s zone list (for example INDORE RET RO).'],['SAP_CODE: 6 to 12 digits. PINCODE: 6 digits. GST_NUMBER: 15 characters. PAN_NUM: 10 characters. TELE_NUM: digits.'],['ADD_LN_1 to ADD_LN_5 are joined into the address. Leave unused columns empty. "NA" or "-" counts as empty.'],['Delete the example row before uploading. The upload shows what is new / changed before anything is saved.']]);
+    notes['!cols']=[{wch:120}];
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'SAP numbers');XLSX.utils.book_append_sheet(wb,notes,'How to fill');
+    XLSX.writeFile(wb,'SAP numbers - sheet format.xlsx');
+  }catch(e){toast('Could not create the sheet: '+e.message,'er');}
+}
+function canSapDelete(){return OM.kind==='admin'&&!OM.hsuper&&!noDel();}
+/* step 1: ask the server what the number is used by, and show the confirmation screen (nothing is deleted yet) */
+async function sapDeleteAsk(code){
+  const ov=$('om-overlay'),err=$('om-spe-form');if(!ov||!code)return;
+  try{
+    const j=await omPost('sap_delete',{code});
+    const o=j.outlet,st=Object.entries(j.orders||{}).map(([k,n])=>`${n} ${ST_LBL[k]||k}`).join(', ');
+    ov.innerHTML=`<div class="om-box om-narrow" role="alertdialog" aria-modal="true"><h3>Delete SAP number ${esc(o.sap_code)}?</h3>
+      <div class="om-note warn" style="margin:10px 0"><b>${esc(o.outlet_name)}</b><br><span class="om-sub">${esc(roName(o.ro))} · ${esc(o.district||'')} · ${esc(o.sales_area||'')}</span></div>
+      <ul class="om-bulk-help" style="margin:0 0 10px 18px"><li>The outlet is <b>removed from the SAP list</b>. It can no longer be chosen on a new order.</li>
+        ${j.logins?`<li>Its <b>outlet login</b> (SAP No. tab) is deleted too.</li>`:''}
+        <li>${j.orders_n?`${fmtN(j.orders_n)} order${j.orders_n===1?'':'s'} already use this number (${esc(st)}). They are <b>not deleted</b> and keep their details; a draft cannot be submitted until the outlet is added again.`:'No order uses this number.'}</li>
+        <li>MIS rows are not touched. The deletion is written to the SAP change log.</li></ul>
+      <div class="om-field-err" id="om-spd-err"></div>
+      <div class="om-foot"><button class="btn-g" data-act="close">Cancel</button><button class="btn-p" style="background:#e02424;border-color:#e02424" data-act="sap-del-go" data-code="${esc(o.sap_code)}">Yes, delete this SAP number</button></div></div>`;
+    ov.classList.add('show');
+  }catch(e){if(err)err.textContent=e.message;else toast(e.message,'er');}
+}
+async function sapDeleteGo(code){
+  const err=$('om-spd-err');if(err)err.textContent='';
+  try{
+    await omPost('sap_delete',{code,confirm:1});
+    closeModal();toast(`SAP number ${code} deleted`);
+    loadSap();
+  }catch(e){if(err)err.textContent=e.message;}
 }
 function sapShort(s){s=String(s==null?'':s);return s.length>60?s.slice(0,57)+'…':s;}
 async function loadSapHistory(code){

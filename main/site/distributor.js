@@ -179,7 +179,7 @@ function invTable(j,admin){
   if(admin){
     const ro=j.rohan||[];const rv=cols.map(c=>{const s=ro.find(x=>x.item===c);return s?s.ea:null;});
     body+=r('<b>Rohan Energy</b> <span class="om-sub">available stock'+(j.stock_enabled?'':' (stock limits are switched off)')+'</span>',rv,rv.every(v=>v!=null)?rv.reduce((a,b)=>a+b,0):null);
-    j.rows.forEach(d=>{body+=r(`${esc(d.dist)}${d.active?'':' <span class="om-sub">(switched off)</span>'}`,cols.map(c=>d.by_item[c]||0),d.ea);});
+    j.rows.forEach(d=>{body+=r(`${esc(d.dist)}`,cols.map(c=>d.by_item[c]||0),d.ea);});
     const dv=cols.map(c=>j.totals[c]||0);
     body+=r('<b>All Distributors</b>',dv,j.total_ea,'po-sum');
     const gv=cols.map((c,i)=>rv[i]==null?null:rv[i]+dv[i]);
@@ -286,10 +286,10 @@ window.poRenderDistBox=async function(){
   try{P.dists=(await poGet({action:'po_dist_list'})).distributors;P.geo=(await poGet({action:'po_geo'})).geo||{};}
   catch(e){box.innerHTML=`<h3>Distributors</h3><div class="om-empty" style="color:#e02424">Could not load: ${esc(e.message)}</div>`;return;}
   const sum=(a,n)=>a.length?`<span title="${esc(a.join(', '))}">${a.length} ${n}${a.length===1?'':'s'}</span>`:'—';
-  const list=P.dists.length?`<div class="tw"><table class="om-cards"><thead><tr><th>Distributor</th><th>Username</th><th>Zones</th><th>Regions</th><th>Districts</th><th class="om-num">POs</th><th>Status</th><th>Actions</th></tr></thead><tbody>${P.dists.map(d=>{const dn=[].concat(...Object.values(d.districts||{}));return `<tr><td class="om-out"><b>${esc(d.label)}</b><div class="om-sub">${esc(d.contact)} ${esc(d.phone)}</div></td><td>${esc(d.username)}</td>
+  const list=P.dists.length?`<div class="tw"><table class="om-cards"><thead><tr><th>Distributor</th><th>Username</th><th>Zones</th><th>Regions</th><th>Districts</th><th class="om-num">POs</th><th>Actions</th></tr></thead><tbody>${P.dists.map(d=>{const dn=[].concat(...Object.values(d.districts||{}));return `<tr><td class="om-out"><b>${esc(d.label)}</b><div class="om-sub">${esc(d.contact)} ${esc(d.phone)}</div></td><td>${esc(d.username)}</td>
     <td>${sum(d.zones,'zone')}</td><td>${sum(d.regions.map(OM_DIST.roName),'region')}</td><td>${sum(dn,'district')}</td>
-    <td class="om-num">${d.pos}${d.pending?` <span class="om-sub">(${d.pending} pending)</span>`:''}</td><td>${d.active?'<span class="om-pill p-approved">Active</span>':'<span class="om-pill p-rejected">Switched off</span>'}</td>
-    <td><div class="om-acts"><button class="om-btn" data-po="dist-edit" data-id="${d.id}">Edit</button><button class="om-btn ${d.active?'d':'p'}" data-po="dist-toggle" data-id="${d.id}">${d.active?'Switch off':'Switch on'}</button></div></td></tr>`;}).join('')}</tbody></table></div>`:'<div class="om-empty">No Distributor yet.</div>';
+    <td class="om-num">${d.pos}${d.pending?` <span class="om-sub">(${d.pending} pending)</span>`:''}</td>
+    <td><div class="om-acts"><button class="om-btn" data-po="dist-edit" data-id="${d.id}">Edit</button><button class="om-btn d" data-po="dist-del" data-id="${d.id}">Delete</button></div></td></tr>`;}).join('')}</tbody></table></div>`:'<div class="om-empty">No Distributor yet.</div>';
   box.innerHTML=`<h3>Add Distributor</h3><p class="om-psub">A Distributor places <b>Purchase Orders</b> for HP DEF with Rohan Energy and uploads the Proof of Delivery and payment papers. It signs in on the “Rohan Energy” tab with this username and password and can only use the Purchase Order pages. Choose its zones, regions and districts below.</p>
     ${distFields('pdn',null)}<div class="om-form-actions"><button class="btn-p" data-po="dist-add">+ Create Distributor</button><span class="om-field-err" id="pdn-err"></span></div>
     <h3 style="margin-top:22px">Distributors (${P.dists.length})</h3>${list}`;
@@ -311,13 +311,27 @@ function editDist(d){
 async function saveDist(id,btn){
   err('pde-err','');distErrs('pde',{});busy(btn,true);
   const cur=P.dists.find(x=>x.id===id);
-  try{P.dists=(await poPost('po_dist_save',Object.assign(readDist('pde'),{id,active:cur?cur.active:1}))).distributors;toast('Distributor saved');closeM();poRenderDistBox();}
+  try{P.dists=(await poPost('po_dist_save',Object.assign(readDist('pde'),{id}))).distributors;toast('Distributor saved');closeM();poRenderDistBox();}
   catch(e){busy(btn,false);err('pde-err',e.message);distErrs('pde',e);}
 }
-async function toggleDist(id){
-  const d=P.dists.find(x=>x.id===id);if(!d)return;
-  if(d.active&&!confirm(`Switch off ${d.label}? They can no longer sign in. Their Purchase Orders and inventory stay as they are.`))return;
-  try{await poPost('po_dist_save',Object.assign({},d,{id,password:'',active:d.active?0:1}));poRenderDistBox();}catch(e){toast('Error: '+e.message,'er');}
+/* Delete: step 1 shows what would go with the Distributor (nothing is deleted yet), step 2 deletes */
+async function delDistAsk(id){
+  try{
+    const r=await poPost('po_dist_delete',{id}),d=r.distributor,st=Object.entries(r.by_status||{}).map(([k,n])=>`${n} ${k}`).join(', ');
+    modal(`<h3>Delete Distributor <span class="om-ref">${esc(d.username)}</span>?</h3>
+      <div class="om-note warn" style="margin:10px 0"><b>${esc(d.label)}</b></div>
+      <ul class="om-bulk-help" style="margin:0 0 10px 18px"><li>The profile and its <b>login</b> are deleted.</li>
+        <li>${r.pos?`<b>${r.pos} Purchase Order${r.pos===1?'':'s'}</b> (${esc(st)}) are deleted with it, with ${r.files} uploaded file${r.files===1?'':'s'} (POD and payment receipts).`:'It has no Purchase Orders.'}</li>
+        ${r.inventory_ea?`<li>Its inventory of <b>${fmtN(r.inventory_ea)} EA</b> is removed from the Distributor totals.</li>`:''}
+        <li><b>This cannot be undone.</b> To keep the history, use Edit instead.</li></ul>
+      <div class="om-field-err" id="pdd-err"></div>
+      <div class="om-foot"><button class="btn-g" data-po="close">Cancel</button><button class="btn-p" style="background:#e02424;border-color:#e02424" data-po="dist-del-go" data-id="${id}">Yes, delete this Distributor</button></div>`,'om-po');
+  }catch(e){toast('Error: '+e.message,'er');}
+}
+async function delDistGo(id,btn){
+  err('pdd-err','');busy(btn,true);
+  try{await poPost('po_dist_delete',{id,confirm:1});closeM();toast('Distributor deleted');poRenderDistBox();}
+  catch(e){busy(btn,false);err('pdd-err',e.message);}
 }
 
 /* ── Distributor: its own small portal ── */
@@ -384,7 +398,8 @@ document.addEventListener('click',e=>{
   else if(a==='dist-add')addDist(b);
   else if(a==='dist-edit')editDist(P.dists.find(x=>x.id===id));
   else if(a==='dist-save')saveDist(id,b);
-  else if(a==='dist-toggle')toggleDist(id);
+  else if(a==='dist-del')delDistAsk(id);
+  else if(a==='dist-del-go')delDistGo(id,b);
   else if(a==='pw')pwForm();
   else if(a==='pw-save')savePw(b);
 });

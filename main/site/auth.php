@@ -85,7 +85,7 @@ switch ($action) {
             if ($dist) {
                 if (!(int)$dist['active'] || !password_verify($password, (string)$dist['pass'])) {
                     http_response_code(401);
-                    echo json_encode(['ok' => false, 'error' => (int)$dist['active'] ? 'Invalid username or password. Please try again.' : 'This Distributor account is switched off. Please contact Rohan Energy.']);
+                    echo json_encode(['ok' => false, 'error' => 'Invalid username or password. Please try again.']);
                     exit;
                 }
                 $_SESSION['hpcl_user'] = distSession($dist);
@@ -162,10 +162,10 @@ switch ($action) {
 
     case 'check':
         if (!empty($_SESSION['hpcl_user']['distributor'])) {
-            // a Distributor: read the account again, so a switched-off account takes effect at once
+            // a Distributor: read the account again, so a deleted account takes effect at once
             $dist = null;
             try { $dist = distFindId(ouDb(), (int)($_SESSION['hpcl_user']['dist_id'] ?? 0)); } catch (Throwable $e) { error_log('auth.php distributor check: ' . $e->getMessage()); }
-            if (!$dist || !(int)$dist['active']) { session_destroy(); echo json_encode(['ok' => false]); break; }
+            if (!$dist) { session_destroy(); echo json_encode(['ok' => false]); break; }
             $_SESSION['hpcl_user'] = distSession($dist);
             echo json_encode(['ok' => true, 'user' => $_SESSION['hpcl_user'], 'csrf' => $_SESSION['csrf_token'], 'pages' => [], 'must_change_password' => false]);
             break;
@@ -403,7 +403,7 @@ switch ($action) {
             if (!password_verify($cur, (string)$stored)) { echo json_encode(['ok' => false, 'error' => 'Your current password is not correct.']); exit; }
             if (strlen($new) < 8) { echo json_encode(['ok' => false, 'error' => 'The new password must be at least 8 characters.']); exit; }
             if ($new === $cur) { echo json_encode(['ok' => false, 'error' => 'The new password must be different from the current one.']); exit; }
-            $pdo->prepare("UPDATE `" . OU_T . "` SET pass = ?, pass_view = ?, pass_by = ?, pass_at = NOW() WHERE sap_code = ?")
+            $pdo->prepare("UPDATE `" . OU_T . "` SET pass = ?, pass_view = ?, pass_by = ?, pass_at = CURDATE() WHERE sap_code = ?")
                 ->execute([ouHash($new), passSeal($new) ?: null, $me, $me]);
             echo json_encode(['ok' => true]);
             break;
@@ -979,7 +979,7 @@ function outletApi(string $action, array $body, array $who): void {
             $pass = trim((string)($body['password'] ?? ''));
             if ($pass === '') $pass = ouRulePassword($label, 0);
             elseif (strlen($pass) < 8) { echo json_encode(['ok' => false, 'error' => 'Password must be at least 8 characters.']); return; }
-            $pdo->prepare("INSERT INTO `" . OU_T . "` (sap_code, label, pass, pass_view, pass_by, pass_at, created_by, created_at) VALUES (?,?,?,?,?,NOW(),?,NOW())")
+            $pdo->prepare("INSERT INTO `" . OU_T . "` (sap_code, label, pass, pass_view, pass_by, pass_at, created_by, created_at) VALUES (?,?,?,?,?,CURDATE(),?,NOW())")
                 ->execute([$sap, $label, ouHash($pass), passSeal($pass) ?: null, $actorName, $actorName]);
             echo json_encode(['ok' => true]);
             return;
@@ -997,7 +997,7 @@ function outletApi(string $action, array $body, array $who): void {
             $pass = trim((string)($body['password'] ?? ''));
             if ($pass !== '') {
                 if (strlen($pass) < 8) { echo json_encode(['ok' => false, 'error' => 'Password must be at least 8 characters.']); return; }
-                $pdo->prepare("UPDATE `" . OU_T . "` SET pass = ?, pass_view = ?, pass_by = ?, pass_at = NOW() WHERE sap_code = ?")
+                $pdo->prepare("UPDATE `" . OU_T . "` SET pass = ?, pass_view = ?, pass_by = ?, pass_at = CURDATE() WHERE sap_code = ?")
                     ->execute([ouHash($pass), passSeal($pass) ?: null, $actorName, $sap]);
             }
             echo json_encode(['ok' => true]);
@@ -1055,8 +1055,8 @@ function outletApi(string $action, array $body, array $who): void {
                 $outlets = []; foreach ($o->fetchAll() as $r) $outlets[$r['sap_code']] = $r;
                 $x = $pdo->prepare("SELECT sap_code FROM `" . OU_T . "` WHERE sap_code IN ($in)"); $x->execute($codes);
                 $have = array_flip($x->fetchAll(PDO::FETCH_COLUMN));
-                $ins = $pdo->prepare("INSERT INTO `" . OU_T . "` (sap_code, label, pass, pass_view, pass_by, pass_at, created_by, created_at) VALUES (?,?,?,?,?,NOW(),?,NOW())");
-                $upd = $pdo->prepare("UPDATE `" . OU_T . "` SET label = ?, pass = ?, pass_view = ?, pass_by = ?, pass_at = NOW() WHERE sap_code = ?");
+                $ins = $pdo->prepare("INSERT INTO `" . OU_T . "` (sap_code, label, pass, pass_view, pass_by, pass_at, created_by, created_at) VALUES (?,?,?,?,?,CURDATE(),?,NOW())");
+                $upd = $pdo->prepare("UPDATE `" . OU_T . "` SET label = ?, pass = ?, pass_view = ?, pass_by = ?, pass_at = CURDATE() WHERE sap_code = ?");
                 $pdo->beginTransaction();
                 try {
                     foreach ($clean as $sap => $r) {
@@ -1301,7 +1301,7 @@ function setPassword(array &$users, string $target, string $plain, string $by): 
         if ($sealed !== '') $users[$target]['pass_view'] = $sealed;
     }
     $users[$target]['pass_by'] = $by;
-    $users[$target]['pass_at'] = date('Y-m-d H:i:s');
+    $users[$target]['pass_at'] = date('Y-m-d');
 }
 
 /** May the actor read this account's password? Super admin: any account that is not a super admin; a Zone Officer: the Regional Officers they made. */
@@ -1648,7 +1648,7 @@ function importOfficers(array $users, string $file, string $actorName, array $ac
                 $users[$un]['pass'] = $hash;
                 if ($sealed !== '') $users[$un]['pass_view'] = $sealed;   // the readable copy the people above the account can see
                 $users[$un]['pass_by'] = $actorName;
-                $users[$un]['pass_at'] = date('Y-m-d H:i:s');
+                $users[$un]['pass_at'] = date('Y-m-d');
                 $x['password'] = $pw;
             }
             unset($x);
