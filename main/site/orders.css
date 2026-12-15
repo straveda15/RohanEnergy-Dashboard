@@ -882,3 +882,31 @@ table tbody tr.om-short>td:first-child{box-shadow:inset 3px 0 0 #f97316}
 .om-paytotal.due{color:#c2410c;border-color:#fdba74;background:#fff7ed}
 .om-note.short button{margin-top:8px}
 @media (max-width:480px){.om-payrow.three{grid-template-columns:1fr}}
+.om-sa0{color:#c2410c;font-weight:600;font-size:11px}
+/* Distributors + Purchase Orders (distributor.js) */
+.om-pill.p-po-pending{background:#fef3c7;color:#92400e}
+.om-pill.p-po-approved{background:#dbeafe;color:#1e40af}
+.om-pill.p-po-pod{background:#e0e7ff;color:#3730a3}
+.om-pill.p-po-paid{background:#ede9fe;color:#5b21b6}
+.om-pill.p-po-completed{background:#e8f5f0;color:#065f46}
+.om-pill.p-po-rejected{background:#fde8e8;color:#e02424}
+.om-box.om-po{max-width:780px;width:96%}
+.po-docs{margin:10px 0}.po-doc{display:flex;gap:10px;align-items:baseline;padding:4px 0;font-size:12.5px}.po-doc>span:first-child{min-width:130px;color:#6b7280}
+.po-log{margin-top:10px;font-size:12px}.po-log summary{cursor:pointer;color:#6b7280}
+tr.po-sum td{background:#f3f4f6}
+/* "The FOC scheme has changed" banner */
+.om-marquee{display:flex;align-items:center;gap:10px;background:#fff3bf;border-top:1px solid #f5c542;border-bottom:1px solid #f5c542;padding:7px 12px;cursor:pointer;color:#7a4a00;font-size:13px;font-weight:700}
+.om-marquee:hover{background:#ffe99a}
+.om-mq-tag{flex:none;background:#e02424;color:#fff;border-radius:4px;padding:1px 7px;font-size:10px;letter-spacing:.5px}
+.om-mq-view{flex:1;overflow:hidden;white-space:nowrap}
+.om-mq-track{display:inline-flex;animation:om-mq 24s linear infinite;will-change:transform}
+.om-mq-track span{padding-right:40px}
+.om-marquee:hover .om-mq-track{animation-play-state:paused}
+@keyframes om-mq{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.om-mq-track{animation:none}.om-mq-view{overflow:auto}}
+/* Distributor form: districts of the regions ticked */
+.po-dist{display:flex;flex-direction:column;gap:10px}
+.po-dreg{border:1px solid #e5e7eb;border-radius:8px;padding:8px 10px;background:#fafbfc}
+.po-sec{font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#1a1a2e;margin:14px 0 6px;padding-top:10px;border-top:1px solid #e5e7eb}
+.po-sec:first-child{border-top:0;margin-top:0;padding-top:0}
+.po-sum{margin-top:8px;padding:8px 10px;background:#f3f4f6;border-radius:8px;font-size:12px;line-height:1.6}

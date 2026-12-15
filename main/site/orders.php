@@ -17,6 +17,7 @@
  */
 require_once __DIR__ . '/config.php';
 require_once __DIR__ . '/users-store.php';   // reads users.php fresh every time (never a stale OPcache copy)
+require_once __DIR__ . '/distributor.php';   // Distributor profiles + Purchase Orders (orders.php?action=po_*)
 require_once __DIR__ . '/regions.php';       // zones / regions / states (shared with auth.php)
 require_once __DIR__ . '/outlet-users.php';  // outlet profiles: a login that belongs to one SAP number
 require_once __DIR__ . '/change-log.php';    // the change log of the SAP Numbers / MIS / FOC pages
@@ -206,6 +207,7 @@ function ordDB(): PDO {
 }
 
 function ordEnsureSchema(PDO $pdo): void {
+    poEnsure($pdo);   // Distributors and Purchase Orders (distributor.php)
     ouEnsure($pdo);   // the outlet profile table (the order lists use it to tell an outlet's orders from an officer's)
     $pdo->exec("CREATE TABLE IF NOT EXISTS `" . ORD_T_SET . "` (
         `skey` VARCHAR(40) NOT NULL PRIMARY KEY,
@@ -695,12 +697,15 @@ function ordStock(PDO $pdo, int $excludeId = 0): array {
     foreach ($rows as $r) $m[$r['skey']] = $r;
     $usedSql = $pdo->prepare("SELECT COALESCE(SUM(i.ea), 0) FROM `" . ORD_T_ITEMS . "` i JOIN `" . ORD_T . "` o ON o.id = i.order_id
                               WHERE i.item = ? AND o.status = 'approved' AND o.decided_at IS NOT NULL AND o.decided_at >= ? AND o.id <> ?");
+    // the Purchase Orders of the Distributors use the stock up too, from the moment the Super Admin approves them (distributor.php)
+    $poSql = $pdo->prepare("SELECT COALESCE(SUM(i.ea), 0) FROM `" . PO_T_ITEMS . "` i JOIN `" . PO_T . "` p ON p.id = i.po_id
+                             WHERE i.item = ? AND p.status NOT IN ('pending', 'rejected') AND p.decided_at IS NOT NULL AND p.decided_at >= ?");
     $out = [];
     foreach (ordItems($pdo) as $i => $name) {
         $r = $m["stock_$i"] ?? null;
         $total = $r ? max(0, (int)$r['svalue']) : null;
         $used = 0;
-        if ($r) { $usedSql->execute([$name, $r['updated_at'], $excludeId]); $used = (int)$usedSql->fetchColumn(); }
+        if ($r) { $usedSql->execute([$name, $r['updated_at'], $excludeId]); $used = (int)$usedSql->fetchColumn(); $poSql->execute([$name, $r['updated_at']]); $used += (int)$poSql->fetchColumn(); }
         $out[] = ['pid' => $i, 'item' => $name, 'ea' => $total === null ? null : max(0, $total - $used), 'total' => $total, 'used' => $used,
                   'by' => $r['updated_by'] ?? '', 'at' => $r['updated_at'] ?? null];
     }
@@ -846,6 +851,7 @@ function ordSaKey(string $s): string {
 /** ' AND <sales area column> IN (...)' limiting orders to a Regional Officer's sales areas (SA); nothing for everyone else. Spacing and case do not matter. */
 function ordSaSql(array $salesAreas, string $col = 'o.sales_area'): array {
     if (!$salesAreas) return ['', []];
+    $salesAreas = portalSaWith($salesAreas);   // + the old names the client's data uses (ORD_SA_ALIAS)
     $c = "UPPER(TRIM(REPLACE(REPLACE(REPLACE(COALESCE($col, ''), '  ', ' '), '  ', ' '), '  ', ' ')))";
     return [' AND ' . $c . ' IN (' . implode(',', array_fill(0, count($salesAreas), '?')) . ')', array_map('ordSaKey', array_values($salesAreas))];
 }
@@ -857,7 +863,7 @@ function ordCoversRo(array $me, string $ro): bool {
 function ordCoversSa(array $me, string $salesArea): bool {
     $sa = $me['sales_areas'] ?? [];
     if (!$sa) return true;
-    return in_array(ordSaKey($salesArea), array_map('ordSaKey', $sa), true);
+    return in_array(ordSaKey($salesArea), array_map('ordSaKey', portalSaWith($sa)), true);
 }
 /** Region and sales area of an order / outlet are both inside what this user handles. */
 function ordCoversOrder(array $me, string $ro, string $salesArea): bool {
@@ -1401,6 +1407,9 @@ if ($action === 'public_invoice') {
     $o['items'] = array_map(fn($i) => $i['paid'] === null ? array_diff_key($i, ['foc' => 1]) : $i, $o['items']);   // an older line has no FOC on its Tax Invoice; the others list it
     ordOut(['order' => $o]);
 }
+
+// Distributors and their Purchase Orders: a Distributor is never an officer, so these are answered (and checked) before the officer is looked up.
+if (strncmp((string)$action, 'po_', 3) === 0) { poHandle((string)$action, $body); exit; }
 
 $me  = ordUser();
 $pdo = ordDB();
@@ -2805,7 +2814,7 @@ function ordOfficersOf(array $o, bool $withUser = false): array {
         if ($eff && !in_array($o['ro'], $eff, true)) continue;
         $regional = ($u['level'] ?? '') === 'regional';
         if ($regional) {
-            $sas = array_map('ordSaKey', array_map('strval', (array)($u['sales_areas'] ?? [])));
+            $sas = array_map('ordSaKey', portalSaWith(array_map('strval', (array)($u['sales_areas'] ?? []))));
             if (!$sas || !in_array(ordSaKey((string)$o['sales_area']), $sas, true)) continue;
         }
         $out[] = ['name' => (string)($u['label'] ?? $n), 'org' => $u['org'], 'org_name' => $u['org'] === 'hpcl' ? 'HPCL' : 'Rohan Energy', 'level' => $regional ? 'regional' : 'zone',
@@ -2997,7 +3006,7 @@ function ordRoReportData(PDO $pdo, array $me): array {
         $zu = $zoUsers[(string)($ru['created_by'] ?? '')] ?? null;
         if (!$zu || ($zu['org'] ?? '') !== 'hpcl') continue;
         $up = fn($a) => array_values(array_filter(array_map(fn($x) => mb_strtoupper(trim((string)$x)), (array)$a), fn($x) => $x !== ''));
-        $terr[(string)$rn] = ['zone' => (string)($ru['filter']['zone'] ?? $zu['filter']['zone'] ?? ''), 'ros' => $up($ru['ros'] ?? []), 'sas' => array_map('ordSaKey', (array)($ru['sales_areas'] ?? []))];
+        $terr[(string)$rn] = ['zone' => (string)($ru['filter']['zone'] ?? $zu['filter']['zone'] ?? ''), 'ros' => $up($ru['ros'] ?? []), 'sas' => array_map('ordSaKey', portalSaWith((array)($ru['sales_areas'] ?? [])))];
     }
     $agg = [];   // username => sales area (comparable form) => [region, bucket => n, vol, ...]
     $idsBy = []; // Regional Officer username => [order id => bucket]

@@ -10,10 +10,10 @@ const BASE=(document.currentScript&&document.currentScript.src||'').replace(/[^\
 const TABS={
   rohan:[['neworder','New Order'],['myorders','My Orders'],['approvals','Pending Approvals'],['returns','Returns'],['foc','FOC'],['sap','SAP Numbers']],
   hpcl :[['approvals','Pending Approvals'],['allorders','All Orders'],['returns','Returns'],['neworder','New Order'],['foc','FOC'],['sap','SAP Numbers']],
-  admin:[['approvals','Pending Approvals'],['allorders','All Orders'],['returns','Returns'],['neworder','New Order'],['inventory','Inventory'],['foc','FOC'],['sap','SAP Numbers'],['roreport','RO Report'],['perms','Permissions'],['zones','Users & Zones']]
+  admin:[['approvals','Pending Approvals'],['allorders','All Orders'],['returns','Returns'],['neworder','New Order'],['inventory','Inventory'],['purchase','Purchase Orders'],['foc','FOC'],['sap','SAP Numbers'],['roreport','RO Report'],['perms','Permissions'],['zones','Users & Zones']]
 };
 const TABS_BASE=JSON.parse(JSON.stringify(TABS));   // a Zone Officer also gets the "Regional Officers" tab (added in init)
-const ALL_TABS=['neworder','myorders','approvals','allorders','returns','inventory','foc','sap','roreport','perms','zones','team','outlets','officers','profile','superiors'];
+const ALL_TABS=['neworder','myorders','approvals','allorders','returns','inventory','purchase','foc','sap','roreport','perms','zones','team','outlets','officers','profile','superiors'];
 /* everybody lands on the Dashboard after signing in (or, when the Dashboard is switched off for the user, on the first page they have) */
 function hiddenPage(t){return !!(OM.hidden&&OM.hidden.has(t));}
 function firstPage(){
@@ -202,7 +202,7 @@ function kindOf(u){
   return null;
 }
 function teardown(){
-  document.querySelectorAll('.om-tab,.om-section,.om-chip,#om-overlay,#om-announce').forEach(e=>e.remove());
+  document.querySelectorAll('.om-tab,.om-section,.om-chip,#om-overlay,#om-marquee').forEach(e=>e.remove());
   const mb=$('mis-tab-btn'),rd=$('rawdata-tab-btn');   // the MIS tab goes back behind Raw Data (officers get it after their order tabs, see init)
   if(mb&&rd&&rd.parentNode&&rd.nextSibling!==mb)rd.parentNode.insertBefore(mb,rd.nextSibling);
   stopPoll();
@@ -219,7 +219,7 @@ function init(user){
   OM.level=kind==='admin'?'admin':(user.level==='regional'?'regional':'zone');
   OM.outlet=!!user.outlet;   // the SAP No. login: an HPCL Regional Officer limited to ONE SAP number (same pages, same actions)
   // Zone Officers (Rohan Energy or HPCL) manage their Regional Officers; Regional Officers do not
-  TABS[kind]=TABS_BASE[kind].filter(t=>!(OM.hsuper&&(t[0]==='inventory'||t[0]==='perms'))).concat(OM.level==='zone'?[['team','Regional Officers'],['roreport','RO Report']]:[]);
+  TABS[kind]=TABS_BASE[kind].filter(t=>!(OM.hsuper&&(t[0]==='inventory'||t[0]==='perms'||t[0]==='purchase'))).concat(OM.level==='zone'?[['team','Regional Officers'],['roreport','RO Report']]:[]);
   // Outlet profiles (an HPCL login per SAP number) are made by the Super Admins and the HPCL Zone Officers; an outlet login itself only has its own orders
   if(kind==='admin'||(kind==='hpcl'&&OM.level==='zone'))TABS[kind]=TABS[kind].concat([['outlets','Outlet Profiles']]);
   if(OM.outlet)TABS[kind]=TABS[kind].concat([['officers','My Officers']]);   // an outlet login sees who has access to its SAP number
@@ -282,26 +282,32 @@ async function refreshMeta(excl){
   setBadge('approvals',(j.awaiting||c.pending).count);   // orders waiting for this user's decision
   setBadge('returns',j.ret?j.ret.awaiting:0);   // return requests waiting for this user's decision
   focAnnounce();
+  if(OM.kind==='admin'&&!OM.hsuper&&typeof poBadge==='function')poBadge();   // Purchase Orders waiting for approval (distributor.js)
   return j;
 }
 function setBadge(tab,n){const b=$('om-badge-'+tab);if(!b)return;b.textContent=n;b.style.display=n>0?'':'none';}
 async function ensureMeta(){return OM.meta||refreshMeta();}
-/* "The FOC scheme has changed": shown to everybody who has the FOC page, whoever made the change - every time they sign in or reload the portal,
- *  and at the next check while it is open. Closing it hides it until then, or until the FOC changes again. */
+/* "The FOC scheme has changed": a highlighted scrolling banner under the menu, shown to everybody who has the FOC page, whoever made the change - every time they
+ *  sign in or reload the portal, and at the next check while it is open. It stays on screen: clicking it only opens the FOC page. */
 function focAnnounce(){
-  const a=OM.meta&&OM.meta.foc_ann;
-  if(!a||a.v===OM.annClosed||!OM.kind||hiddenPage('foc')||$('om-announce')||!(TABS[OM.kind]||[]).some(t=>t[0]==='foc'))return;
-  const ov=document.createElement('div');ov.id='om-announce';ov.className='om-overlay show';
-  ov.innerHTML=`<div class="om-box om-narrow" role="dialog" aria-modal="true" aria-labelledby="om-ann-t"><h3 id="om-ann-t">The FOC scheme has changed</h3>
-    <div class="om-ann-date">FOC updated on <b>${esc(fmtDT(a.at))}</b></div>
-    <div class="om-msub">Please check the new scheme.</div>
-    <div class="om-foot"><button type="button" class="btn-g" data-ann="close">Close</button><button type="button" class="btn-p" data-ann="view">View the new scheme</button></div></div>`;
-  ov.addEventListener('click',e=>{
-    const b=e.target.closest('[data-ann]');if(!b)return;
-    ov.remove();OM.annClosed=a.v;
-    if(b.dataset.ann==='view'&&OM.current!=='foc'){closeModal();showTab('foc');}   // already there: leave the page (and anything unsaved on it) as it is
-  });
-  document.body.appendChild(ov);
+  const a=OM.meta&&OM.meta.foc_ann,old=$('om-marquee');
+  if(!a||!OM.kind||hiddenPage('foc')||!(TABS[OM.kind]||[]).some(t=>t[0]==='foc')){if(old)old.remove();return;}
+  if(old&&old.dataset.v===String(a.v))return;
+  if(old)old.remove();
+  const tabs=document.querySelector('#app .tabs');if(!tabs)return;
+  const txt=`The FOC scheme has changed — updated on ${fmtDT(a.at)}. Click here to view the new scheme.`;
+  const m=document.createElement('div');m.id='om-marquee';m.className='om-marquee';m.dataset.v=String(a.v);m.setAttribute('role','link');m.tabIndex=0;m.title='Open the FOC page';
+  m.innerHTML=`<span class="om-mq-tag">NEW</span><div class="om-mq-view"><div class="om-mq-track"></div></div>`;
+  const go=()=>{closeModal();if(OM.current!=='foc')showTab('foc');};   // already on the FOC page: leave it (and anything unsaved on it) as it is
+  m.addEventListener('click',go);
+  m.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go();}});
+  tabs.parentNode.insertBefore(m,tabs.nextSibling);
+  /* the text is repeated, with a small gap, until one half of the track is wider than the bar: no empty stretch however wide the screen; the track slides by exactly one half */
+  const view=m.querySelector('.om-mq-view'),track=m.querySelector('.om-mq-track'),one=`<span>${esc(txt)}</span>`;
+  track.innerHTML=one;
+  const w=track.firstChild.getBoundingClientRect().width||600,n=Math.max(1,Math.ceil((view.clientWidth||1200)/w));
+  track.innerHTML=one.repeat(n*2);
+  track.style.animationDuration=Math.max(12,Math.round(n*w/70))+'s';   // about 70 px a second, whatever the width
 }
 
 /* ── tab switching (wraps the portal's showTab) ── */
@@ -323,6 +329,7 @@ window.showTab=function(tab){
     else if(tab==='outlets') renderOutlets();
     else if(tab==='roreport') renderRoReport();
     else if(tab==='inventory') renderInventory();
+    else if(tab==='purchase') renderPurchase();
     else if(tab==='foc') renderFoc();
     else if(tab==='sap') renderSap();
     else if(tab==='perms') renderPerms();
@@ -362,7 +369,7 @@ function renderList(tab){
     bar=`<div class="filter-bar">${filt}</div>`;
   }
   sec.innerHTML=`<div class="metrics" id="om-metrics-${tab}"></div>${bar}
-    <div class="tc"><div class="th"><h3 id="om-title-${tab}">${TITLES[tab]}</h3>${tab==='myorders'?'<div class="om-hbtns">'+'<button class="btn-g" data-act="prices">₹ Set prices &amp; GST %</button><button class="btn-g" data-act="bulk">⬆ Bulk order (Excel)</button>'+'<button class="btn-p" data-act="new">+ New order</button></div>':hdr+(kind==='hpcl'&&(canHpclRates()||tab==='allorders')?`<div class="om-hbtns">${canHpclRates()?'<button class="btn-g" data-act="prices">₹ Set prices &amp; GST %</button>':''}${tab==='allorders'?'<button class="btn-g" data-act="bulk">⬆ Bulk order (Excel)</button>':''}</div>`:'')}</div>
+    <div class="tc"><div class="th"><h3 id="om-title-${tab}">${TITLES[tab]}</h3>${tab==='myorders'?'<div class="om-hbtns">'+'<button class="btn-g" data-act="bulk">⬆ Bulk order (Excel)</button>'+'<button class="btn-p" data-act="new">+ New order</button></div>':hdr+(kind==='hpcl'&&tab==='allorders'?`<div class="om-hbtns">${tab==='allorders'?'<button class="btn-g" data-act="bulk">⬆ Bulk order (Excel)</button>':''}</div>`:'')}</div>
     <div class="tw" id="om-table-${tab}"><div class="om-empty">Loading…</div></div></div>`;
   sec.querySelectorAll('[data-f]').forEach(el=>{
     const ev=el.tagName==='INPUT'?'input':'change';
@@ -1911,12 +1918,12 @@ async function renderForm(){
     ?`<div class="om-note err"><b>Rejected by ${esc(ed.decided_by_name||'HPCL')}</b>${ed.review_comment?`: “${esc(ed.review_comment)}”`:''} — correct the order below and resubmit.</div>`:'';
   const isRej=ed&&ed.status==='rejected';
   const noPrice=isAdm&&!own&&!OM.hsuper?[]:(m.prices||[]).filter(p=>p.rate==null||!p.gst_set).map(p=>p.item);
-  const priceWarn=noPrice.length&&isH?`<div class="om-note warn">⚠ The price and GST % of ${noPrice.map(esc).join(', ')} have not been set yet, so an order containing it cannot be placed.${canHpclRates()&&!OM.hsuper?' Use <b>₹ Set prices &amp; GST %</b> to set them.':' Please contact Rohan Energy.'}</div>`
-    :noPrice.length?`<div class="om-note warn">⚠ Price and GST % are mandatory but not set for ${noPrice.map(esc).join(', ')}. Use <b>₹ Set prices &amp; GST %</b> below — orders cannot be submitted to HPCL until they are set (drafts can still be saved).</div>`:'';
+  const priceWarn=noPrice.length&&isH?`<div class="om-note warn">⚠ The price and GST % of ${noPrice.map(esc).join(', ')} have not been set yet, so an order containing it cannot be placed. Please contact Rohan Energy.</div>`
+    :noPrice.length?`<div class="om-note warn">⚠ Price and GST % are mandatory but not set for ${noPrice.map(esc).join(', ')}. Set them on the <b>FOC</b> page (the DLP incl. GST is the price) — orders cannot be submitted to HPCL until they are set (drafts can still be saved).</div>`:'';
   sec.innerHTML=`${banner}${priceWarn}${rej}
   <div class="as">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap"><h3>${ed?`Edit order ${esc(ed.ref)}`:'Create order'}</h3>
-      <div class="om-hbtns">${(isAdm&&!own)||(isH&&!canHpclRates())?'':'<button class="btn-g" type="button" data-act="prices">₹ Set prices &amp; GST %</button>'}${ed||(OM.hsuper&&!perms().hpcl_admin_bulk)?'':'<button class="btn-p" type="button" data-act="bulk">⬆ Bulk order (Excel)</button>'}</div></div>
+      <div class="om-hbtns">${ed||(OM.hsuper&&!perms().hpcl_admin_bulk)?'':'<button class="btn-p" type="button" data-act="bulk">⬆ Bulk order (Excel)</button>'}</div></div>
     <p class="om-psub">${ed?'':'Order reference is generated on save. '}Fields marked * are mandatory.</p>
     <div class="om-grid">
       <div class="field" id="om-w-date"><label>Order date</label>${own?`<input type="date" id="om-f-date" data-v="${esc(v.order_date)}" value="${esc(String(v.order_date).slice(0,10))}" max="${today()}"><div class="om-hint">Today by default — only the Super Admin can change the order date.</div>`:`<input type="text" class="ro" id="om-f-date" data-v="${esc(v.order_date)}" value="${esc(fmtDate(v.order_date))}" readonly tabindex="-1" title="${ed?'The order date cannot be changed':'The order is dated today; this cannot be changed'}"><div class="om-hint">${ed?'The order date cannot be changed.':'Today’s date — set automatically.'}</div>`}<div class="om-field-err" id="om-e-date"></div></div>
@@ -2372,6 +2379,7 @@ async function ensureSalesAreas(force){
   if(OM.sas&&!force)return OM.sas;
   const j=await authGet('list_sales_areas');
   OM.sas=j.sales_areas||{};
+  OM.saInfo=j.sa_info||{};
   return OM.sas;
 }
 function saBox(boxId,ro,picked){
@@ -2380,12 +2388,15 @@ function saBox(boxId,ro,picked){
   if(!list.length)return '<div class="om-hint">No sales areas are listed for this region.</div>';
   const set=new Set(picked||[]),n=list.filter(d=>set.has(d)).length;
   return `<div class="om-distbar"><button type="button" class="om-btn" data-act="sa-all" data-box="${esc(boxId)}">Select all</button><button type="button" class="om-btn" data-act="sa-none" data-box="${esc(boxId)}">Clear</button><span class="om-sub om-distcount">${n} of ${list.length} selected</span></div>
-    <div class="om-roset om-distset">${list.map(d=>`<label class="om-chk"><input type="checkbox" value="${esc(d)}"${set.has(d)?' checked':''}> ${esc(d)}</label>`).join('')}</div>`;
+    <div class="om-roset om-distset">${list.map(d=>{const i=((OM.saInfo||{})[ro]||{})[d];const note=!i?'':i.n?` <span class="om-sub" title="${esc((i.d||[]).join(', '))}">· ${i.n} SAP${(i.a||[]).length?' incl. '+esc(i.a.join(', ')):''}</span>`:' <span class="om-sa0">· no SAP numbers yet</span>';
+      return `<label class="om-chk"><input type="checkbox" value="${esc(d)}"${set.has(d)?' checked':''}> ${esc(d)}${note}</label>`;}).join('')}</div>
+    ${list.some(d=>{const i=((OM.saInfo||{})[ro]||{})[d];return i&&!i.n;})?'<div class="om-hint om-sa0">An officer who handles only sales areas marked “no SAP numbers yet” sees nothing: no outlet in the SAP list carries that sales area.</div>':''}`;
 }
 function regionFields(p,regions,ro,picked){
   return `<div class="field"><label>Region *</label><select id="${p}-ro" data-sa-for="${p}-sa"><option value="">Select region…</option>${regions.map(r=>`<option value="${esc(r)}"${r===ro?' selected':''}>${esc(roName(r))}</option>`).join('')}</select></div>
     <div class="field om-roset-wrap"><label>Sales areas (SA) * <span class="om-sub">— tick every sales area this officer handles</span></label><div id="${p}-sa" class="om-distbox">${saBox(p+'-sa',ro,picked)}</div></div>`;
 }
+window.OM_DIST={roName:r=>roName(r),zones:()=>(OM.meta&&OM.meta.sheet_zones)||{}};   // used by distributor.js (the Distributor form on Users & Zones)
 function pickedSAs(boxId){return Array.from(document.querySelectorAll('#'+boxId+' .om-distset input:checked')).map(i=>i.value);}
 function saCount(box){
   const all=box.querySelectorAll('.om-distset input').length,n=box.querySelectorAll('.om-distset input:checked').length,c=box.querySelector('.om-distcount');
@@ -2420,11 +2431,11 @@ function orderUsers(){
     .map(([username,u])=>({username,label:u.label,org:u.org,level:u.level==='regional'?'regional':'zone',hiddenPages:u.hidden_pages||[],createdBy:u.created_by||'',salesAreas:u.sales_areas||[],zone:(u.filter&&u.filter.zone)||'',sheetZone:u.sheet_zone||'',sheetZones:u.sheet_zones||[],zones:u.zones||[],ros:u.ros||[],email:u.email||'',mobile:u.mobile||'',canSee:!!u.can_see_pw,password:u.password||'',passBy:u.pass_by||'',passAt:u.pass_at||''}));
 }
 /* ── Page access: the pages (tabs) of the portal that can be switched off for a user (Users & Zones -> Edit -> Page access) ── */
-const PAGE_LABEL={dashboard:'Dashboard',rawdata:'Raw Data',mis:'MIS',entry:'Data Entry',admin:'Admin',neworder:'New Order',myorders:'My Orders',approvals:'Pending Approvals',allorders:'All Orders',returns:'Returns',inventory:'Inventory',foc:'FOC',sap:'SAP Numbers',roreport:'RO Report',perms:'Permissions',zones:'Users & Zones',team:'Regional Officers',outlets:'Outlet Profiles'};
+const PAGE_LABEL={dashboard:'Dashboard',rawdata:'Raw Data',mis:'MIS',entry:'Data Entry',admin:'Admin',neworder:'New Order',myorders:'My Orders',approvals:'Pending Approvals',allorders:'All Orders',returns:'Returns',inventory:'Inventory',purchase:'Purchase Orders',foc:'FOC',sap:'SAP Numbers',roreport:'RO Report',perms:'Permissions',zones:'Users & Zones',team:'Regional Officers',outlets:'Outlet Profiles'};
 /* the pages a user of this kind has: x = {admin:true|false, org:'rohan'|'hpcl', level:'zone'|'regional'} */
 function pagesOf(x){
   let p;
-  if(x.admin)p=x.org==='hpcl'?['approvals','allorders','returns','neworder','foc','sap','roreport','zones','outlets']:['admin','approvals','allorders','returns','neworder','inventory','foc','sap','roreport','perms','zones','outlets'];
+  if(x.admin)p=x.org==='hpcl'?['approvals','allorders','returns','neworder','foc','sap','roreport','zones','outlets']:['admin','approvals','allorders','returns','neworder','inventory','purchase','foc','sap','roreport','perms','zones','outlets'];
   else if(x.org==='hpcl')p=x.level==='regional'?['approvals','allorders','returns','neworder','foc','sap']:['approvals','allorders','returns','neworder','foc','sap','team','roreport','outlets'];
   else p=x.level==='regional'?['neworder','myorders','approvals','returns','foc','sap']:['neworder','myorders','approvals','returns','foc','sap','team','roreport'];
   return ['dashboard','rawdata','mis'].concat(p);
@@ -3062,6 +3073,7 @@ function drawZones(){
       </div>
       <div class="om-regwrap" id="om-ra-reg"></div>
       <div class="om-form-actions"><button class="btn-p" data-act="ro-add-admin">+ Create Regional Officer</button><span class="om-field-err" id="om-ra-err"></span></div>`:'<div class="om-empty">Add a Zone Officer first (above) — Regional Officers work under one.</div>'}</div>
+    ${OM.hsuper?'':'<div class="as" id="po-dist-box"></div>'}
     <div class="as" id="om-imp-box"></div>
     ${OM.hsuper||noDel()?'':superAdminCards()}
     <div class="tc"><div class="th"><h3 id="om-ug-title">Zone Officers</h3><div class="om-hf">${OM.hsuper?'':`<label>Organization</label><select data-uf="org"><option value="">All</option><option value="rohan"${f.org==='rohan'?' selected':''}>Rohan Energy</option><option value="hpcl"${f.org==='hpcl'?' selected':''}>HPCL</option></select>`}<label>Zone</label><select data-uf="zone"><option value="">All</option>${zones.map(z=>`<option${f.zone===z?' selected':''}>${esc(z)}</option>`).join('')}</select><input type="search" id="om-user-q" placeholder="Search name, username, region, sales area…" value="${esc(f.q||'')}"><button type="button" class="om-btn" data-act="ug-all">Open all</button><button type="button" class="om-btn" data-act="ug-none">Close all</button></div></div>
@@ -3075,6 +3087,7 @@ function drawZones(){
   drawRaRegion();
   zpSyncAll(sec);
   drawImport();
+  if(!OM.hsuper&&typeof poRenderDistBox==='function')poRenderDistBox();   // Distributor profiles (distributor.js)
 }
 /* ── Import officers from the client's Excel sheet. The file is read in the browser; the server creates the accounts (usernames from the e-mail, generated passwords).
    Sheet "RM" (Regional Managers) = one Zone Officer per region; sheet "SO" (Sales Officers) = Regional Officers under the manager of their region. ── */
@@ -3750,7 +3763,8 @@ function drawInventory(){
       <div class="om-field-err" id="om-e-min_ctn"></div>
       <div class="om-hint">${mo.ctn_at?`Last changed by ${esc(mo.ctn_by||'admin')} on ${esc(fmtDT(mo.ctn_at))}`:'Not set yet — 1X5L orders have no minimum.'}</div></div>`;
   const prodCard=skuCard();
-  sec.innerHTML=minCard+ratesCard()+stockCard()+prodCard;
+  sec.innerHTML=minCard+ratesCard()+stockCard()+'<div class="as" id="po-inv-card"></div>'+prodCard;
+  if(typeof poFillInventory==='function')poFillInventory();   // the Distributor wise inventory (distributor.js)
   const mi=$('om-min-ea');
   if(mi)mi.addEventListener('input',()=>{const n=parseInt(mi.value,10);$('om-min-lit').textContent=n>0?fmtN(n*lpe)+' litres':'No minimum set';});
   const mc=$('om-min-ctn');
@@ -3766,7 +3780,7 @@ function skuCard(){
     return `<div class="om-brand"><div class="om-brand-h"><b>${esc(brands[b].name)}</b> <span class="om-opt">— ${brands[b].same_party?'Dispatch to and Invoice to are always the same (sold straight to the outlet)':'Dispatch to and Invoice to are different (billed through the HPCL office)'}</span></div>
       <div class="tw"><table class="om-plist"><thead><tr><th>SKU</th><th>Actions</th></tr></thead><tbody>${list.map(x=>`<tr><td><b>${esc(x.name)}</b></td><td><div class="om-acts"><button class="om-btn d" data-act="prod-del" data-pid="${x.pid}">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="2" style="color:#9ca3af">No SKU yet</td></tr>'}</tbody></table></div></div>`;
   }).join('');
-  return `<div class="as"><h3>Brands &amp; SKUs</h3><p class="om-psub">Every product Rohan Energy officers can order is a SKU under one of the two brands. After adding a SKU, a Rohan Energy officer must set its price and GST % (Set prices) before an order containing it can be submitted. Deleting a SKU removes its price, GST %, available quantity and FOC rules; orders that already contain it are not changed.</p>
+  return `<div class="as"><h3>Brands &amp; SKUs</h3><p class="om-psub">Every product Rohan Energy officers can order is a SKU under one of the two brands. After adding a SKU, a Rohan Energy officer must set its price and GST % (on the FOC page) before an order containing it can be submitted. Deleting a SKU removes its price, GST %, available quantity and FOC rules; orders that already contain it are not changed.</p>
       ${sections}
       <div class="om-minrow" style="margin-top:12px"><div class="field"><label>Brand</label><select id="om-prod-brand">${Object.keys(brands).map(b=>`<option value="${esc(b)}">${esc(brands[b].name)}</option>`).join('')}</select></div>
       <div class="field"><label>New SKU name</label><input type="text" id="om-prod-name" maxlength="80" autocomplete="off" placeholder="e.g. HP DEF - 1X10L"></div>
