@@ -1436,6 +1436,7 @@ try {
         case 'sap_list':    ordSapList($pdo, $me);               break;
         case 'sap_save':    ordSapSave($pdo, $me, $body);        break;
         case 'sap_history': ordSapHistory($pdo, $me);            break;
+        case 'sap_delete':  if (portalNoDelete()) ordFail(403, NO_DELETE_MSG); ordSapDelete($pdo, $me, $body); break;
         case 'sap_import':  ordSapImport($pdo, $me, $body);      break;
         case 'ro_report':   ordRoReport($pdo, $me);              break;
         case 'ro_report_xlsx': ordRoReportXlsx($pdo, $me);       break;   // mobile app: the RO Report as Excel
@@ -2463,6 +2464,37 @@ function ordSapSave(PDO $pdo, array $me, array $body): void {
     $st = $pdo->prepare("SELECT $cols FROM `" . ORD_T_OUT . "` WHERE sap_code = ?");
     $st->execute([$sap]);
     ordOut(['outlet' => $st->fetch(), 'changed' => array_keys($changes), 'created' => !$cur]);
+}
+
+/** Delete one SAP number: Rohan Energy Super Admin only (not an Admin account, not an HPCL super admin). Without confirm=1 nothing is deleted - the answer says what the
+ *  number is used by, for the confirmation screen. With confirm=1 the outlet and its outlet login are removed and the removal is logged (with every detail it had).
+ *  Orders already placed and MIS rows are NOT touched: they keep the details they were created with. */
+function ordSapDelete(PDO $pdo, array $me, array $body): void {
+    if ($me['kind'] !== 'admin' || !empty($me['hsuper'])) ordFail(403, 'Only the Rohan Energy Super Admin can delete a SAP number.');
+    $code = ordStr($body['code'] ?? '', 12);
+    if ($code === '') ordFail(422, 'Choose the SAP number.');
+    $st = $pdo->prepare("SELECT " . ORD_SAP_COLS . " FROM `" . ORD_T_OUT . "` WHERE sap_code = ?"); $st->execute([$code]);
+    $cur = $st->fetch();
+    if (!$cur) ordFail(404, 'This SAP number was not found. Please reload the page.');
+    $hasOu = (bool)$pdo->query("SHOW TABLES LIKE 'portal_outlet_users'")->fetchColumn();
+    $st = $pdo->prepare("SELECT status, COUNT(*) c FROM `" . ORD_T . "` WHERE ro_code = ? GROUP BY status"); $st->execute([$code]);
+    $orders = []; $nOrders = 0; foreach ($st->fetchAll() as $r) { $orders[$r['status']] = (int)$r['c']; $nOrders += (int)$r['c']; }
+    $nLogin = 0;
+    if ($hasOu) { $st = $pdo->prepare("SELECT COUNT(*) FROM `portal_outlet_users` WHERE sap_code = ?"); $st->execute([$code]); $nLogin = (int)$st->fetchColumn(); }
+    if (empty($body['confirm'])) ordOut(['outlet' => $cur, 'orders' => $orders, 'orders_n' => $nOrders, 'logins' => $nLogin]);
+    $old = []; foreach ($cur as $k => $v) if ((string)$v !== '' && !in_array($k, ['updated_by', 'updated_at'], true)) $old[$k] = [(string)$v, null];
+    try {
+        $pdo->beginTransaction();
+        $pdo->prepare("INSERT INTO `" . ORD_T_OUTLOG . "` (sap_code, action, changes, username, user_label, created_at) VALUES (?,?,?,?,?,NOW())")
+            ->execute([$code, 'removed', json_encode($old, JSON_UNESCAPED_UNICODE), $me['username'], $me['label']]);
+        $pdo->prepare("DELETE FROM `" . ORD_T_OUT . "` WHERE sap_code = ?")->execute([$code]);
+        if ($hasOu) $pdo->prepare("DELETE FROM `portal_outlet_users` WHERE sap_code = ?")->execute([$code]);
+        $pdo->commit();
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        ordFail(500, 'The SAP number could not be deleted, nothing was changed.');
+    }
+    ordOut(['deleted' => $code]);
 }
 
 /** SAP Numbers - Excel upload. The sheet is the client's outlet sheet ("Cluster 2 ...": SAP_CODE, NAME, REGIONAL_OFFICE_NAME, SALES_AREA_NAME, STATE_NAME, DISTRICT_NM, ADD_LN_1..5, TELE_NUM, PINCODE,

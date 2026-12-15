@@ -910,3 +910,6 @@ tr.po-sum td{background:#f3f4f6}
 .po-sec{font-size:11px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:#1a1a2e;margin:14px 0 6px;padding-top:10px;border-top:1px solid #e5e7eb}
 .po-sec:first-child{border-top:0;margin-top:0;padding-top:0}
 .po-sum{margin-top:8px;padding:8px 10px;background:#f3f4f6;border-radius:8px;font-size:12px;line-height:1.6}
+.om-btn.d.fill{background:#e02424;color:#fff;border-color:#e02424}
+.om-btn.d.fill:hover{background:#c81e1e}
+.om-acts.nw{flex-wrap:nowrap}
