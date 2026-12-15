@@ -94,7 +94,7 @@ function misScope(): ?array {
     if ($mine && ($pick = array_values(array_intersect($ros, $mine)))) $ros = $pick;   // the regions they were given; none given = the whole zone
     $sas = [];
     if (($u['level'] ?? '') === 'regional') {
-        foreach ((array)($u['sales_areas'] ?? []) as $a) if (trim((string)$a) !== '') $sas[] = misKey((string)$a);
+        foreach (portalSaWith(array_map('strval', (array)($u['sales_areas'] ?? []))) as $a) if (trim((string)$a) !== '') $sas[] = misKey((string)$a);   // + the old names the client's data uses (ORD_SA_ALIAS)
         if (!$sas) return $out = $none;   // a Regional Officer without sales areas sees nothing until they are given some (as on the Orders pages)
     }
     return $out = ['ros' => array_map('misKey', $ros), 'sas' => array_values(array_unique($sas)), 'sap' => ''];

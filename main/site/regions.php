@@ -150,6 +150,26 @@ const ORD_RO_SA = [
 ];
 
 /**
+ * Sales areas of the FY27 list above that the client's own data (SAP list, orders, MIS sheet) still files under another name. A Regional Officer given the
+ * FY27 sales area on the left also sees the rows the data carries under the name(s) on the right - so they are not left with nothing. This only widens what an
+ * officer sees: no outlet, order or MIS row is ever changed. Spacing and case do not matter. Add a line when the officer form shows "no SAP numbers yet" for a sales area.
+ * (Rows of the old area that belong to another district are shown too; the client's data does not tell the districts apart.)
+ */
+const ORD_SA_ALIAS = [
+    'MANDSAUR RETAIL SA'   => ['RATLAM RETAIL SA'],     // MANDASAUR + NEEMUCH outlets sit under RATLAM in the client's data
+    'KUSHINAGAR RETAIL SA' => ['DEORIA RETAIL SA'],     // KAUSHINAGAR outlets sit under DEORIA
+    'PRAYAGRAJ-2 RETAIL S' => ['ALLAHABAD RETAIL SA'],  // the client's data has no PRAYAGRAJ-2: its Prayagraj outlets are ALLAHABAD
+];
+/** The sales areas an officer given $sas really matches: those names plus the old names the client's data uses for them (ORD_SA_ALIAS). */
+function portalSaWith(array $sas): array {
+    static $map = null;
+    if ($map === null) { $map = []; foreach (ORD_SA_ALIAS as $f => $l) $map[strtoupper(trim(preg_replace('/\s+/', ' ', $f)))] = $l; }
+    $out = array_values($sas);
+    foreach ($sas as $s) foreach ($map[strtoupper(trim(preg_replace('/\s+/', ' ', (string)$s)))] ?? [] as $l) $out[] = $l;
+    return array_values(array_unique($out));
+}
+
+/**
  * The client's zone -> state listing used to pick the states a super admin approves (a state can appear under several zones: it is one state).
  * Spelling follows the outlet list (portal_outlets.state), because an order's state decides who approves it.
  */

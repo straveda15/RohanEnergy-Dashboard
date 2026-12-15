@@ -7,13 +7,14 @@
 require_once __DIR__ . '/config.php';   // database login: only used when a username is renamed (orders keep following it)
 require_once __DIR__ . '/users-store.php';   // safe reading / writing of users.php (no stale OPcache copy, atomic save, lock)
 require_once __DIR__ . '/regions.php';       // zones / regions / states (shared with orders.php)
+require_once __DIR__ . '/distributor.php';   // Distributor profiles (own table): the login below, the pages are in orders.php?action=po_*
 require_once __DIR__ . '/outlet-users.php';  // outlet profiles: one login per SAP number (own table, not users.php)
 require_once __DIR__ . '/app-auth.php';      // mobile app: a bearer token fills the session (no token = nothing changes)
 
 /** Every account made by the Excel import gets this password (they change it themselves after the first sign-in). */
 const IMPORT_PASSWORD = 'Rohan@123';
 /** The pages (tab ids of the portal) that Users & Zones -> Edit -> Page access can switch off for a user. (A const must sit above the action switch: functions are hoisted, consts are not.) */
-const PAGE_IDS = ['dashboard', 'rawdata', 'mis', 'entry', 'admin', 'neworder', 'myorders', 'approvals', 'allorders', 'returns', 'inventory', 'foc', 'sap', 'roreport', 'perms', 'zones', 'team', 'outlets'];
+const PAGE_IDS = ['dashboard', 'rawdata', 'mis', 'entry', 'admin', 'neworder', 'myorders', 'approvals', 'allorders', 'returns', 'inventory', 'foc', 'sap', 'roreport', 'perms', 'zones', 'team', 'outlets', 'purchase'];
 session_start();
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store, no-cache, must-revalidate');   // the user list must never come from a cache
@@ -75,6 +76,24 @@ switch ($action) {
         if (!isset($users[$username])) {
             $same = array_values(array_filter(array_keys($users), fn($k) => strcasecmp((string)$k, $username) === 0));
             if (count($same) === 1) $username = (string)$same[0];
+        }
+
+        // A Distributor (own table, not users.php): may only use the Purchase Order pages
+        if (!isset($users[$username])) {
+            $dist = null;
+            try { $dist = distFind(ouDb(), $username); } catch (Throwable $e) { error_log('auth.php distributor login: ' . $e->getMessage()); }
+            if ($dist) {
+                if (!(int)$dist['active'] || !password_verify($password, (string)$dist['pass'])) {
+                    http_response_code(401);
+                    echo json_encode(['ok' => false, 'error' => (int)$dist['active'] ? 'Invalid username or password. Please try again.' : 'This Distributor account is switched off. Please contact Rohan Energy.']);
+                    exit;
+                }
+                $_SESSION['hpcl_user'] = distSession($dist);
+                $_SESSION['must_change_password'] = false;
+                session_regenerate_id(true);
+                echo json_encode(['ok' => true, 'user' => $_SESSION['hpcl_user'], 'csrf' => $_SESSION['csrf_token']]);
+                exit;
+            }
         }
 
         if (!isset($users[$username])) {
@@ -142,6 +161,15 @@ switch ($action) {
         break;
 
     case 'check':
+        if (!empty($_SESSION['hpcl_user']['distributor'])) {
+            // a Distributor: read the account again, so a switched-off account takes effect at once
+            $dist = null;
+            try { $dist = distFindId(ouDb(), (int)($_SESSION['hpcl_user']['dist_id'] ?? 0)); } catch (Throwable $e) { error_log('auth.php distributor check: ' . $e->getMessage()); }
+            if (!$dist || !(int)$dist['active']) { session_destroy(); echo json_encode(['ok' => false]); break; }
+            $_SESSION['hpcl_user'] = distSession($dist);
+            echo json_encode(['ok' => true, 'user' => $_SESSION['hpcl_user'], 'csrf' => $_SESSION['csrf_token'], 'pages' => [], 'must_change_password' => false]);
+            break;
+        }
         if (!empty($_SESSION['hpcl_user']) && ouSessionIsOutlet()) {
             // an outlet profile: read it again, so a deleted profile or a changed region takes effect at once
             $sess = null;
@@ -197,7 +225,7 @@ switch ($action) {
             foreach (sheetZones() as $z) foreach ($z['ros'] as $r) if ($lim === null || in_array($r, $lim, true)) $regions[] = $r;
         }
         else $regions = officerRegions($actorData);
-        echo json_encode(['ok' => true, 'sales_areas' => regionSalesAreas($regions)]);
+        echo json_encode(['ok' => true, 'sales_areas' => regionSalesAreas($regions), 'sa_info' => regionSaInfo($regions)]);
         break;
 
     case 'update_user_access':
@@ -1200,6 +1228,24 @@ function officerRegions(array $u): array {
 function regionSalesAreas(array $ros): array {
     $out = [];
     foreach ($ros as $r) $out[$r] = array_values(ORD_RO_SA[$r] ?? []);
+    return $out;
+}
+
+/** region => [sales area => ['n' => SAP numbers listed under that sales area, 'd' => up to 3 of its districts]], so the officer form shows what an SA really holds (0 = the officer would see nothing). */
+function regionSaInfo(array $ros): array {
+    $out = [];
+    foreach ($ros as $r) foreach (ORD_RO_SA[$r] ?? [] as $sa) $out[$r][$sa] = ['n' => 0, 'd' => [], 'a' => array_values(array_diff(portalSaWith([$sa]), [$sa]))];
+    if (!$ros) return $out;
+    try {
+        $st = ouDb()->prepare("SELECT ro, sales_area, district, COUNT(*) c FROM portal_outlets WHERE ro IN (" . implode(',', array_fill(0, count($ros), '?')) . ") GROUP BY ro, sales_area, district ORDER BY c DESC");
+        $st->execute(array_values($ros));
+        foreach ($st->fetchAll() as $x) {
+            foreach (ORD_RO_SA[$x['ro']] ?? [] as $sa) if (in_array(saKey((string)$x['sales_area']), array_map('saKey', portalSaWith([$sa])), true)) {
+                $out[$x['ro']][$sa]['n'] += (int)$x['c'];
+                if (count($out[$x['ro']][$sa]['d']) < 3 && !in_array((string)$x['district'], $out[$x['ro']][$sa]['d'], true)) $out[$x['ro']][$sa]['d'][] = (string)$x['district'];
+            }
+        }
+    } catch (Throwable $e) { error_log('auth.php regionSaInfo: ' . $e->getMessage()); }
     return $out;
 }
 
