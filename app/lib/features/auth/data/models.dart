@@ -19,6 +19,14 @@ abstract class PortalUser with _$PortalUser {
     @Default(<String>[]) List<String> salesAreas,
     @Default(false) bool outlet,
     String? sapCode,
+
+    /// A Distributor (its own table; signs in on the Rohan Energy tab). The app shows it like the web does: as a read-only Rohan Regional Officer
+    /// of its area for the portal pages, plus its own Purchase Order pages.
+    @Default(false) bool distributor,
+    @Default(<String>[]) List<String> zones,
+
+    /// The "Admin" account type: a Rohan Energy Super Admin who cannot delete (the server refuses every delete; the app does not offer them).
+    @Default(false) bool nodelete,
   }) = _PortalUser;
 
   factory PortalUser.fromJson(Map<String, dynamic> json) => _$PortalUserFromJson(json);

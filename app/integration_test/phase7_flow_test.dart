@@ -193,7 +193,7 @@ void main() {
   });
 
   testWidgets('RO Report of a Zone Officer: figures, Excel (all and one officer), an officer\'s orders; my superiors', (t) async {
-    const zo = ['rohan_c1', 'Rohan#12345', 'rohan'], temp = 'Changed#2026';
+    const zo = ['rohan_c1', 'Rohan#12345', 'rohan'];
     await SecureTokenStore().clear();
     final store = SecureTokenStore();
     final container = ProviderContainer(retry: noRetry, overrides: [
@@ -214,16 +214,9 @@ void main() {
     await t.enterText(find.byKey(const Key('login-username')), zo[0]);
     await t.enterText(find.byKey(const Key('login-password')), zo[1]);
     await t.tap(find.byKey(const Key('login-submit')));
-    // the seed account has its published password: the app asks for a new one (put back at the end)
-    await pumpUntil(t, find.byKey(const Key('forced-change-notice')));
-    await t.enterText(find.byKey(const Key('pw-current')), zo[1]);
-    await t.enterText(find.byKey(const Key('pw-new')), temp);
-    await t.enterText(find.byKey(const Key('pw-repeat')), temp);
-    await t.tap(find.byKey(const Key('pw-submit')));
-    await pumpUntil(t, find.byKey(const Key('tab-more')), gone: find.byKey(const Key('forced-change-notice')));
+    await pumpUntil(t, find.byKey(const Key('tab-more')));
     final api = container.read(apiClientProvider);
     final router = container.read(routerProvider);
-    try {
       final view = (await api.get('orders.php', {'action': 'ro_report', 'view': '1'}))['view'] as Map;
       final cards = view['cards'] as Map;
       expect(cards['n'], greaterThan(0), reason: 'rohan_c1 has fx_rohan_ro under him');
@@ -266,8 +259,5 @@ void main() {
       router.push('/account/superiors');
       await pumpUntil(t, find.byKey(const Key('superiors')), timeout: const Duration(seconds: 20));
       expect(find.text('You'), findsWidgets);
-    } finally {
-      await api.post('auth.php', {'action': 'change_password', 'current_password': temp, 'new_password': zo[1]});   // the seed password back
-    }
   });
 }

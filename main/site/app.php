@@ -10,6 +10,8 @@
  *   app_version      GET   ?platform=android|ios -> min_app_version, latest, update_url, message (no sign-in needed).
  *   device_register  POST  (bearer) { fcm_token, platform, app_version } -> the phone can receive push notifications for this account.
  *   device_unregister POST (bearer) { fcm_token }
+ *   notifications    GET   (bearer) the app's bell: { unread, items: [{id, title, body, type, ref, age, read}] }, newest 50
+ *   notifications_read POST (bearer) { ids: [..] } or { all: true } -> { unread }
  *
  * Errors use the portal's format: { ok: false, error: "...", code?: "..." } with the HTTP status.
  */
@@ -64,6 +66,13 @@ function appIssue(PDO $pdo, string $family, string $userKey, bool $isOutlet, str
     ];
 }
 
+/** How many of this account's notifications are unread. */
+function appUnread(PDO $pdo, array $t): int {
+    $st = $pdo->prepare("SELECT COUNT(*) FROM `" . APP_T_NOTES . "` WHERE user_key = ? AND is_outlet = ? AND read_at IS NULL");
+    $st->execute([(string)$t['user_key'], (int)$t['is_outlet']]);
+    return (int)$st->fetchColumn();
+}
+
 function appPlatform($p): string { return in_array($p, ['android', 'ios'], true) ? $p : ''; }
 
 try {
@@ -91,12 +100,13 @@ switch ($action) {
         $have = (string)($_SESSION['csrf_token'] ?? '');
         if ($have === '' || !hash_equals($have, (string)($body['csrf'] ?? ''))) appFail(403, 'Invalid security token. Please refresh the page and try again.');
         $isOutlet = !empty($u['outlet']);
-        $acc = appAccount((string)$u['username'], $isOutlet);
+        $key = !empty($u['distributor']) ? 'dist:' . $u['username'] : (string)$u['username'];   // a Distributor lives in its own table
+        $acc = appAccount($key, $isOutlet);
         if (!$acc) appFail(401, 'This account no longer exists.');
         [$sess, $fp] = $acc;
         $ttl = null;
         if (defined('APP_TEST_HOOKS') && APP_TEST_HOOKS && isset($body['access_ttl'])) $ttl = max(1, (int)$body['access_ttl']);   // dev only: lets the contract check test expiry
-        $out = appIssue($pdo, bin2hex(random_bytes(16)), (string)$u['username'], $isOutlet, $fp, !empty($_SESSION['must_change_password']),
+        $out = appIssue($pdo, bin2hex(random_bytes(16)), $key, $isOutlet, $fp, !empty($_SESSION['must_change_password']),
                         (string)($body['device'] ?? ''), appPlatform($body['platform'] ?? ''), $sess, $ttl);
         // the browser-style session of this sign-in is not needed any more
         $_SESSION = [];
@@ -164,6 +174,31 @@ switch ($action) {
         if ($fcm === '') appFail(422, 'fcm_token is required.');
         $pdo->prepare("DELETE FROM `" . APP_T_DEVICES . "` WHERE token_hash = ? AND user_key = ? AND is_outlet = ?")->execute([hash('sha256', $fcm), (string)$t['user_key'], (int)$t['is_outlet']]);
         appOut([]);
+    }
+
+    case 'notifications': {
+        $t = appNeedToken();
+        $st = $pdo->prepare("SELECT id, title, body, type, ref_id, created_at, read_at FROM `" . APP_T_NOTES . "` WHERE user_key = ? AND is_outlet = ? ORDER BY id DESC LIMIT 50");
+        $st->execute([(string)$t['user_key'], (int)$t['is_outlet']]);
+        $items = [];
+        foreach ($st->fetchAll() as $r) $items[] = ['id' => (int)$r['id'], 'title' => $r['title'], 'body' => $r['body'], 'type' => $r['type'], 'ref' => (int)$r['ref_id'],
+                                                   'age' => max(0, time() - strtotime((string)$r['created_at'])), 'read' => $r['read_at'] !== null];   // age in seconds: the phone's clock zone does not matter
+        appOut(['unread' => appUnread($pdo, $t), 'items' => $items]);
+    }
+
+    case 'notifications_read': {
+        appPost($method);
+        $t = appNeedToken();
+        $sql = "UPDATE `" . APP_T_NOTES . "` SET read_at = ? WHERE user_key = ? AND is_outlet = ? AND read_at IS NULL";   // only ever this account's own
+        $args = [appNow(), (string)$t['user_key'], (int)$t['is_outlet']];
+        if (empty($body['all'])) {
+            $ids = array_slice(array_values(array_unique(array_filter(array_map('intval', (array)($body['ids'] ?? []))))), 0, 200);
+            if (!$ids) appFail(422, 'ids or all is required.');
+            $sql .= " AND id IN (" . implode(',', array_fill(0, count($ids), '?')) . ")";
+            $args = array_merge($args, $ids);
+        }
+        $pdo->prepare($sql)->execute($args);
+        appOut(['unread' => appUnread($pdo, $t)]);
     }
 
     default:

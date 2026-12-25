@@ -10,6 +10,8 @@ import '../files/file_actions.dart';
 import '../files/file_source.dart';
 import '../orders/application/new_order_controller.dart';
 import '../orders/application/order_list_controller.dart';
+import '../orders/data/order_models.dart';
+import '../sap/sap_data.dart' show roName;
 import 'admin_data.dart';
 import 'admin_widgets.dart';
 
@@ -104,7 +106,7 @@ class _BulkScreenState extends ConsumerState<BulkScreen> {
   Widget build(BuildContext context) {
     final meta = ref.watch(ordersMetaProvider).value;
     final kind = meta?.me.kind ?? '';
-    final hp = kind == 'hpcl';
+    final hp = kind == 'hpcl' || (meta?.me.hsuper ?? false); // HPCL (also its Super Admin): no drafts, placed at once
     final ordersPage = kind == 'rohan' ? 'myorders' : 'allorders';
     return Scaffold(
       appBar: AppBar(
@@ -121,12 +123,12 @@ class _BulkScreenState extends ConsumerState<BulkScreen> {
           : ListView(
               key: const Key('bulk-list'),
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-              children: [if (done != null) ..._done(done!, ordersPage) else if (preview != null) ..._preview(preview!, hp) else ..._start(kind, meta?.me.zones ?? const [])],
+              children: [if (done != null) ..._done(done!, ordersPage) else if (preview != null) ..._preview(preview!, hp) else ..._start(kind, meta?.me)],
             ),
     );
   }
 
-  List<Widget> _start(String kind, List<String> zones) => [
+  List<Widget> _start(String kind, MetaMe? me) => [
     const Note('Upload the bulk order Excel sheet. One order is created for each outlet (SAP code) and PO date. You will see a preview before anything is created.'),
     const SizedBox(height: 12),
     FilledButton.icon(key: const Key('bulk-choose'), onPressed: busy ? null : _choose, icon: const Icon(Icons.upload_file), label: const Text('Choose the Excel file')),
@@ -135,14 +137,14 @@ class _BulkScreenState extends ConsumerState<BulkScreen> {
       title: 'How the sheet is read',
       children: [
         for (final t in [
-          kind == 'admin' ? 'The PO Date can be today or an earlier date.' : 'The PO Date must be today, as on New Order.',
-          'Columns used: PO Date, ORDER Qty, Brand (TATA HP or HP DEF; add 5L for the 5 L cans) and SAP_CODE; NAME and Pack Size are checked if present. Rate, amount, zone, RO and the other columns are ignored — the outlet details come from the SAP code.',
+          kind == 'admin' && !(me?.hsuper ?? false) ? 'The PO Date can be today or an earlier date.' : 'The PO Date must be today, as on New Order.',
+          'Columns used: PO Date, ORDER Qty, Brand (TATA HP or HP DEF / HPCL; add 5L for the 5 L cans) and SAP_CODE; NAME and Pack Size are checked if present. Rate, amount, zone, RO and the other columns are ignored — the outlet details come from the SAP code.',
           'ORDER Qty is what is billed: cans for the 20 L products, cartons of 4 cans for the 5 L (5 → 20 EA, no FOC). On the 20 L the FOC is added on top (54 + 3 FOC → 57 EA, 1,140 L). The FOC always comes from the FOC page\'s list for the ORDER Qty (a different FOC Qty in the sheet is not used); the Sales Order and Tax Invoice list the FOC as a free line.',
           'The downloaded sheet format fills in the outlet details, FOC, rate and amount by itself, and lists the outlets you may order for. Download it again when outlets, prices or FOC change.',
-          if (kind == 'hpcl') 'Orders placed by Bulk upload are submitted straight away for approval (no drafts). An order below the minimum quantity, or for a product whose price Rohan Energy has not set, is not placed and its rows are listed.',
+          if (kind == 'hpcl' || (me?.hsuper ?? false)) 'Orders placed by Bulk upload are submitted straight away for approval (no drafts). An order below the minimum quantity, or for a product whose price Rohan Energy has not set, is not placed and its rows are listed.',
           kind == 'admin'
-              ? 'Outlets of every zone you handle are accepted. Rows with a problem are listed and skipped.'
-              : 'Only outlets of your zone${zones.isEmpty ? '' : ' (${zones.join(', ')})'} are accepted. Rows with a problem are listed and skipped.',
+              ? '${(me?.ast ?? const []).isNotEmpty ? 'Only outlets of your states (${me!.ast.join(', ')}) are accepted.' : 'Outlets of every zone are accepted.'} Rows with a problem are listed and skipped.'
+              : 'Only outlets of your zone${(me?.zones ?? const []).isEmpty ? '' : ' (${me!.zones.join(', ')})'}${(me?.ros ?? const []).isNotEmpty ? ' and your regions (${me!.ros.map(roName).join(', ')})' : ''} are accepted. Rows with a problem are listed and skipped.',
         ])
           Padding(
             padding: const EdgeInsets.only(top: 6),
@@ -207,6 +209,7 @@ class _BulkScreenState extends ConsumerState<BulkScreen> {
   }
 
   List<Widget> _preview(J j, bool hp) {
+    final hsuper = ref.read(ordersMetaProvider).value?.me.hsuper ?? false;
     final os = j.list('orders');
     final sum = j.obj('sum');
     final small = sum.i('small');
@@ -245,7 +248,7 @@ class _BulkScreenState extends ConsumerState<BulkScreen> {
       _errors(j),
       if (small > 0 && !hp)
         Note('$small order${small > 1 ? 's are' : ' is'} below the minimum quantity: “Create & submit” will keep ${small > 1 ? 'them' : 'it'} as draft${small > 1 ? 's' : ''}.', color: kWarn),
-      if (hp && os.isNotEmpty) const Note('These orders are placed at once and sent to the Super Admin for confirmation. An order placed by HPCL cannot be edited afterwards.'),
+      if (hp && os.isNotEmpty) Note('These orders are placed at once and sent ${hsuper ? 'for approval' : 'to the Super Admin for confirmation'}. An order placed by HPCL cannot be edited afterwards.'),
       if (message != null) Note(message!, color: kErr, key: const Key('bulk-message')),
       const SizedBox(height: 12),
       Wrap(
@@ -260,7 +263,7 @@ class _BulkScreenState extends ConsumerState<BulkScreen> {
               busy
                   ? 'Creating…'
                   : hp
-                  ? 'Place ${os.length} order${os.length == 1 ? '' : 's'} & send to Super Admin'
+                  ? 'Place ${os.length} order${os.length == 1 ? '' : 's'} & send ${hsuper ? 'for approval' : 'to Super Admin'}'
                   : 'Create ${os.length} & submit for approval',
             ),
           ),

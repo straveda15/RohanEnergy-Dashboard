@@ -75,9 +75,8 @@ class DlButton extends StatelessWidget {
 
 /// One metric tile: label + month-over-month badge, the value, the line under it.
 class MetricTile extends StatelessWidget {
-  const MetricTile(this.m, {super.key, required this.width, required this.onDownload});
+  const MetricTile(this.m, {super.key, required this.onDownload});
   final J m;
-  final double width;
   final VoidCallback onDownload;
   @override
   Widget build(BuildContext context) {
@@ -85,7 +84,6 @@ class MetricTile extends StatelessWidget {
     final bc = b.i('dir') > 0 ? const Color(0xFF059669) : (b.i('dir') < 0 ? const Color(0xFFDC2626) : muted);
     return Container(
       key: Key('metric-${m.s('key')}'),
-      width: width,
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE5E7EB))),
       clipBehavior: Clip.antiAlias,
       child: IntrinsicHeight(
@@ -469,12 +467,72 @@ double rawColWidth(String k) => switch (k) {
       _ => 112,
     };
 
+/// One sales row as a phone shows it: outlet and litres, then the date, state, product, place and the other columns this user sees.
+class RecordBody extends StatelessWidget {
+  const RecordBody({super.key, required this.cols, required this.cells, required this.stateClass, this.text, this.onOutlet});
+  final List<J> cols;
+  final List<String> cells;
+  final String stateClass;
+
+  /// draws a value (Raw Data highlights the search in it)
+  final Widget Function(String key, String value, {TextStyle? style})? text;
+  final VoidCallback? onOutlet;
+
+  @override
+  Widget build(BuildContext context) {
+    final ix = {for (final (i, c) in cols.indexed) c.s('key'): i};
+    String v(String k) => ix.containsKey(k) ? (cells.elementAtOrNull(ix[k]!) ?? '') : '';
+    String join(List<String> keys) => [for (final k in keys) if (v(k).isNotEmpty) v(k)].join(' · ');
+    final place = join(['roCode', 'district', 'salesArea']), office = join(['ro', 'zone']);
+    const shown = {'outlet', 'date', 'state', 'vol', 'ea', 'roCode', 'district', 'salesArea', 'ro', 'zone', 'item'};
+    final others = [for (final c in cols) if (!shown.contains(c.s('key')) && !_blank.contains(v(c.s('key')))) (c.s('label'), v(c.s('key')))];
+    const title = TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: Color(0xFF1A56DB));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(
+          child: v('outlet').isEmpty
+              ? const SizedBox()
+              : InkWell(onTap: onOutlet, child: text?.call('outlet', v('outlet'), style: title) ?? Text(v('outlet'), style: title)),
+        ),
+        const SizedBox(width: 8),
+        Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+          if (ix.containsKey('vol')) Text('${v('vol')} L', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+          if (ix.containsKey('ea')) Text('${v('ea')} EA', style: const TextStyle(fontSize: 11.5, color: muted)),
+        ]),
+      ]),
+      const SizedBox(height: 4),
+      Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        if (v('date').isNotEmpty) Text(v('date'), style: const TextStyle(fontSize: 12, color: muted)),
+        if (v('state').isNotEmpty) StateBadge(v('state'), stateClass),
+        if (v('item').isNotEmpty) Text(v('item'), style: const TextStyle(fontSize: 12, color: Color(0xFF374151))),
+      ]),
+      if (place.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(place, style: const TextStyle(fontSize: 11.5, color: muted))),
+      if (office.isNotEmpty) Text(office, style: const TextStyle(fontSize: 11.5, color: faint)),
+      // the other columns, the empty ones left out
+      if (others.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Wrap(spacing: 12, runSpacing: 2, children: [
+            for (final (label, value) in others)
+              Text.rich(TextSpan(children: [
+                TextSpan(text: '$label ', style: const TextStyle(color: faint)),
+                TextSpan(text: value, style: const TextStyle(color: Color(0xFF374151))),
+              ]), style: const TextStyle(fontSize: 11.5)),
+          ]),
+        ),
+    ]);
+  }
+}
+
+/// What a cell with nothing in it says.
+const _blank = {'', '—', '---', '-'};
+
 /// The keys the web highlights the search in (rawCellHtml hl()).
 const _hlKeys = {'outlet', 'roCode', 'state', 'salesArea', 'ro', 'zone', 'item', 'district'};
 
 /// The raw table: a header you tap to sort, rows drawn as they scroll into view, the "Showing x of y rows" footer.
 class RawTable extends StatelessWidget {
-  const RawTable({super.key, required this.raw, required this.onSort, required this.onOutlet, required this.onMore, this.sortable = true, this.shrink = false});
+  const RawTable({super.key, required this.raw, required this.onSort, required this.onOutlet, required this.onMore, this.sortable = true, this.shrink = false, this.above = const []});
   final J raw;
   final void Function(String key)? onSort;
   final void Function(String outlet) onOutlet;
@@ -484,12 +542,17 @@ class RawTable extends StatelessWidget {
   /// inside another list (the Dashboard): fixed height
   final bool shrink;
 
+  /// on a phone: what stands above the rows and scrolls away with them (filters, count)
+  final List<Widget> above;
+
   @override
   Widget build(BuildContext context) {
     final cols = raw.list('cols');
     final rows = raw.list('rows');
     final sort = raw.s('sort'), dir = raw.i('dir');
     final q = raw.s('q').toLowerCase();
+    // a phone cannot show a dozen columns side by side: each row becomes a card there
+    final narrow = MediaQuery.sizeOf(context).width < 700;
     final width = cols.fold<double>(0, (t, c) => t + rawColWidth(c.s('key')) + 12) + 8;
     final ix = {for (final (i, c) in cols.indexed) c.s('key'): i};
     Widget text(String k, String v, {TextStyle? style}) {
@@ -565,9 +628,64 @@ class RawTable extends StatelessWidget {
     }
 
     final n = rows.length + (more == null ? 0 : 1);
-    final body = rows.isEmpty
-        ? const SizedBox(height: 80, child: Center(child: Text('No records for this selection', style: TextStyle(color: faint))))
-        : ListView.builder(key: const Key('raw-list'), itemCount: n, itemBuilder: (_, i) => row(i));
+    const none = SizedBox(height: 80, child: Center(child: Text('No records for this selection', style: TextStyle(color: faint))));
+    if (narrow) {
+      final labels = {for (final c in cols) c.s('key'): c.s('label')};
+      Widget card(int i) {
+        if (i == rows.length) return row(i);
+        final r = rows[i];
+        return Container(
+          key: Key('raw-row-$i'),
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE5E7EB))),
+          child: RecordBody(
+            cols: cols,
+            cells: r.strings('cells'),
+            stateClass: r.s('state_class'),
+            text: text,
+            onOutlet: () => onOutlet(r.s('outlet')),
+          ),
+        );
+      }
+
+      final sortBar = !sortable || onSort == null
+          ? const SizedBox.shrink()
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+              child: PopupMenuButton<String>(
+                key: const Key('raw-sort'),
+                onSelected: onSort,
+                itemBuilder: (_) => [
+                  for (final c in cols)
+                    PopupMenuItem(
+                        key: Key('raw-sort-${c.s('key')}'),
+                        value: c.s('key'),
+                        child: Text(c.s('label'), style: TextStyle(fontWeight: c.s('key') == sort ? FontWeight.w700 : FontWeight.w400))),
+                ],
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(dir > 0 ? Icons.arrow_upward : Icons.arrow_downward, size: 16, color: muted),
+                  const SizedBox(width: 4),
+                  Text('Sorted by ${labels[sort] ?? sort}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: muted)),
+                  const Icon(Icons.arrow_drop_down, size: 18, color: muted),
+                ]),
+              ),
+            );
+      if (shrink) {
+        return SizedBox(
+          height: rows.isEmpty ? 80 : 420,
+          child: rows.isEmpty ? none : ListView.builder(key: const Key('raw-list'), padding: const EdgeInsets.only(right: 8), itemCount: n, itemBuilder: (_, i) => card(i)),
+        );
+      }
+      final top = [...above, sortBar];
+      return ListView.builder(
+        key: const Key('raw-list'),
+        padding: const EdgeInsets.only(bottom: 12),
+        itemCount: top.length + (rows.isEmpty ? 1 : n),
+        itemBuilder: (_, i) => i < top.length ? top[i] : Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: rows.isEmpty ? none : card(i - top.length)),
+      );
+    }
+    final body = rows.isEmpty ? none : ListView.builder(key: const Key('raw-list'), itemCount: n, itemBuilder: (_, i) => row(i));
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: SizedBox(

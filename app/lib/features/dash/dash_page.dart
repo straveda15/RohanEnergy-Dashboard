@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/util/json.dart';
+import '../../core/widgets/ui.dart';
 import '../../core/widgets/common.dart';
 import '../shell/live_updates.dart';
 import 'dash_data.dart';
@@ -91,37 +92,36 @@ class _DashFilterBarState extends ConsumerState<DashFilterBar> {
       return '$name: ${s.length} selected';
     }
 
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SizedBox(
-        height: 44,
-        child: ListView(scrollDirection: Axis.horizontal, children: [
-          for (final (k, name, opt) in _filterDefs)
-            if (f.list(opt).isNotEmpty || sel[k].isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(right: 6),
-                child: FilterChip(
-                  key: Key('dash-f-$k'),
-                  label: Text(label(k, name, f.list(opt))),
-                  selected: sel[k].isNotEmpty,
-                  onSelected: (_) => _pick(k, name, f.list(opt)),
-                ),
-              ),
-        ]),
-      ),
-      const SizedBox(height: 4),
+    final chips = [
+      for (final (k, name, opt) in _filterDefs)
+        if (f.list(opt).isNotEmpty || sel[k].isNotEmpty)
+          FilterChip(
+            key: Key('dash-f-$k'),
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            showCheckmark: false,
+            label: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(child: Text(label(k, name, f.list(opt)), overflow: TextOverflow.ellipsis)),
+              const Icon(Icons.arrow_drop_down, size: 18),
+            ]),
+            selected: sel[k].isNotEmpty,
+            onSelected: (_) => _pick(k, name, f.list(opt)),
+          ),
+    ];
+    return FilterPanel(children: [
       Row(children: [
         Expanded(
           child: TextField(
             key: const Key('dash-search'),
             controller: _q,
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search outlet, district...', border: OutlineInputBorder(), isDense: true),
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Search outlet, district...', contentPadding: EdgeInsets.symmetric(vertical: 10)),
             onChanged: (x) {
               _t?.cancel();
               _t = Timer(const Duration(milliseconds: 350), () => ref.read(dashFiltersProvider.notifier).set(_cur.withQ(x)));
             },
           ),
         ),
-        const SizedBox(width: 6),
+        const SizedBox(width: 4),
         TextButton(
           key: const Key('dash-f-reset'),
           onPressed: () {
@@ -131,6 +131,7 @@ class _DashFilterBarState extends ConsumerState<DashFilterBar> {
           child: const Text('Reset'),
         ),
       ]),
+      if (chips.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: ChipWrap(children: chips)),
     ]);
   }
 }
@@ -222,53 +223,6 @@ class DashExportButton extends ConsumerWidget {
       );
 }
 
-/// The web's bell: the last 20 actions (super admins of Rohan Energy; anybody else sees "No recent activity").
-class DashActivityButton extends ConsumerWidget {
-  const DashActivityButton({super.key});
-
-  static String ago(String dt) {
-    final d = DateTime.tryParse(dt.replaceFirst(' ', 'T'));
-    if (d == null) return '';
-    final s = DateTime.now().difference(d).inSeconds;
-    if (s < 60) return 'just now';
-    if (s < 3600) return '${s ~/ 60}m ago';
-    if (s < 86400) return '${s ~/ 3600}h ago';
-    return '${s ~/ 86400}d ago';
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => IconButton(
-        key: const Key('dash-activity'),
-        tooltip: 'Activity',
-        icon: const Icon(Icons.notifications_none),
-        onPressed: () => showModalBottomSheet<void>(
-          context: context,
-          useSafeArea: true,
-          isScrollControlled: true,
-          builder: (_) => DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: .6,
-            builder: (ctx, sc) => FutureBuilder<List<J>>(
-              future: ref.read(dashRepositoryProvider).activity(),
-              builder: (ctx, s) => ListView(controller: sc, key: const Key('activity-list'), children: [
-                const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('Activity', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
-                if (!s.hasData) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Loading...', style: TextStyle(color: faint))))
-                else if (s.data!.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No recent activity', style: TextStyle(color: faint))))
-                else
-                  for (final e in s.data!)
-                    ListTile(
-                      dense: true,
-                      leading: const Icon(Icons.history, size: 20),
-                      title: Text.rich(TextSpan(children: [TextSpan(text: e.s('username'), style: const TextStyle(fontWeight: FontWeight.w600)), TextSpan(text: ' ${e.s('action')}', style: const TextStyle(color: muted))])),
-                      subtitle: Text('${e.s('details')}\n${ago(e.s('created_at'))}', maxLines: 3, overflow: TextOverflow.ellipsis),
-                    ),
-              ]),
-            ),
-          ),
-        ),
-      );
-}
-
 /// One outlet (tap an outlet in the table): its totals, by month, and every row (the web's showOutletDive).
 Future<void> showOutletDive(BuildContext context, WidgetRef ref, String name) => showModalBottomSheet<void>(
       context: context,
@@ -354,15 +308,13 @@ class _DashboardPageState extends ConsumerState<DashboardPage> with _SalesPoll {
     final ch = v.obj('charts');
     final mom = v.obj('mom');
     final pd = ch.obj('product_daily');
-    final w = MediaQuery.sizeOf(context).width;
-    final tileW = w >= 700 ? (w - 24 - 24) / 3 : (w - 24 - 8) / 2;
     void dl(String key, [String? arg]) => downloadReport(context, ref, key, arg);
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(dashViewProvider);
         ref.invalidate(rawViewProvider);
       },
-      child: ListView(key: const Key('dashboard'), padding: const EdgeInsets.fromLTRB(12, 8, 12, 32), children: [
+      child: ListView(key: const Key('dashboard'), padding: const EdgeInsets.fromLTRB(12, 10, 12, 32), children: [
         DashFilterBar(filters: v.obj('filters')),
         if (a.isLoading) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator()),
         if (v.has('mom'))
@@ -401,8 +353,8 @@ class _DashboardPageState extends ConsumerState<DashboardPage> with _SalesPoll {
             ]),
           ),
         const SizedBox(height: 10),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final m in v.list('metrics')) MetricTile(m, width: tileW, onDownload: () => dl(m.s('report'), m.sn('arg'))),
+        StatGrid(children: [
+          for (final m in v.list('metrics')) MetricTile(m, onDownload: () => dl(m.s('report'), m.sn('arg'))),
         ]),
         if (v.list('targets').isNotEmpty)
           Container(
@@ -544,8 +496,8 @@ class _RawDataPageState extends ConsumerState<RawDataPage> with _SalesPoll {
       final e = v.error ?? a.error;
       return e != null ? ErrorView(message: 'Could not load the data: ${ErrorView.messageOf(e)}', onRetry: () => ref.invalidate(rawViewProvider)) : const LoadingView();
     }
-    return Column(key: const Key('rawdata'), crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Padding(padding: const EdgeInsets.fromLTRB(12, 8, 12, 0), child: DashFilterBar(filters: v.value!.obj('filters'))),
+    final header = <Widget>[
+      Padding(padding: const EdgeInsets.fromLTRB(12, 10, 12, 0), child: DashFilterBar(filters: v.value!.obj('filters'))),
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 8, 4, 4),
         child: Row(children: [
@@ -560,14 +512,19 @@ class _RawDataPageState extends ConsumerState<RawDataPage> with _SalesPoll {
         ]),
       ),
       if (a.isLoading || v.isLoading) const LinearProgressIndicator(minHeight: 2),
-      Expanded(
-        child: RawTable(
-          raw: r,
-          onSort: (k) => ref.read(rawStateProvider.notifier).sortBy(k),
-          onOutlet: (o) => showOutletDive(context, ref, o),
-          onMore: (n) => ref.read(rawStateProvider.notifier).more(n),
-        ),
-      ),
-    ]);
+    ];
+    // on a phone the filters scroll away with the rows; on a wide screen they stay above the table
+    final narrow = MediaQuery.sizeOf(context).width < 700;
+    final table = RawTable(
+      raw: r,
+      above: header,
+      onSort: (k) => ref.read(rawStateProvider.notifier).sortBy(k),
+      onOutlet: (o) => showOutletDive(context, ref, o),
+      onMore: (n) => ref.read(rawStateProvider.notifier).more(n),
+    );
+    return KeyedSubtree(
+      key: const Key('rawdata'),
+      child: narrow ? table : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [...header, Expanded(child: table)]),
+    );
   }
 }

@@ -5,8 +5,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/util/format.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/util/json.dart';
+import '../../core/widgets/ui.dart';
 import '../../core/widgets/common.dart';
+import '../auth/application/session_controller.dart';
+import '../files/file_actions.dart';
 import '../orders/application/order_list_controller.dart';
 import '../shell/live_updates.dart';
 import 'sap_data.dart';
@@ -106,6 +110,16 @@ class _SapPageState extends ConsumerState<SapPage> {
 
   SapPageController get _c => ref.read(sapPageProvider.notifier);
 
+  Future<void> _template() async {
+    final m = ScaffoldMessenger.of(context);
+    try {
+      final d = await ref.read(sapRepositoryProvider).template();
+      if (mounted) await showFileReady(context, ref, d);
+    } catch (e) {
+      m.showSnackBar(SnackBar(content: Text('Could not create the sheet: ${ErrorView.messageOf(e)}')));
+    }
+  }
+
   String _scopeText(SapList j, bool admin) {
     if (admin) return 'All zones';
     final me = ref.read(ordersMetaProvider).value?.me;
@@ -146,46 +160,51 @@ class _SapPageState extends ConsumerState<SapPage> {
     final f = st.f;
     final o = sapFilterOptions(j, f, admin: admin);
     final scope = _scopeText(j, admin);
-    final filtered = f.q.isNotEmpty || f.sz.isNotEmpty || f.state.isNotEmpty || (f.ro.isNotEmpty && j.regions.length > 1) || f.district.isNotEmpty;
-    final where = [f.sz, f.state, if (f.ro.isNotEmpty && j.regions.length > 1) roName(f.ro), f.district].where((x) => x.isNotEmpty).join(' › ');
+    final filtered = f.q.isNotEmpty || f.sz.isNotEmpty || f.state.isNotEmpty || (f.ro.isNotEmpty && j.regions.length > 1) || f.district.isNotEmpty || f.sa.isNotEmpty;
+    final where = [f.sz, f.state, if (f.ro.isNotEmpty && j.regions.length > 1) roName(f.ro), f.sa, f.district].where((x) => x.isNotEmpty).join(' › ');
+    // the Sales area filter: the sales areas of the chosen region (or of the only region this user has)
+    final saRo = f.ro.isNotEmpty ? f.ro : (o.regions.length == 1 ? o.regions.first.ro : '');
+    final saList = saRo.isEmpty ? const <({String name, int count})>[] : j.salesAreasOf(saRo);
     final states = {for (final r in j.regions) if (r.state.isNotEmpty) r.state};
     final statesWith = {for (final r in j.regions) if (r.count > 0 && r.state.isNotEmpty) r.state};
-    Widget chip(String label, bool on, VoidCallback tap, {Key? key}) =>
-        Padding(padding: const EdgeInsets.only(right: 6), child: FilterChip(key: key, label: Text(label), selected: on, onSelected: (_) => tap()));
+    Widget chip(String label, bool on, VoidCallback tap, {Key? key}) => AppChip(key: key, label, selected: on, onTap: tap);
 
     return RefreshIndicator(
       onRefresh: _c.load,
       child: ListView(key: const Key('sap-list'), padding: const EdgeInsets.fromLTRB(12, 10, 12, 32), children: [
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          _Metric('SAP numbers', fmtN(j.scopeTotal), scope),
-          _Metric('States', fmtN(states.length), '${fmtN(statesWith.length)} with SAP numbers'),
-          _Metric('Regions', fmtN(j.regions.length), j.regions.any((r) => r.count == 0) ? '${fmtN(j.regions.where((r) => r.count > 0).length)} with SAP numbers' : ''),
-          _Metric('Districts', fmtN(j.districtsN), ''),
+        StatGrid(children: [
+          _metric('SAP numbers', fmtN(j.scopeTotal), scope),
+          _metric('States', fmtN(states.length), '${fmtN(statesWith.length)} with SAP numbers', AppColors.green),
+          _metric('Regions', fmtN(j.regions.length), j.regions.any((r) => r.count == 0) ? '${fmtN(j.regions.where((r) => r.count > 0).length)} with SAP numbers' : '', AppColors.amber),
+          _metric('Districts', fmtN(j.districtsN), '', AppColors.purple),
         ]),
-        const SizedBox(height: 10),
+        FilterPanel(margin: const EdgeInsets.symmetric(vertical: 10), children: [
         TextField(
           key: const Key('sap-search'),
           controller: _q,
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'SAP code, outlet, district, GSTIN…', border: OutlineInputBorder(), isDense: true),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'SAP code, outlet, district, GSTIN…', contentPadding: EdgeInsets.symmetric(vertical: 10)),
           onChanged: (v) {
             _t?.cancel();
             _t = Timer(const Duration(milliseconds: 300), () => _c.setFilters(f.copyWith(q: v, page: 1)));
           },
         ),
-        SizedBox(
-          height: 48,
-          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(vertical: 6), children: [
+        const SizedBox(height: 8),
+        ChipWrap(children: [
             if (o.showZone)
               chip(f.sz.isEmpty ? 'Zone' : f.sz, f.sz.isNotEmpty, () => _pick('Zone', [('', 'All zones'), for (final z in o.zones) (z, z)], f.sz,
-                  (v) => _c.setFilters(f.copyWith(sz: v, state: '', ro: '', district: '', page: 1)))),
+                  (v) => _c.setFilters(f.copyWith(sz: v, state: '', ro: '', district: '', sa: '', page: 1)))),
             if (o.showState)
               chip(f.state.isEmpty ? 'State' : f.state, f.state.isNotEmpty, () => _pick('State', [
                     ('', 'All states'),
                     for (final s in o.states) (s, '$s (${fmtN(j.regions.where((r) => (f.sz.isEmpty || r.sheetZone == f.sz) && r.state == s).fold<int>(0, (a, r) => a + r.count))})'),
-                  ], f.state, (v) => _c.setFilters(f.copyWith(state: v, ro: '', district: '', page: 1))), key: const Key('sap-f-state')),
+                  ], f.state, (v) => _c.setFilters(f.copyWith(state: v, ro: '', district: '', sa: '', page: 1))), key: const Key('sap-f-state')),
             if (o.showRegion)
               chip(f.ro.isEmpty ? 'Region' : roName(f.ro), f.ro.isNotEmpty, () => _pick('Region', [('', 'All regions'), for (final r in o.regions) (r.ro, '${roName(r.ro)} (${fmtN(r.count)})')], f.ro,
-                  (v) => _c.setFilters(f.copyWith(ro: v, district: '', page: 1))), key: const Key('sap-f-region')),
+                  (v) => _c.setFilters(f.copyWith(ro: v, district: '', sa: '', page: 1))), key: const Key('sap-f-region')),
+            if (saList.isNotEmpty)
+              chip(f.sa.isEmpty ? 'Sales area' : f.sa, f.sa.isNotEmpty,
+                  () => _pick('Sales area', [('', 'All sales areas'), for (final a in saList) (a.name, '${a.name} (${fmtN(a.count)})')], f.sa, (v) => _c.setFilters(f.copyWith(sa: v, page: 1))),
+                  key: const Key('sap-f-sa')),
             chip(f.district.isEmpty ? 'District' : f.district, f.district.isNotEmpty, () => _pick('District', [('', 'All districts'), for (final d in o.districts) (d, d)], f.district,
                 (v) => _c.setFilters(f.copyWith(district: v, page: 1))), key: const Key('sap-f-district')),
             TextButton(
@@ -195,8 +214,8 @@ class _SapPageState extends ConsumerState<SapPage> {
               },
               child: const Text('Reset'),
             ),
-          ]),
-        ),
+        ]),
+        ]),
         Row(children: [
           Expanded(child: Text('SAP numbers — ${where.isEmpty ? scope : where} (${fmtN(j.total)}${filtered ? ' found' : ''})', key: const Key('sap-title'), style: Theme.of(context).textTheme.titleSmall)),
           TextButton.icon(key: const Key('sap-log'), onPressed: () => context.push('/changelog/sap'), icon: const Icon(Icons.history, size: 18), label: const Text('Log')),
@@ -205,11 +224,12 @@ class _SapPageState extends ConsumerState<SapPage> {
           Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Wrap(spacing: 8, children: [
-              OutlinedButton.icon(key: const Key('sap-upload'), onPressed: () => startSapUpload(context, ref, admin: admin), icon: const Icon(Icons.upload_file, size: 18), label: const Text('Upload Excel')),
+              OutlinedButton.icon(key: const Key('sap-template'), onPressed: _template, icon: const Icon(Icons.download, size: 18), label: const Text('Sheet format')),
+              OutlinedButton.icon(key: const Key('sap-upload'), onPressed: () => startSapUpload(context, ref, admin: admin && !(ref.read(sessionProvider).value is AuthSignedIn && (ref.read(sessionProvider).value as AuthSignedIn).session.user.nodelete)), icon: const Icon(Icons.upload_file, size: 18), label: const Text('Upload Excel')),
               FilledButton.icon(key: const Key('sap-add'), onPressed: () => context.push('/sap/new'), icon: const Icon(Icons.add, size: 18), label: const Text('Add SAP number')),
             ]),
           ),
-        _Note(j.canEdit
+        InfoNote(j.canEdit
             ? 'A change saved here applies to new orders straight away — the SAP code lookup on the New Order form reads this list. Orders that are already placed keep the details they were created with. To update many outlets at once use Upload Excel: you see every difference before it is saved.'
             : 'These are the SAP numbers of your region. Only the Super Admin and Zone Officers can add or change them — ask your Zone Officer for a correction.'),
         if (st.loading) const LinearProgressIndicator(),
@@ -240,33 +260,8 @@ class _SapPageState extends ConsumerState<SapPage> {
   }
 }
 
-class _Metric extends StatelessWidget {
-  const _Metric(this.label, this.value, this.sub);
-  final String label, value, sub;
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 160,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
-          Text(value, key: Key('sap-metric-$label'), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-          Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
-        ]),
-      );
-}
-
-class _Note extends StatelessWidget {
-  const _Note(this.text);
-  final String text;
-  @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.symmetric(vertical: 6),
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: const Color(0xFFE1EFFE), borderRadius: BorderRadius.circular(8)),
-        child: Text(text, style: const TextStyle(fontSize: 12.5)),
-      );
-}
+StatTile _metric(String label, String value, String sub, [Color accent = AppColors.primary]) =>
+    StatTile(label: label, value: value, sub: sub, accent: accent, valueKey: Key('sap-metric-$label'));
 
 class _SapCard extends StatelessWidget {
   const _SapCard(this.r, {required this.admin, required this.edit});
@@ -291,7 +286,7 @@ class _SapCard extends StatelessWidget {
             ]),
             Text(r.s('outlet_name'), style: const TextStyle(fontWeight: FontWeight.w600)),
             Text([roName(r.s('ro')), if (admin) r.s('sheet_zone'), r.s('state').isEmpty ? '—' : r.s('state'), r.s('district').isEmpty ? '—' : r.s('district')].join(' · '), style: sub),
-            if (r.s('sales_area').isNotEmpty) Text(r.s('sales_area'), style: sub),
+            if (r.s('sales_area').isNotEmpty) Text(r.s('sa_show').isNotEmpty ? r.s('sa_show') : r.s('sales_area'), style: sub),
             Text('${r.s('phone').isEmpty ? '—' : r.s('phone')} · ${r.s('gstin').isEmpty ? 'No GSTIN' : r.s('gstin')}', style: sub),
             Text(r.s('updated_at').isNotEmpty ? 'Last changed by ${r.s('updated_by')} · ${fmtDate(r.s('updated_at'))}' : 'Original list', style: sub),
           ]),

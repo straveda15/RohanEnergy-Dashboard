@@ -8,6 +8,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/util/json.dart';
 import '../../core/widgets/common.dart';
 import '../admin/admin_widgets.dart';
+import '../auth/application/session_controller.dart';
 import 'users_data.dart';
 import 'users_widgets.dart';
 
@@ -75,7 +76,10 @@ class _UsersZonesPageState extends ConsumerState<UsersZonesPage> {
     final f = j.obj('filters');
     final outline = Theme.of(context).colorScheme.outline;
     final cv = j['convert'] == null ? null : j.obj('convert');
-    final sas = j['super_admins'] == null ? null : j.obj('super_admins');
+    // orders.js: an "Admin" account (cannot delete) has no Super Admin cards
+    final me = ref.watch(sessionProvider).value;
+    final noDel = me is AuthSignedIn && me.session.user.nodelete;
+    final sas = j['super_admins'] == null || noDel ? null : j.obj('super_admins');
     final groups = j.list('groups');
     return RefreshIndicator(
       onRefresh: () async => _reload(),
@@ -110,6 +114,8 @@ class _UsersZonesPageState extends ConsumerState<UsersZonesPage> {
                   FilledButton.tonalIcon(key: const Key('add-ro'), onPressed: () => _push('/users/ro'), icon: const Icon(Icons.person_add_alt_1), label: const Text('Regional Officer')),
                 OutlinedButton.icon(key: const Key('imp-open'), onPressed: () => _push('/users/import'), icon: const Icon(Icons.upload_file), label: const Text('Import from Excel')),
                 if (sas != null)
+                  OutlinedButton.icon(key: const Key('open-distributors'), onPressed: () => context.push('/distributors'), icon: const Icon(Icons.local_shipping_outlined), label: const Text('Distributors')),
+                if (sas != null)
                   OutlinedButton.icon(key: const Key('add-sa'), onPressed: () => _push('/users/sa'), icon: const Icon(Icons.shield_outlined), label: const Text('Super Admin')),
               ],
             ),
@@ -119,13 +125,7 @@ class _UsersZonesPageState extends ConsumerState<UsersZonesPage> {
             title: 'Zone mapping',
             sub: 'Each zone needs at least one HPCL approving officer and one or more Rohan Energy officers. Orders are routed by zone.',
             children: [
-              SizedBox(
-                height: 150,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [for (final c in j.list('cards')) _ZoneCard(c)],
-                ),
-              ),
+              for (final c in j.list('cards')) _ZoneCard(c),
             ],
           ),
           if (sas != null)
@@ -342,32 +342,32 @@ class _ZoneCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     key: Key('zc-${c.s('zone')}'),
-    width: 250,
-    margin: const EdgeInsets.only(right: 8),
-    padding: const EdgeInsets.all(10),
+    margin: const EdgeInsets.only(bottom: 8),
     decoration: BoxDecoration(border: Border.all(color: const Color(0xFFE5E7EB)), borderRadius: BorderRadius.circular(8)),
-    child: SingleChildScrollView(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(c.s('zone'), style: const TextStyle(fontWeight: FontWeight.w700)),
-          Text(c.s('count'), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline)),
-          const SizedBox(height: 4),
-          for (final o in c.list('officers'))
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Row(
-                children: [
-                  OrgChip(o.s('org'), o.s('org_short')),
-                  const SizedBox(width: 4),
-                  Expanded(child: Text('${o.s('label')} · ${o.s('zone_line')}', overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5))),
-                ],
-              ),
+    child: ExpansionTile(
+      dense: true,
+      tilePadding: const EdgeInsets.symmetric(horizontal: 12),
+      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      title: Text(c.s('zone'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+      subtitle: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(c.s('count'), style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        for (final w in c.strings('warnings')) Text(w, style: const TextStyle(fontSize: 12, color: Color(0xFFB45309))),
+      ]),
+      children: [
+        for (final o in c.list('officers'))
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(
+              children: [
+                OrgChip(o.s('org'), o.s('org_short')),
+                const SizedBox(width: 6),
+                Expanded(child: Text('${o.s('label')} · ${o.s('zone_line')}', style: const TextStyle(fontSize: 12.5))),
+              ],
             ),
-          if (c.s('more').isNotEmpty) Hint(c.s('more')),
-          for (final w in c.strings('warnings')) Padding(padding: const EdgeInsets.only(top: 3), child: Text(w, style: const TextStyle(fontSize: 12, color: Color(0xFFB45309)))),
-        ],
-      ),
+          ),
+        if (c.s('more').isNotEmpty) Hint(c.s('more')),
+      ],
     ),
   );
 }

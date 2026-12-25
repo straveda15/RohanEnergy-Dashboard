@@ -128,7 +128,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       _kv(context, 'E-mail', p.s('email').isEmpty ? Text(outlet ? '—' : 'Not added', style: sub) : contactLinks('', p.s('email'))),
       if (p.s('created_by').isNotEmpty) _kv(context, 'Account created by', Text(p.s('created_by'))),
       if (pw.s('at').isNotEmpty)
-        _kv(context, 'Password last changed', Text('${fmtDate(pw.s('at'))}${pw.s('at').length >= 16 ? ' ${pw.s('at').substring(11, 16)}' : ''}${pw.s('by').isNotEmpty && pw.s('by') != p.s('username') ? ' by ${pw.s('by')}' : ''}')),
+        _kv(context, 'Password last changed', Text('${fmtDate(pw.s('at'))}${pw.s('by').isNotEmpty && pw.s('by') != p.s('username') ? ' by ${pw.s('by')}' : ''}')),
       if (!outlet) ...[
         if (!_editing)
           Align(

@@ -6,10 +6,8 @@ import '../../../core/widgets/common.dart';
 import '../application/session_controller.dart';
 
 /// Change the signed-in user's own password (auth.php change_password).
-/// [forced]: signed in with a default / rule password: no way back, only "Sign out".
 class ChangePasswordScreen extends ConsumerStatefulWidget {
-  const ChangePasswordScreen({super.key, required this.forced});
-  final bool forced;
+  const ChangePasswordScreen({super.key});
 
   @override
   ConsumerState<ChangePasswordScreen> createState() => _ChangePasswordScreenState();
@@ -56,7 +54,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
     try {
       await ref.read(sessionProvider.notifier).changePassword(cur, next);
       messenger.showSnackBar(const SnackBar(content: Text('Your password has been changed.')));
-      if (!widget.forced && router.canPop()) router.pop();
+      if (router.canPop()) router.pop();
     } catch (e) {
       if (mounted) setState(() => _error = ErrorView.messageOf(e));
     } finally {
@@ -81,41 +79,19 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: !widget.forced,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Change your password'),
-          automaticallyImplyLeading: !widget.forced,
-          actions: [
-            if (widget.forced)
-              TextButton(
-                key: const Key('forced-sign-out'),
-                onPressed: _busy ? null : () => ref.read(sessionProvider.notifier).signOut(),
-                child: const Text('Sign out', style: TextStyle(color: Colors.white)),
-              ),
-          ],
-        ),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (widget.forced)
-                Container(
-                  key: const Key('forced-change-notice'),
-                  padding: const EdgeInsets.all(12),
-                  margin: const EdgeInsets.only(bottom: 20),
-                  decoration: BoxDecoration(color: const Color(0xFFFEF3C7), borderRadius: BorderRadius.circular(8)),
-                  child: const Text('You signed in with a default password. Choose a new password to continue.'),
-                ),
-              _field(const Key('pw-current'), _cur, 'Current password'),
-              _field(const Key('pw-new'), _new, 'New password (at least 8 characters)'),
-              _field(const Key('pw-repeat'), _rep, 'Repeat the new password', last: true),
-              const SizedBox(height: 4),
-              BusyButton(key: const Key('pw-submit'), label: 'Change password', busy: _busy, onPressed: _submit),
-              FormError(_error),
-            ]),
-          ),
+    return Scaffold(
+      appBar: AppBar(title: const Text('Change your password')),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            _field(const Key('pw-current'), _cur, 'Current password'),
+            _field(const Key('pw-new'), _new, 'New password (at least 8 characters)'),
+            _field(const Key('pw-repeat'), _rep, 'Repeat the new password', last: true),
+            const SizedBox(height: 4),
+            BusyButton(key: const Key('pw-submit'), label: 'Change password', busy: _busy, onPressed: _submit),
+            FormError(_error),
+          ]),
         ),
       ),
     );

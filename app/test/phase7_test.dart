@@ -79,6 +79,9 @@ void main() {
           ],
           'districts': {'BHOPAL RET RO': ['BHOPAL', 'SEHORE'], 'INDORE RETAIL RO': ['INDORE']},
           'districts_n': 3,
+          'sales_areas': {
+            'BHOPAL RET RO': [{'name': 'BHOPAL RETAIL SA', 'count': 80}, {'name': 'SEHORE RETAIL SA', 'count': 20}],
+          },
         },
         'edit_regions': canEdit ? [{'ro': 'BHOPAL RET RO', 'sheet_zone': 'Central Zone 1', 'zone': 'Central Zone', 'state': 'Madhya Pradesh'}] : [],
       };
@@ -154,6 +157,27 @@ void main() {
       await t.tap(find.byKey(const Key('sap-next')));
       await t.pumpAndSettle();
       expect(portal.requests.lastWhere((r) => r.action == 'sap_list').query['page'], '2');
+    });
+
+    testWidgets('Sales area filter: offered once a region is chosen; the chosen one goes to the server as sales_area; Sheet format downloads the server\'s workbook', (t) async {
+      bytes.files['sap_template'] = ([80, 75, 3, 4], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'SAP numbers - sheet format.xlsx');
+      await pump(t, const SapPage());
+      expect(find.byKey(const Key('sap-f-sa')), findsNothing);   // two regions, none chosen
+      await t.tap(find.byKey(const Key('sap-f-region')));
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('Bhopal (100)'));
+      await t.pumpAndSettle();
+      expect(find.byKey(const Key('sap-f-sa')), findsOneWidget);
+      await t.tap(find.byKey(const Key('sap-f-sa')));
+      await t.pumpAndSettle();
+      await t.tap(find.text('SEHORE RETAIL SA (20)'));
+      await t.pumpAndSettle();
+      final q = portal.requests.lastWhere((r) => r.action == 'sap_list').query;
+      expect(q['sales_area'], 'SEHORE RETAIL SA');
+      expect(q['ro'], 'BHOPAL RET RO');
+      await t.tap(find.byKey(const Key('sap-template')));
+      await t.pumpAndSettle();
+      expect(portal.count('sap_template'), 1);
     });
 
     testWidgets('a viewer: no Add / Upload, the web\'s note, the form is read-only with its history', (t) async {

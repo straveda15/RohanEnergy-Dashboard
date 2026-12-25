@@ -38,6 +38,11 @@ const pageRegistry = <String, PageDef>{
   'team': PageDef(Icons.groups_outlined, 9, 'Regional Officers', built: true),
   'outlets': PageDef(Icons.store_mall_directory_outlined, 9, 'Outlets', built: true),
   'officers': PageDef(Icons.badge_outlined, 7, 'Officers', built: true),
+  // the Distributor module (UPDATE 32): Purchase Orders to Rohan Energy; 'purchase' is the Super Admin's side of them
+  'dnew': PageDef(Icons.add_business_outlined, 12, 'New Purchase', built: true),
+  'dpo': PageDef(Icons.request_quote_outlined, 12, 'Purchase Orders', built: true),
+  'dinv': PageDef(Icons.warehouse_outlined, 12, 'My Inventory', built: true),
+  'purchase': PageDef(Icons.request_quote_outlined, 12, 'Purchase', built: true),
 };
 
 /// The pages to show in the menu, in the server's order: built ones always, planned ones only in dev builds.

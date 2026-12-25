@@ -21,6 +21,7 @@ require_once __DIR__ . '/distributor.php';   // Distributor profiles + Purchase 
 require_once __DIR__ . '/regions.php';       // zones / regions / states (shared with auth.php)
 require_once __DIR__ . '/outlet-users.php';  // outlet profiles: a login that belongs to one SAP number
 require_once __DIR__ . '/change-log.php';    // the change log of the SAP Numbers / MIS / FOC pages
+require_once __DIR__ . '/app-push.php';      // mobile app: push notifications for order events (off unless config.php names the Firebase key)
 require_once __DIR__ . '/app-auth.php';      // mobile app: a bearer token fills the session (no token = nothing changes)
 
 header('Content-Type: application/json; charset=utf-8');
@@ -179,6 +180,7 @@ const ORD_STATUSES = ['draft', 'pending', 'approved', 'rejected'];
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 function ordFail(int $code, string $msg): void {
+    if (!empty($GLOBALS['ORD_FAIL_THROWS'])) throw new RuntimeException($msg);   // app-push.php asks "what may this user see": that must not end the request
     http_response_code($code);
     echo json_encode(['ok' => false, 'error' => $msg]);
     exit;
@@ -737,6 +739,18 @@ function ordUser(): array {
                 'level' => 'regional', 'outlet' => true, 'sales_areas' => $sess['sales_areas'], 'sap_code' => (string)$row['sap_code'], 'team' => [$uname], 'hsuper' => false, 'ast' => []];
     }
 
+    // A Distributor (own table): it reads the Dashboard / Raw Data / MIS / Orders / SAP Numbers / FOC pages of its own area like a Rohan Energy Regional Officer
+    // (regions + the sales areas of its districts) - read only, see the allow-list below the router guard.
+    if (!empty($_SESSION['hpcl_user']['distributor'])) {
+        $pdo = ordDB();
+        $d = distFindId($pdo, (int)($_SESSION['hpcl_user']['dist_id'] ?? 0));
+        if (!$d) { session_destroy(); ordFail(401, 'This account no longer exists.'); }
+        $sc = distScope($pdo, $d);
+        if (!$sc['zones']) ordFail(403, 'Your account has no region assigned yet. Please contact Rohan Energy.');
+        return ['username' => $uname, 'label' => (string)$d['label'], 'kind' => 'rohan', 'zone' => $sc['zones'][0], 'zones' => $sc['zones'], 'ros' => $sc['ros'],
+                'level' => 'regional', 'sales_areas' => $sc['sales_areas'], 'team' => [$uname], 'hsuper' => false, 'ast' => [], 'dist' => true];
+    }
+
     $users = usersLoad();
     if (!isset($users[$uname])) {
         session_destroy();
@@ -807,6 +821,8 @@ function ordScope(array $me): array {
     $sapSql = !empty($me['sap_code']) ? ' AND o.ro_code = ?' : '';
     $sapP   = !empty($me['sap_code']) ? [$me['sap_code']] : [];
     $outletOrders = (empty($me['sap_code']) && $me['kind'] === 'hpcl') ? " OR o.created_by IN (SELECT sap_code FROM `" . OU_T . "`)" : '';
+    // a Distributor reads every submitted order of its area (regions + sales areas of its districts): the Pending Approvals, All Orders and Returns pages (view only)
+    if (!empty($me['dist'])) return ["o.status <> 'draft' AND o.created_by <> '" . ORD_HIST_USER . "' AND o.zone$inZones" . $roSql . $dSql, array_merge($zs, $roP, $dP)];
     switch ($me['kind']) {
         // a Rohan officer sees their own orders plus the orders HPCL placed once the super admin has approved them, for the zone / regions, so they can deliver them and upload the receipt and Proof of Delivery;
         // a Zone Officer also sees the (submitted) orders of their Regional Officers
@@ -851,8 +867,7 @@ function ordSaKey(string $s): string {
 /** ' AND <sales area column> IN (...)' limiting orders to a Regional Officer's sales areas (SA); nothing for everyone else. Spacing and case do not matter. */
 function ordSaSql(array $salesAreas, string $col = 'o.sales_area'): array {
     if (!$salesAreas) return ['', []];
-    $salesAreas = portalSaWith($salesAreas);   // + the old names the client's data uses (ORD_SA_ALIAS)
-    $c = "UPPER(TRIM(REPLACE(REPLACE(REPLACE(COALESCE($col, ''), '  ', ' '), '  ', ' '), '  ', ' ')))";
+    $c = portalSaEffSql($col, preg_replace('/sales_area$/', 'district', $col));   // the sales area a row counts for: its own, or the FY27 one its district belongs to (ORD_SA_REMAP)
     return [' AND ' . $c . ' IN (' . implode(',', array_fill(0, count($salesAreas), '?')) . ')', array_map('ordSaKey', array_values($salesAreas))];
 }
 /** Does the user's region list cover this regional office? An empty list means the whole zone. */
@@ -860,14 +875,14 @@ function ordCoversRo(array $me, string $ro): bool {
     return !$me['ros'] || in_array($ro, $me['ros'], true);
 }
 /** Does a Regional Officer's sales-area list cover this sales area? No list (everyone else) means all. */
-function ordCoversSa(array $me, string $salesArea): bool {
+function ordCoversSa(array $me, string $salesArea, string $district = ''): bool {
     $sa = $me['sales_areas'] ?? [];
     if (!$sa) return true;
-    return in_array(ordSaKey($salesArea), array_map('ordSaKey', portalSaWith($sa)), true);
+    return in_array(portalSaEff($salesArea, $district), array_map('ordSaKey', $sa), true);
 }
 /** Region and sales area of an order / outlet are both inside what this user handles. */
-function ordCoversOrder(array $me, string $ro, string $salesArea): bool {
-    return ordCoversRo($me, $ro) && ordCoversSa($me, $salesArea);
+function ordCoversOrder(array $me, string $ro, string $salesArea, string $district = ''): bool {
+    return ordCoversRo($me, $ro) && ordCoversSa($me, $salesArea, $district);
 }
 /** Was the order placed by this user - or, for a Zone Officer, by one of their Regional Officers? */
 function ordOwns(array $me, string $createdBy): bool {
@@ -1047,27 +1062,34 @@ function ordCaps(PDO $pdo, array $me, array &$orders): void {
         elseif ($me['kind'] === 'rohan') $edit = $own && $inZ && in_array($st, ['draft', 'rejected', 'pending'], true);
         else                             $edit = $adminOwn && in_array($st, ['draft', 'rejected', 'pending'], true);
         $correct = ordAdminPlaces($me) && !$adminOwn && $st === 'pending' && (($o['doc_type'] ?? 'so') !== 'invoice' || ordApprCovers($me, (string)($o['state'] ?? '')));
-        $pay = false;
+        $pay = false; $payBal = false;
         $tata = !empty($o['tata_flow']);   // Transit -> Proof of Delivery -> Confirm payment -> Payment receipt -> Delivery confirmed
         if ($payer && $st === 'approved' && ($o['delivery_stage'] ?? '') !== 'delivered' && (($o['pay']['status'] ?? '') !== 'confirmed') && (!$tata || !empty($o['has_pod']))) {
             if ($payStep === null) $payStep = ordPerms($pdo)['payment_step'];
             $pay = $payStep && ($me['kind'] !== 'rohan'
-                || ((ordOwns($me, (string)$o['created_by']) || (($o['doc_type'] ?? 'so') === 'invoice' && ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? ''))))
+                || ((ordOwns($me, (string)$o['created_by']) || (($o['doc_type'] ?? 'so') === 'invoice' && ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? ''), (string)($o['district'] ?? ''))))
+                    && ordInZones($me, $o['zone'] ?? null)));
+        }
+        // the rest of a short payment somebody already proceeded with can still be entered (the web's "+ Enter remaining amount"; ordPayDecide with $balance), also after delivery
+        if ($payer && $st === 'approved' && !empty($o['pay']['short']) && (($o['pay']['status'] ?? '') === 'confirmed')) {
+            if ($payStep === null) $payStep = ordPerms($pdo)['payment_step'];
+            $payBal = $payStep && ($me['kind'] !== 'rohan'
+                || ((ordOwns($me, (string)$o['created_by']) || (($o['doc_type'] ?? 'so') === 'invoice' && ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? ''), (string)($o['district'] ?? ''))))
                     && ordInZones($me, $o['zone'] ?? null)));
         }
         // files (ordUploadFile): who may upload what, on which orders, at which step
         $perms ??= ordPerms($pdo);
         $open = $st === 'approved' && ($o['delivery_stage'] ?? '') !== 'delivered';
         $inv = ($o['doc_type'] ?? 'so') === 'invoice';
-        $rohanMine = ordOwns($me, (string)$o['created_by']) || ($inv && ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? '')));
-        $hpclMine = $me['kind'] === 'hpcl' && (string)$o['created_by'] !== ORD_HIST_USER && ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? ''))
+        $rohanMine = ordOwns($me, (string)$o['created_by']) || ($inv && ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? ''), (string)($o['district'] ?? '')));
+        $hpclMine = $me['kind'] === 'hpcl' && (string)$o['created_by'] !== ORD_HIST_USER && ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? ''), (string)($o['district'] ?? ''))
             && (empty($me['sap_code']) || (string)($o['sap_code'] ?? '') === (string)$me['sap_code']);
         $recWho = !$hsuper && ($me['kind'] === 'admin' || ($me['kind'] === 'rohan' && $rohanMine && $inZ) || ($me['kind'] === 'hpcl' && $perms['hpcl_receipt'] && $hpclMine && $inZ));
         $podWho = !$hsuper && ($me['kind'] === 'admin' || ($me['kind'] === 'rohan' && $rohanMine && $inZ));
         $payDone = !$perms['payment_step'] || (($o['pay']['status'] ?? '') === 'confirmed');
         $podStep = $tata || (!empty($o['has_receipt']) && $payDone);   // Tata flow: the Proof of Delivery comes first (it can be replaced until the order is complete)
         $recStep = !$tata || (!empty($o['has_pod']) && $payDone);       // Tata flow: the payment receipt comes last, after the Proof of Delivery and the confirmed payment
-        $invWho = !$hsuper && !empty($o['tax_inv']) && ($me['kind'] === 'admin' || ($me['kind'] === 'rohan' && ($inv ? ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? '')) : ordOwns($me, (string)$o['created_by'])) && $inZ));
+        $invWho = !$hsuper && !empty($o['tax_inv']) && ($me['kind'] === 'admin' || ($me['kind'] === 'rohan' && ($inv ? ordCoversOrder($me, (string)$o['ro'], (string)($o['sales_area'] ?? ''), (string)($o['district'] ?? '')) : ordOwns($me, (string)$o['created_by'])) && $inZ));
         $invStep = $st === 'approved' && ($o['invoice_mode'] ?? 'auto') === 'manual' && !(!empty($o['has_invoice_file']) && ($o['delivery_stage'] ?? '') === 'delivered');
         $retLast = (string)($o['ret']['status'] ?? '');
         $o['can'] = [
@@ -1081,6 +1103,7 @@ function ordCaps(PDO $pdo, array $me, array &$orders): void {
             'decide' => !empty($o['can_decide']),
             'pay_confirm' => $pay, 'pay_reject' => $pay && !in_array($o['pay']['status'] ?? '', ['rejected', 'short'], true),
             'pay_proceed' => $pay && (($o['pay']['status'] ?? '') === 'short'),
+            'pay_balance' => $payBal,
             'sales_order' => $st === 'approved' && (string)($o['created_by'] ?? '') !== ORD_HIST_USER,
             'tax_invoice' => $st === 'approved' && !empty($o['tax_inv']) && ($o['invoice_mode'] ?? 'auto') !== 'manual' && !($invHidden ??= ordHpclInvHidden($pdo, $me)),
             'edit_invoice' => ($me['kind'] === 'rohan' || ordAdminPlaces($me)) && $st === 'approved' && !empty($o['tax_inv']) && ($o['invoice_mode'] ?? 'auto') !== 'manual' && ($o['delivery_stage'] ?? '') !== 'delivered',
@@ -1246,9 +1269,10 @@ function ordEvents(PDO $pdo, int $id): array {
 }
 
 function ordLogEvent(PDO $pdo, int $orderId, string $action, ?string $from, string $to, array $me, ?string $comment = null): void {
-    $org = $me['kind'] === 'admin' ? (!empty($me['hsuper']) ? 'hpcl' : null) : $me['kind'];
+    $org = !empty($me['dist']) ? 'dist' : ($me['kind'] === 'admin' ? (!empty($me['hsuper']) ? 'hpcl' : null) : $me['kind']);
     $pdo->prepare("INSERT INTO `" . ORD_T_EVENT . "` (order_id, action, from_status, to_status, username, user_label, org, `comment`, created_at) VALUES (?,?,?,?,?,?,?,?,NOW())")
         ->execute([$orderId, $action, $from, $to, $me['username'], $me['label'], $org, $comment]);
+    appPushQueue('order', $orderId, $action, (string)$me['username']);   // sent after the answer, only if this is saved
 }
 
 // ── validation ───────────────────────────────────────────────────────────────
@@ -1300,7 +1324,7 @@ function ordCheck(PDO $pdo, array $body, array $me, bool $forSubmit): array {
         elseif (!empty($me['sapStates']) && !in_array((string)$o['state'], $me['sapStates'], true)) $errors['sap_code'] = 'This outlet is in ' . ($o['state'] !== '' ? $o['state'] : 'a state') . ', which is not one of the states you handle (' . implode(', ', $me['sapStates']) . ').';
         elseif (!ordInZones($me, $o['zone'])) $errors['sap_code'] = 'This outlet belongs to ' . ordSheetZoneOfRo((string)$o['ro'], (string)$o['zone']) . ', not your zone (' . implode(' / ', $me['zones'] ?? [$zone]) . ').';
         elseif (!ordCoversRo($me, $o['ro'])) $errors['sap_code'] = 'This outlet belongs to ' . ordSheetZoneOfRo((string)$o['ro'], (string)$o['zone']) . ' (' . ucwords(strtolower(preg_replace('/\s+RET(AIL)?(\s+(RO|REG\w*))?$/i', '', (string)$o['ro']))) . ' region).';
-        elseif (!ordCoversSa($me, (string)$o['sales_area'])) $errors['sap_code'] = 'This outlet is in the ' . ($o['sales_area'] !== '' ? $o['sales_area'] : '(no sales area)') . ' sales area, which is not one of your sales areas.';
+        elseif (!ordCoversSa($me, (string)$o['sales_area'], (string)($o['district'] ?? ''))) $errors['sap_code'] = 'This outlet is in the ' . ($o['sales_area'] !== '' ? $o['sales_area'] : '(no sales area)') . ' sales area, which is not one of your sales areas.';
         elseif (!empty($me['sap_code']) && (string)$o['sap_code'] !== (string)$me['sap_code']) $errors['sap_code'] = 'You can only place orders for your own outlet (SAP ' . $me['sap_code'] . ').';
         else {
             $zone = $o['zone'];   // an officer of several zones: the order belongs to the zone of its outlet
@@ -1420,6 +1444,11 @@ catch (Exception $e) { error_log('orders.php schema: ' . $e->getMessage()); ordF
 if ($method === 'POST' && !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && stripos((string)($_SERVER['CONTENT_TYPE'] ?? ''), 'multipart/') === 0) ordFail(413, ordPodLimitMsg());
 if ($method === 'POST') ordRequireCsrf($body);
 
+// A Distributor mostly reads (the only things it does on an order of its area: upload the Proof of Delivery, confirm / reject / proceed with the payment, upload the payment receipt): its Pending Approvals / All Orders / Returns / RO Report / SAP Numbers / FOC pages (the Purchase Order requests are answered above, before this point).
+if (!empty($me['dist']) && !in_array($action, ['meta', 'sap_list', 'list', 'get', 'doc_pdf', 'history', 'return_list', 'ro_report', 'upload_pod', 'upload_receipt', 'confirm_payment', 'reject_payment', 'proceed_payment', 'foc_page', 'foc_view', 'foc_read', 'pod_download', 'file_download', 'min_hint'], true)) {
+    ordFail(403, 'This action is not available to a Distributor.');
+}
+
 // The HPCL super admin reads everything, places orders like an HPCL officer, decides Rohan Energy's orders and maintains the SAP numbers - nothing else.
 if (!empty($me['hsuper']) && !in_array($action, ['meta', 'outlet', 'save', 'quote', 'sap_list', 'sap_save', 'sap_import', 'sap_history', 'ro_report', 'ro_report_xlsx', 'list', 'dash_pending_xlsx', 'get', 'doc_pdf', 'history', 'submit', 'delete', 'approve', 'reject', 'pod_download', 'file_download', 'return_request', 'return_list', 'return_decide', 'change_log', 'outlet_officers', 'profile', 'superiors', 'bulk', 'bulk_template'], true)) {   // bulk: only while Permissions allows it (ordMayBulk)
     ordFail(403, 'This action is not available to an HPCL super admin.');
@@ -1453,6 +1482,7 @@ try {
         case 'foc_view':     require_once __DIR__ . '/app-orders.php'; appFocView($pdo, $me, $body); break;       // mobile app: an FOC card's figures as it is edited
         case 'foc_read':     require_once __DIR__ . '/app-orders.php'; appFocRead($me); break;                     // mobile app: an FOC list upload read from the file
         case 'foc_template': require_once __DIR__ . '/app-orders.php'; appFocTemplate($pdo, $me, $body); break;   // mobile app: the FOC page's sheet format
+        case 'sap_template': require_once __DIR__ . '/app-orders.php'; appSapTemplate($pdo, $me); break;   // mobile app: the SAP Numbers page's sheet format
         case 'dash_pending_xlsx': require_once __DIR__ . '/app-dash.php'; appDashPendingXlsx($pdo, $me); break;   // mobile app: the dashboard's "Orders pending approval" Excel
         case 'submit':  ordSubmit($pdo, $me, $body);         break;
         case 'delete':  if (portalNoDelete()) ordFail(403, NO_DELETE_MSG); ordDelete($pdo, $me, $body); break;
@@ -1508,6 +1538,7 @@ function ordMeta(PDO $pdo, array $me): void {
 
     // orders waiting for THIS user's decision: the HPCL officer decides Rohan's orders, the super admin decides the orders HPCL placed
     [$awaitSql, $awP] = ordAwaitCond($me);   // the people named for each order decide it (ordAwaitCond); a super admin only waits for the orders of the states it approves
+    if (!empty($me['dist'])) { $awaitSql = '1 = 1'; $awP = []; }   // a Distributor decides nothing: it sees how many orders are pending in its area
     $st = $pdo->prepare("SELECT COUNT(*) c, COALESCE(SUM(o.total_vol),0) v, COALESCE(SUM(o.total_ea),0) e FROM `" . ORD_T . "` o WHERE $scope AND o.status = 'pending' AND ($awaitSql)");
     $st->execute(array_merge($sp, $awP));
     $aw = $st->fetch();
@@ -1919,14 +1950,15 @@ function ordUploadFile(PDO $pdo, array $me, array $body, string $kind): void {
                     // (an order placed by HPCL: the Rohan officers of its zone / regions; an order placed by Rohan: the officer who placed it). Never an HPCL officer.
         $hasInv = $cur && ($cur['doc_type'] === 'invoice' || (int)$cur['inv_flag'] === 1);
         $mine = $hasInv && ($me['kind'] === 'admin'
-            || ($cur['doc_type'] === 'invoice' ? ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area']) : ordOwns($me, $cur['created_by'])));
+            || ($cur['doc_type'] === 'invoice' ? ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area'], (string)($cur['district'] ?? '')) : ordOwns($me, $cur['created_by'])));
     } elseif ($me['kind'] === 'admin') {   // the Super Admin sees every order
         $mine = (bool)$cur;
     } elseif ($isPod || $me['kind'] === 'rohan') {
         // the creating officer (a Zone Officer: also their Regional Officers' orders), or - for an order HPCL placed - any Rohan officer of that zone / region
-        $mine = $cur && (ordOwns($me, $cur['created_by']) || ($cur['doc_type'] === 'invoice' && ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area'])));
+        $mine = $cur && (ordOwns($me, $cur['created_by']) || ($cur['doc_type'] === 'invoice' && ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area'], (string)($cur['district'] ?? '')))
+            || (!empty($me['dist']) && $cur['created_by'] !== ORD_HIST_USER && ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area'], (string)($cur['district'] ?? ''))));   // a Distributor: the orders of its area
     } else {   // an HPCL officer of the order's zone / regions
-        $mine = $cur && $cur['created_by'] !== ORD_HIST_USER && ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area'])
+        $mine = $cur && $cur['created_by'] !== ORD_HIST_USER && ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area'], (string)($cur['district'] ?? ''))
             && (empty($me['sap_code']) || (string)$cur['ro_code'] === (string)$me['sap_code']);   // an outlet login: its own outlet's orders only
     }
     if (!$mine || ($me['kind'] !== 'admin' && (!$isInv || $me['kind'] === 'rohan') && !ordInZones($me, $cur['zone']))) { $pdo->rollBack(); ordFail(404, 'Order not found.'); }
@@ -2034,7 +2066,8 @@ function ordPayOrder(PDO $pdo, array $me, int $id, bool $balance = false): array
     $st->execute([$id]);
     $cur = $st->fetch();
     if ($cur && $me['kind'] === 'rohan') {   // an officer: the one who placed it (a Zone Officer: also their Regional Officers' orders), or - for an order HPCL placed - the Rohan officers of that zone / region
-        $mine = ordOwns($me, $cur['created_by']) || ($cur['doc_type'] === 'invoice' && ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area']));
+        $mine = ordOwns($me, $cur['created_by']) || ($cur['doc_type'] === 'invoice' && ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area'], (string)($cur['district'] ?? '')))
+            || (!empty($me['dist']) && $cur['created_by'] !== ORD_HIST_USER && ordCoversOrder($me, $cur['ro'], (string)$cur['sales_area'], (string)($cur['district'] ?? '')));   // a Distributor: the orders of its area
         if (!$mine || !ordInZones($me, $cur['zone'])) $cur = false;
     }
     if (!$cur) { $pdo->rollBack(); ordFail(404, 'Order not found.'); }
@@ -2267,7 +2300,7 @@ function ordOutletLookup(PDO $pdo, array $me): void {
     if ($me['kind'] === 'admin' && !empty($me['ast']) && !in_array((string)$o['state'], $me['ast'], true)) ordOut(['found' => true, 'allowed' => false, 'state_limit' => true, 'state' => (string)$o['state'], 'zone' => $o['zone']]);   // a super admin made for some states only uses the SAP numbers of those states
     if (!ordInZones($me, $o['zone'])) ordOut(['found' => true, 'allowed' => false, 'zone' => $o['zone'], 'sheet_zone' => ordSheetZoneOfRo((string)$o['ro'], (string)$o['zone'])]);
     if (!ordCoversRo($me, $o['ro'])) ordOut(['found' => true, 'allowed' => false, 'zone' => $o['zone'], 'ro' => $o['ro'], 'sheet_zone' => ordSheetZoneOfRo((string)$o['ro'], (string)$o['zone'])]);
-    if (!ordCoversSa($me, (string)$o['sales_area'])) ordOut(['found' => true, 'allowed' => false, 'zone' => $o['zone'], 'ro' => $o['ro'], 'sales_area' => (string)$o['sales_area']]);
+    if (!ordCoversSa($me, (string)$o['sales_area'], (string)($o['district'] ?? ''))) ordOut(['found' => true, 'allowed' => false, 'zone' => $o['zone'], 'ro' => $o['ro'], 'sales_area' => (string)$o['sales_area']]);
     if (!empty($me['sap_code']) && (string)$o['sap_code'] !== (string)$me['sap_code']) ordOut(['found' => true, 'allowed' => false, 'zone' => $o['zone'], 'ro' => $o['ro'], 'own_only' => $me['sap_code']]);
     ordOut(['found' => true, 'allowed' => true, 'outlet' => [
         'sap_code' => $o['sap_code'], 'zone' => $o['zone'], 'state' => $o['state'], 'ro' => $o['ro'],
@@ -2334,11 +2367,13 @@ function ordSapList(PDO $pdo, array $me): void {
     if ($ro !== '') { $where[] = 'ro = ?'; $params[] = $ro; }
     $dist = trim((string)($_GET['district'] ?? ''));
     if ($dist !== '') { $where[] = 'district = ?'; $params[] = $dist; }
+    $saf = trim((string)($_GET['sales_area'] ?? ''));
+    if ($saf !== '') { $where[] = portalSaEffSql('sales_area', 'district') . ' = ?'; $params[] = ordSaKey($saf); }   // the FY27 sales area a row counts for (Mandsaur = its districts, not all of Ratlam)
     $q = trim((string)($_GET['q'] ?? ''));
     if ($q !== '') {
         $like = '%' . addcslashes(mb_substr($q, 0, 60), '%_\\') . '%';
-        $where[] = '(sap_code LIKE ? OR outlet_name LIKE ? OR district LIKE ? OR sales_area LIKE ? OR address LIKE ? OR gstin LIKE ? OR phone LIKE ?)';
-        for ($i = 0; $i < 7; $i++) $params[] = $like;
+        $where[] = '(sap_code LIKE ? OR outlet_name LIKE ? OR district LIKE ? OR sales_area LIKE ? OR ' . portalSaEffSql('sales_area', 'district') . ' LIKE ? OR address LIKE ? OR gstin LIKE ? OR phone LIKE ?)';
+        for ($i = 0; $i < 8; $i++) $params[] = $like;
     }
     $w = implode(' AND ', $where);
     $st = $pdo->prepare("SELECT COUNT(*) FROM `" . ORD_T_OUT . "` WHERE $w");
@@ -2349,6 +2384,8 @@ function ordSapList(PDO $pdo, array $me): void {
     $st = $pdo->prepare("SELECT " . ORD_SAP_COLS . " FROM `" . ORD_T_OUT . "` WHERE $w ORDER BY sap_code LIMIT " . ORD_SAP_PAGE . " OFFSET " . (($page - 1) * ORD_SAP_PAGE));
     $st->execute($params);
     $rows = $st->fetchAll();
+    foreach ($rows as &$rw) $rw['sa_show'] = portalSaRemap((string)$rw['sales_area'], (string)$rw['district']) ?? (string)$rw['sales_area'];   // the sales area name shown in the list (FY27 name for the remapped districts)
+    unset($rw);
     if (($_GET['pick'] ?? '') === '1') ordOut(['rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages, 'per' => ORD_SAP_PAGE]);   // the picker at the bottom of New Order needs the rows only
 
     // what the filters leave: its states / regions / districts (the cards above the list follow the filters)
@@ -2374,11 +2411,23 @@ function ordSapList(PDO $pdo, array $me): void {
     $st->execute($sp);
     $districts = []; $names = [];
     foreach ($st->fetchAll() as $r) { $districts[$r['ro']][] = $r['district']; $names[strtolower($r['district'])] = 1; }
+    // the sales areas of each region (the FY27 name a row counts for) with their outlet counts, for the Sales area filter
+    $st = $pdo->prepare("SELECT ro, sales_area, district, COUNT(*) c FROM `" . ORD_T_OUT . "` WHERE $scope AND TRIM(COALESCE(sales_area, '')) <> '' GROUP BY ro, sales_area, district");
+    $st->execute($sp);
+    $saMap = [];
+    foreach ($st->fetchAll() as $r) {
+        $nm = portalSaRemap((string)$r['sales_area'], (string)$r['district']) ?? trim((string)$r['sales_area']);
+        $k = ordSaKey($nm);
+        if (!isset($saMap[$r['ro']][$k])) $saMap[$r['ro']][$k] = ['name' => $nm, 'count' => 0];
+        $saMap[$r['ro']][$k]['count'] += (int)$r['c'];
+    }
+    $salesAreas = [];
+    foreach ($saMap as $ro => $m) { ksort($m); $salesAreas[$ro] = array_values($m); }
 
     ordOut([
         'rows' => $rows, 'total' => $total, 'page' => $page, 'pages' => $pages, 'per' => ORD_SAP_PAGE,
         'can_edit' => $acc['edit'], 'found' => $found,
-        'scope' => ['total' => $all, 'regions' => $regions, 'districts' => (object)$districts, 'districts_n' => count($names)],
+        'scope' => ['total' => $all, 'regions' => $regions, 'districts' => (object)$districts, 'districts_n' => count($names), 'sales_areas' => (object)$salesAreas],
         'edit_regions' => $acc['edit'] ? array_values(array_filter(array_map('ordRegionInfo', $acc['regions']))) : [],
     ]);
 }
@@ -2703,7 +2752,7 @@ function ordProfile(PDO $pdo, array $me): void {
           'email' => $info['email'], 'mobile' => $info['mobile']];
     if (!empty($me['outlet'])) {
         $p['outlet'] = ordOutletProfile($pdo, (string)$me['sap_code']);
-        $p['officers'] = $p['outlet'] ? ordOfficersOf(['zone' => $me['zone'], 'ro' => (string)$p['outlet']['ro'], 'sales_area' => (string)$p['outlet']['sales_area']]) : [];
+        $p['officers'] = $p['outlet'] ? ordOfficersOf(['zone' => $me['zone'], 'ro' => (string)$p['outlet']['ro'], 'sales_area' => (string)$p['outlet']['sales_area'], 'district' => (string)($p['outlet']['district'] ?? '')]) : [];
         $p['sap_count'] = 1;
         ordOut(['profile' => $p]);
     }
@@ -2776,7 +2825,7 @@ function ordSuperiors(PDO $pdo, array $me): void {
     $buckets = [];
     $seen = [];
     foreach ($ros ?: [""] as $r) {
-        foreach (ordOfficersOf(['zone' => $zone, 'ro' => $r, 'sales_area' => $areas[0] ?? ""], true) as $x) {
+        foreach (ordOfficersOf(['zone' => $zone, 'ro' => $r, 'sales_area' => $areas[0] ?? "", 'district' => (string)($profile['district'] ?? '')], true) as $x) {
             if (isset($seen[$x['_u']])) continue;
             $seen[$x['_u']] = 1;
             $org = $x['org']; $regional = $x['level'] === 'regional';
@@ -2831,7 +2880,7 @@ function ordOutletProfile(PDO $pdo, string $sap): ?array {
     $parts = array_values(array_filter([$ad, $di, trim((string)$o['state'])], fn($x) => $x !== ''));
     $addr = implode(', ', $parts) . (trim((string)$o['pincode']) !== '' ? ' - ' . trim((string)$o['pincode']) : '');
     return ['sap' => $o['sap_code'], 'name' => $o['outlet_name'], 'address' => $addr, 'phone' => (string)$o['phone'], 'gstin' => (string)$o['gstin'],
-            'zone' => $o['sheet_zone'], 'ro' => $o['ro'], 'sales_area' => $o['sales_area']];
+            'zone' => $o['sheet_zone'], 'ro' => $o['ro'], 'sales_area' => $o['sales_area'], 'district' => $o['district']];
 }
 
 /** The Zone Officers and Regional Officers (Rohan Energy and HPCL) who have access to an outlet with this zone / ro / sales_area. Names and contact only. */
@@ -2846,8 +2895,8 @@ function ordOfficersOf(array $o, bool $withUser = false): array {
         if ($eff && !in_array($o['ro'], $eff, true)) continue;
         $regional = ($u['level'] ?? '') === 'regional';
         if ($regional) {
-            $sas = array_map('ordSaKey', portalSaWith(array_map('strval', (array)($u['sales_areas'] ?? []))));
-            if (!$sas || !in_array(ordSaKey((string)$o['sales_area']), $sas, true)) continue;
+            $sas = array_map('ordSaKey', array_map('strval', (array)($u['sales_areas'] ?? [])));
+            if (!$sas || !in_array(portalSaEff((string)$o['sales_area'], (string)($o['district'] ?? '')), $sas, true)) continue;
         }
         $out[] = ['name' => (string)($u['label'] ?? $n), 'org' => $u['org'], 'org_name' => $u['org'] === 'hpcl' ? 'HPCL' : 'Rohan Energy', 'level' => $regional ? 'regional' : 'zone',
                   'level_name' => $regional ? 'Regional Officer (RO)' : 'Zone Officer', 'area' => $regional ? implode(', ', array_map('strval', (array)($u['sales_areas'] ?? []))) : ($eff ? implode(', ', $eff) : 'Whole zone'),
@@ -2870,7 +2919,7 @@ function ordOutletOfficers(PDO $pdo, array $me): void {
         $st->execute(array_merge([$code], $sp));
         if (!$st->fetchColumn()) ordFail(404, 'This SAP number was not found in your area.');
     }
-    $st = $pdo->prepare("SELECT zone, ro, sales_area FROM `" . ORD_T_OUT . "` WHERE sap_code = ?");
+    $st = $pdo->prepare("SELECT zone, ro, sales_area, district FROM `" . ORD_T_OUT . "` WHERE sap_code = ?");
     $st->execute([$code]);
     $o = $st->fetch();
     if (!$o) ordFail(404, 'This SAP number was not found.');
@@ -3004,8 +3053,10 @@ function ordRoReportXlsx(PDO $pdo, array $me): void {
     exit;
 }
 function ordRoReportData(PDO $pdo, array $me): array {
-    if ($me['kind'] !== 'admin' && $me['level'] !== 'zone') ordFail(403, 'The Regional Officer report is for Zone Officers and the Super Admin.');
+    $isDist = !empty($me['dist']);   // a Distributor reads the report of the officers working in its area, for its area
+    if ($me['kind'] !== 'admin' && !$isDist && $me['level'] !== 'zone') ordFail(403, 'The Regional Officer report is for Zone Officers and the Super Admin.');
     $users = usersLoad();
+    $dSas = $isDist ? array_map('ordSaKey', array_map('strval', $me['sales_areas'])) : [];
     $date = function (string $k): string {
         $v = (string)($_GET[$k] ?? '');
         return preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $v, $m) && checkdate((int)$m[2], (int)$m[3], (int)$m[1]) ? $v : '';
@@ -3015,16 +3066,23 @@ function ordRoReportData(PDO $pdo, array $me): array {
     $zoUsers = [];   // Zone Officers (username => data) that have a group in this report
     foreach ($users as $n => $u) {
         if (($u['role'] ?? '') !== 'zone' || !in_array($u['org'] ?? '', ['rohan', 'hpcl'], true) || ($u['level'] ?? '') === 'regional') continue;
-        if ($me['kind'] === 'admin' && !empty($me['hsuper']) && !empty($me['ros'])) {   // an HPCL super admin made for some zones: the officers working in them
+        if ($isDist || ($me['kind'] === 'admin' && !empty($me['hsuper']) && !empty($me['ros']))) {   // an HPCL super admin made for some zones (or a Distributor): the officers working in them
             $theirs = array_map('strval', (array)($u['ros'] ?? []));
             if (!$theirs) foreach (ordUserZones($u) as $zn) foreach (ordZoneRos($zn) as $r) $theirs[] = $r;
             if (!array_intersect($theirs, $me['ros'])) continue;
         }
-        if (($me['kind'] === 'admin' && (empty($me['hsuper']) || ($u['org'] ?? '') === 'hpcl')) || (string)$n === $me['username']) $zoUsers[(string)$n] = $u;
+        if ($isDist || ($me['kind'] === 'admin' && (empty($me['hsuper']) || ($u['org'] ?? '') === 'hpcl')) || (string)$n === $me['username']) $zoUsers[(string)$n] = $u;
     }
     $roUsers = [];   // Regional Officers (username => data) under those Zone Officers
     foreach ($users as $n => $u) {
-        if (($u['level'] ?? '') === 'regional' && isset($zoUsers[(string)($u['created_by'] ?? '')])) $roUsers[(string)$n] = $u;
+        if (($u['level'] ?? '') === 'regional' && isset($zoUsers[(string)($u['created_by'] ?? '')])) {
+            if ($isDist) {   // only the Regional Officers whose region and sales areas touch the Distributor's area
+                $uros = array_map('strval', (array)($u['ros'] ?? []));
+                $usas = array_map('ordSaKey', array_map('strval', (array)($u['sales_areas'] ?? [])));
+                if (($uros && !array_intersect($uros, $me['ros'])) || ($usas && !array_intersect($usas, $dSas))) continue;
+            }
+            $roUsers[(string)$n] = $u;
+        }
     }
     $names = array_merge(array_keys($zoUsers), array_keys($roUsers));
 
@@ -3038,13 +3096,13 @@ function ordRoReportData(PDO $pdo, array $me): array {
         $zu = $zoUsers[(string)($ru['created_by'] ?? '')] ?? null;
         if (!$zu || ($zu['org'] ?? '') !== 'hpcl') continue;
         $up = fn($a) => array_values(array_filter(array_map(fn($x) => mb_strtoupper(trim((string)$x)), (array)$a), fn($x) => $x !== ''));
-        $terr[(string)$rn] = ['zone' => (string)($ru['filter']['zone'] ?? $zu['filter']['zone'] ?? ''), 'ros' => $up($ru['ros'] ?? []), 'sas' => array_map('ordSaKey', portalSaWith((array)($ru['sales_areas'] ?? [])))];
+        $terr[(string)$rn] = ['zone' => (string)($ru['filter']['zone'] ?? $zu['filter']['zone'] ?? ''), 'ros' => $up($ru['ros'] ?? []), 'sas' => array_map('ordSaKey', array_map('strval', (array)($ru['sales_areas'] ?? [])))];
     }
     $agg = [];   // username => sales area (comparable form) => [region, bucket => n, vol, ...]
     $idsBy = []; // Regional Officer username => [order id => bucket]
     if ($names) {
         $ph = implode(',', array_fill(0, count($names), '?'));
-        $sql = "SELECT id, created_by, decided_by, zone, ro, sales_area, doc_type, status, delivery_stage, total_vol, order_date, submitted_at
+        $sql = "SELECT id, created_by, decided_by, zone, ro, sales_area, district, doc_type, status, delivery_stage, total_vol, order_date, submitted_at
                 FROM `" . ORD_T . "` WHERE status <> 'draft' AND created_by <> ? AND (created_by IN ($ph) OR decided_by IN ($ph)";
         $p = array_merge([ORD_HIST_USER], $names, $names);
         if ($terr) {
@@ -3053,13 +3111,15 @@ function ordRoReportData(PDO $pdo, array $me): array {
             $p = array_merge($p, $zs);
         }
         $sql .= ')';
+        if ($isDist) { [$rs, $rp] = ordRoSql($me['ros'], 'ro'); [$ds, $dp] = ordSaSql($me['sales_areas'], 'sales_area'); $sql .= $rs . $ds; $p = array_merge($p, $rp, $dp); }
         if ($from !== '') { $sql .= ' AND order_date >= ?'; $p[] = $from; }
         if ($to !== '')   { $sql .= ' AND order_date <= ?'; $p[] = $to; }
         $st = $pdo->prepare($sql);
         $st->execute($p);
         foreach ($st->fetchAll() as $r) {
             $b = $r['status'] === 'pending' ? 'pending' : ($r['status'] === 'rejected' ? 'rejected' : ($r['delivery_stage'] === 'delivered' ? 'completed' : 'transit'));
-            $dk = ordSaKey((string)$r['sales_area']);
+            $dk = portalSaEff((string)$r['sales_area'], (string)$r['district']);   // the sales area it counts for (ORD_SA_REMAP)
+            $saName = portalSaRemap((string)$r['sales_area'], (string)$r['district']) ?? (string)$r['sales_area'];
             $rk = mb_strtoupper(trim((string)$r['ro']));
             $owners = [];
             if (in_array((string)$r['created_by'], $names, true)) $owners[(string)$r['created_by']] = true;
@@ -3070,7 +3130,7 @@ function ordRoReportData(PDO $pdo, array $me): array {
             foreach (array_keys($owners) as $who) {
                 if (isset($roUsers[$who])) $idsBy[$who][(int)$r['id']] = $b;   // the full detail of every order is listed under each Regional Officer
                 $row = &$agg[$who][$dk];
-                if (!isset($row)) $row = ['sales_area' => (string)$r['sales_area'], 'ro' => (string)$r['ro'], 'pending' => 0, 'transit' => 0, 'completed' => 0, 'rejected' => 0, 'litres' => 0, 'completed_litres' => 0, 'last' => '', 'oldest' => ''];
+                if (!isset($row)) $row = ['sales_area' => $saName, 'ro' => (string)$r['ro'], 'pending' => 0, 'transit' => 0, 'completed' => 0, 'rejected' => 0, 'litres' => 0, 'completed_litres' => 0, 'last' => '', 'oldest' => ''];
                 $row[$b]++;
                 $row['litres'] += (int)$r['total_vol'];
                 if ($b === 'completed') $row['completed_litres'] += (int)$r['total_vol'];
@@ -3108,7 +3168,7 @@ function ordRoReportData(PDO $pdo, array $me): array {
         $officers = [];
         foreach ($roUsers as $rn => $ru) {
             if (($ru['created_by'] ?? '') !== $zn) continue;
-            $assigned = array_values(array_filter(array_map('strval', (array)($ru['sales_areas'] ?? [])), fn($d) => trim($d) !== ''));
+            $assigned = array_values(array_filter(array_map('strval', (array)($ru['sales_areas'] ?? [])), fn($d) => trim($d) !== '' && (!$isDist || in_array(ordSaKey($d), $dSas, true))));
             $dist = $saRows($rn, $assigned);
             $region = (string)(((array)($ru['ros'] ?? []))[0] ?? '');
             if ($region === '') foreach ($dist as $d) if ($d['ro'] !== '') { $region = $d['ro']; break; }
@@ -3123,6 +3183,7 @@ function ordRoReportData(PDO $pdo, array $me): array {
         }
         usort($officers, fn($a, $b) => $b['totals']['total'] <=> $a['totals']['total'] ?: strcasecmp($a['label'], $b['label']));
         $own = $sum($agg[$zn] ?? []);
+        if ($isDist && !$officers && !$own['total']) continue;   // a Distributor sees only the officers who work in its area
         $all = $sum(array_map(fn($o) => $o['totals'], $officers));
         $sheetZs = array_values(array_filter(array_map('strval', (array)($zu['sheet_zones'] ?? [])), fn($x) => $x !== '')) ?: ((string)($zu['sheet_zone'] ?? '') !== '' ? [(string)$zu['sheet_zone']] : []);
         $groups[] = ['username' => $zn, 'label' => (string)($zu['label'] ?? $zn), 'org' => (string)$zu['org'], 'zone' => (string)(ordUserZones($zu)[0] ?? ''), 'zones' => ordUserZones($zu),
@@ -3149,8 +3210,11 @@ function ordList(PDO $pdo, array $me): void {
     }
     // only the orders waiting for this user's decision (the "Pending Approvals" tab): Rohan's orders for HPCL and for the Rohan officers of the area / the Rohan super admin, HPCL's orders for the Rohan super admin
     if (!empty($_GET['awaiting'])) {
+        if (!empty($me['dist'])) $where[] = "o.status = 'pending'";   // a Distributor decides nothing: its Pending Approvals page just lists the pending orders of its area
+        else {
         [$wc, $wp] = ordAwaitCond($me);   // the people named for each order (see ordAwaitCond)
         $where[] = "($wc)"; foreach ($wp as $x) $params[] = $x;
+        }
     }
     $month = $_GET['month'] ?? '';
     if ($month !== '') {
@@ -3425,7 +3489,11 @@ function ordQuote(PDO $pdo, array $me, array $body): void {
     $min = ordMinOrder($pdo);
     $stock = array_column(ordStock($pdo, $id), 'ea', 'item');
     $dlp = [];   // the rate everybody sees: per EA incl. GST (the DLP), as the web shows it
-    foreach (ordPrices($pdo) as $p) $dlp[$p['item']] = $p['rate'] ? round((float)$p['rate'] * (1 + (float)$p['gst'] / 100), 2) : null;
+    $listP = [];
+    foreach (ordPrices($pdo) as $p) { $dlp[$p['item']] = $p['rate'] ? round((float)$p['rate'] * (1 + (float)$p['gst'] / 100), 2) : null; $listP[$p['item']] = ['rate' => (float)$p['rate'], 'gst' => (float)$p['gst']]; }
+    // Mobile app: a user who may change the Rate / GST % and the FOC while placing (meta.rate_foc) can send foc / final / gst on a line; the figures and what Save sends come back
+    $rf = ordMayRateFoc($pdo, $me) && ($adminOwn || $me['kind'] !== 'admin' || $isHp);
+    if ($rf) { $vme['ratesOpt'] = true; $vme['focOpt'] = true; }
     $raw = $body['items'] ?? [];
     if (!is_array($raw)) $raw = [];
     $lines = []; $seen = []; $tot = ['paid' => 0, 'foc' => 0, 'ea' => 0, 'vol' => 0, 'amount' => 0.0];
@@ -3435,7 +3503,8 @@ function ordQuote(PDO $pdo, array $me, array $body): void {
         $per = ordPerCarton($name);
         $L = ['item' => $name, 'unit' => $per > 1 ? 'cartons' : 'EA', 'per_carton' => $per, 'litres_per_ea' => ordPackLitres($name), 'qty' => null,
               'paid' => 0, 'foc' => 0, 'ea' => 0, 'vol' => 0, 'dlp' => $dlp[$name] ?? null, 'amount' => null,
-              'min' => $per > 1 ? (int)$min['ctn'] : (int)$min['ea'], 'available' => $stock[$name] ?? null, 'error' => null, 'min_error' => null];
+              'min' => $per > 1 ? (int)$min['ctn'] : (int)$min['ea'], 'available' => $stock[$name] ?? null, 'error' => null, 'min_error' => null,
+              'foc_editable' => $rf && $per === 1 && ordHasFoc($name), 'manual_foc' => false, 'final' => null, 'gst' => null, 'save' => []];
         $q = is_array($it) ? ($it['qty'] ?? null) : null;
         // a saved line (a draft opened again) comes as EA: shown in the product's unit (cartons for the 5 L)
         if ($q === null && is_array($it) && isset($it['ea']) && is_numeric($it['ea']) && (int)$it['ea'] % $per === 0) $q = intdiv((int)$it['ea'], $per);
@@ -3449,12 +3518,39 @@ function ordQuote(PDO $pdo, array $me, array $body): void {
             $L['qty'] = (int)$q;
             $paid = (int)$q * $per;   // EA (cans) ordered and billed: the 5 L is typed in cartons
             $foc = ordFocFor($rules, $name, $paid);
+            if ($L['foc_editable'] && is_array($it) && isset($it['foc']) && trim((string)$it['foc']) !== '') {   // typed: this order only, the FOC list is not touched
+                $foc = min(ORD_MAX_EA, (int)preg_replace('/\D+/', '', (string)$it['foc']));
+                $L['manual_foc'] = true; $L['save']['foc'] = (string)$foc;
+            }
             $ea = $paid + $foc;
             $avail = $stock[$name] ?? null;
             if ($ea > ORD_MAX_EA) $L['error'] = 'Quantity with FOC is too large (at most ' . number_format(ORD_MAX_EA) . ' EA).';
             elseif ($avail !== null && $ea > $avail) $L['error'] = 'Only ' . number_format($avail) . ' EA of this product is available' . ($foc > 0 ? ' (' . number_format($paid) . ' ordered + ' . number_format($foc) . ' FOC).' : '.');
             $L['paid'] = $paid; $L['foc'] = $foc; $L['ea'] = $ea; $L['vol'] = $ea * ordPackLitres($name);
             $L['amount'] = $L['dlp'] !== null ? round($paid * $L['dlp'], 2) : null;   // the billed EA x the DLP; the FOC EA are free
+            if ($rf && is_array($it)) {
+                $lp = $listP[$name] ?? ['rate' => 0.0, 'gst' => 18.0];
+                $ft = isset($it['final']) ? trim((string)$it['final']) : '';
+                $gt = isset($it['gst']) ? trim((string)$it['gst']) : '';
+                $gl = $lp['rate'] > 0 ? $lp['gst'] : 18.0;
+                $g = $gl;
+                if ($gt !== '') {
+                    if (!is_numeric($gt) || (float)$gt < 0 || (float)$gt > 100) { if ($L['error'] === null) $L['error'] = 'Enter a GST % between 0 and 100.'; }
+                    else $g = (float)$gt;
+                }
+                $L['gst'] = rtrim(rtrim(number_format($g, 2, '.', ''), '0'), '.');
+                $rate = null;
+                if ($ft !== '') {
+                    if (!is_numeric($ft) || (float)$ft <= 0 || (float)$ft > ORD_MAX_RATE) { if ($L['error'] === null) $L['error'] = 'Enter a final rate between 0.01 and ' . number_format(ORD_MAX_RATE) . '.'; }
+                    else { $rate = round((float)$ft / (1 + $g / 100), 4); $L['final'] = $ft; }   // rate4 of the web: the DLP typed / (1 + GST %)
+                } elseif (isset($it['rate']) && is_numeric($it['rate']) && (float)$it['rate'] > 0) $rate = round((float)$it['rate'], 4);   // a saved draft opened again: its rate (before GST) as saved
+                elseif ($gt !== '' && abs($g - $gl) > 1e-9 && $lp['rate'] > 0) $rate = $lp['rate'];   // only the GST % changed: the list rate stays
+                if ($rate !== null && $L['error'] === null) {
+                    $dl = round($rate * (1 + $g / 100) * 100) / 100;
+                    $L['dlp'] = $dl; $L['amount'] = round($paid * $dl, 2);
+                    if (!($lp['rate'] > 0 && abs($rate - $lp['rate']) < 1e-9 && abs($g - $lp['gst']) < 1e-9)) { $L['save']['rate'] = $rate; $L['save']['gst'] = $g; }   // a line left on the price list sends nothing
+                }
+            }
             $need = ordLineMin($name, $min);
             if ($need > 0 && $paid < $need) $L['min_error'] = 'Minimum ' . number_format($L['min']) . ' ' . $L['unit'] . ' for each item' . ($per > 1 ? ' (' . number_format($need) . ' cans)' : '') . '.';
             if ($L['error'] === null) {
@@ -3475,7 +3571,7 @@ function ordQuote(PDO $pdo, array $me, array $body): void {
     if (!$lines) $submitErr['items'] = 'Add at least one item before submitting.';
     elseif ($lineErr) $submitErr['items'] = 'Fix the highlighted items.';
     if (!$submitErr) {
-        $send = array_map(fn($l) => ['item' => $l['item'], 'ea' => $l['paid']], $lines);
+        $send = array_map(fn($l) => ['item' => $l['item'], 'ea' => $l['paid']] + $l['save'], $lines);
         [, $se] = ordCheck($pdo, ['date' => $date, 'sap_code' => $sap, 'id' => $id, 'items' => $send], $vme, true);   // minimum per item, prices, an approving super admin (HPCL)
         $submitErr = $se;
         if (!$submitErr && !$isHp && !ordHasApprover((string)$outlet['zone'], [(string)$outlet['ro']], [(string)$outlet['sales_area']])) {
@@ -3487,7 +3583,7 @@ function ordQuote(PDO $pdo, array $me, array $body): void {
         'date' => $date, 'date_editable' => $adminOwn, 'date_error' => $dateErr,
         'sap_fixed' => !empty($me['outlet']),
         'outlet' => $outlet, 'sap_error' => $sapErr,
-        'lines' => $lines, 'totals' => $tot,
+        'lines' => array_map(fn($l) => $l['save'] ? $l : array_merge($l, ['save' => (object)[]]), $lines), 'totals' => $tot, 'rate_foc' => $rf,
         'submit_errors' => (object)$submitErr, 'can_submit' => !$submitErr,
         'approvers_text' => ordApproverText(ordPlacerRole($me), $isHp ? 'invoice' : 'so'),
         'final_on_submit' => $isHp,   // HPCL: a submitted order can no longer be edited (only corrected if it is rejected)
@@ -3868,6 +3964,7 @@ function ordRetWho(array $me): array {
     return [$org, $level];
 }
 function ordRetMayDecide(PDO $pdo, array $me): bool {
+    if (!empty($me['dist'])) return false;   // a Distributor only reads the Returns page
     [$org, $level] = ordRetWho($me);
     return !empty(ordPerms($pdo)["ret_{$org}_{$level}"]);
 }

@@ -167,7 +167,7 @@ switch ($action) {
             try { $dist = distFindId(ouDb(), (int)($_SESSION['hpcl_user']['dist_id'] ?? 0)); } catch (Throwable $e) { error_log('auth.php distributor check: ' . $e->getMessage()); }
             if (!$dist) { session_destroy(); echo json_encode(['ok' => false]); break; }
             $_SESSION['hpcl_user'] = distSession($dist);
-            echo json_encode(['ok' => true, 'user' => $_SESSION['hpcl_user'], 'csrf' => $_SESSION['csrf_token'], 'pages' => [], 'must_change_password' => false]);
+            echo json_encode(['ok' => true, 'user' => $_SESSION['hpcl_user'], 'csrf' => $_SESSION['csrf_token'], 'pages' => appPages($_SESSION['hpcl_user']), 'must_change_password' => false]);   // pages: for the mobile app (the web builds a Distributor's menu itself)
             break;
         }
         if (!empty($_SESSION['hpcl_user']) && ouSessionIsOutlet()) {
@@ -1234,13 +1234,13 @@ function regionSalesAreas(array $ros): array {
 /** region => [sales area => ['n' => SAP numbers listed under that sales area, 'd' => up to 3 of its districts]], so the officer form shows what an SA really holds (0 = the officer would see nothing). */
 function regionSaInfo(array $ros): array {
     $out = [];
-    foreach ($ros as $r) foreach (ORD_RO_SA[$r] ?? [] as $sa) $out[$r][$sa] = ['n' => 0, 'd' => [], 'a' => array_values(array_diff(portalSaWith([$sa]), [$sa]))];
+    foreach ($ros as $r) foreach (ORD_RO_SA[$r] ?? [] as $sa) $out[$r][$sa] = ['n' => 0, 'd' => []];
     if (!$ros) return $out;
     try {
         $st = ouDb()->prepare("SELECT ro, sales_area, district, COUNT(*) c FROM portal_outlets WHERE ro IN (" . implode(',', array_fill(0, count($ros), '?')) . ") GROUP BY ro, sales_area, district ORDER BY c DESC");
         $st->execute(array_values($ros));
         foreach ($st->fetchAll() as $x) {
-            foreach (ORD_RO_SA[$x['ro']] ?? [] as $sa) if (in_array(saKey((string)$x['sales_area']), array_map('saKey', portalSaWith([$sa])), true)) {
+            foreach (ORD_RO_SA[$x['ro']] ?? [] as $sa) if (portalSaEff((string)$x['sales_area'], (string)$x['district']) === saKey($sa)) {   // the sales area the row counts for (ORD_SA_REMAP)
                 $out[$x['ro']][$sa]['n'] += (int)$x['c'];
                 if (count($out[$x['ro']][$sa]['d']) < 3 && !in_array((string)$x['district'], $out[$x['ro']][$sa]['d'], true)) $out[$x['ro']][$sa]['d'][] = (string)$x['district'];
             }

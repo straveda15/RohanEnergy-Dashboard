@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../../core/widgets/ui.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/util/format.dart';
@@ -175,19 +177,11 @@ class _NewOrderPageState extends ConsumerState<NewOrderPage> {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
         _DraftsSection(username: user, editingId: s.orderId),
-        if (s.meta!.appCaps.setPrices || (s.meta!.appCaps.bulk && s.isNew))
+        // (the web's "₹ Set prices & GST %" button is gone: the price is the DLP on the FOC page, or typed on the line by who may)
+        if (s.meta!.appCaps.bulk && s.isNew)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Wrap(spacing: 8, runSpacing: 8, children: [
-              if (s.meta!.appCaps.setPrices)
-                OutlinedButton(
-                  key: const Key('open-prices'),
-                  onPressed: () async {
-                    await context.push('/prices');
-                    _c.refreshMeta();
-                  },
-                  child: const Text('₹ Set prices & GST %'),
-                ),
               if (s.meta!.appCaps.bulk && s.isNew)
                 FilledButton.tonal(key: const Key('open-bulk'), onPressed: () => context.push('/bulk'), child: const Text('⬆ Bulk order (Excel)')),
             ]),
@@ -211,21 +205,19 @@ class _NewOrderPageState extends ConsumerState<NewOrderPage> {
             ),
           ),
         if (q != null && q.approversText.isNotEmpty)
-          _Note(
-            color: const Color(0xFFF3F4F6),
-            child: Text(
-              isHp
-                  ? 'Save the order as a draft and submit it when it is ready. Once submitted it goes to ${q.approversText} — any one of them decides it.'
-                  : 'This order will be sent for approval to ${q.approversText} (the zone follows from the SAP code) — any one of them decides it. You can edit it until it is decided.',
-            ),
+          InfoNote(
+            isHp
+                ? 'Save the order as a draft and submit it when it is ready. Once submitted it goes to ${q.approversText} — any one of them decides it.'
+                : 'This order will be sent for approval to ${q.approversText} (the zone follows from the SAP code) — any one of them decides it. You can edit it until it is decided.',
+            margin: const EdgeInsets.only(top: 8),
           ),
         if (noPrice.isNotEmpty)
           _Note(
             color: const Color(0xFFFEF3C7),
             child: Text(
               isHp
-                  ? 'The price and GST % of ${noPrice.join(', ')} have not been set yet, so an order containing it cannot be placed.${s.meta!.appCaps.setPrices ? ' Use ₹ Set prices & GST % to set them.' : ' Please contact Rohan Energy.'}'
-                  : 'Price and GST % are mandatory but not set for ${noPrice.join(', ')}. Use ₹ Set prices & GST % above — orders cannot be submitted to HPCL until they are set (drafts can still be saved).',
+                  ? 'The price and GST % of ${noPrice.join(', ')} have not been set yet, so an order containing it cannot be placed. Please contact Rohan Energy.'
+                  : 'Price and GST % are mandatory but not set for ${noPrice.join(', ')}. Set them on the FOC page (the DLP incl. GST is the price) — orders cannot be submitted to HPCL until they are set (drafts can still be saved).',
             ),
           ),
 
@@ -301,7 +293,11 @@ class _NewOrderPageState extends ConsumerState<NewOrderPage> {
                   error: err['item_$k'],
                   showErrors: s.showErrors,
                   stockEnabled: s.meta!.stockEnabled,
+                  rateFoc: s.meta!.rateFoc,
                   onQty: (v) => _c.setQty(s.lines[k].key, v),
+                  onFoc: (v) => _c.setFoc(s.lines[k].key, v),
+                  onFinal: (v) => _c.setFinal(s.lines[k].key, v),
+                  onGst: (v) => _c.setGst(s.lines[k].key, v),
                   onRemove: () => _c.removeLine(s.lines[k].key),
                 ),
               if (s.lines.length < s.meta!.products.length)
@@ -566,7 +562,11 @@ class _LineCard extends StatelessWidget {
     required this.error,
     required this.showErrors,
     required this.stockEnabled,
+    required this.rateFoc,
     required this.onQty,
+    required this.onFoc,
+    required this.onFinal,
+    required this.onGst,
     required this.onRemove,
   });
   final FormLine line;
@@ -574,8 +574,8 @@ class _LineCard extends StatelessWidget {
   final QuoteLine? quote;
   final TextEditingController controller;
   final String? error;
-  final bool showErrors, stockEnabled;
-  final ValueChanged<String> onQty;
+  final bool showErrors, stockEnabled, rateFoc;
+  final ValueChanged<String> onQty, onFoc, onFinal, onGst;
   final VoidCallback onRemove;
 
   @override
@@ -632,6 +632,25 @@ class _LineCard extends StatelessWidget {
                 ),
               ),
             ),
+            // Rate / FOC while placing (meta.rate_foc): blank = the FOC list and the price list; the server works out the figures
+            if (q != null && (q.focEditable || (rateFoc && q.dlp != null))) ...[
+              const SizedBox(height: 10),
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (q.focEditable)
+                    Expanded(
+                      child: _RfField(key: Key('foc-in-${line.item}'), label: 'FOC (EA)', hint: q.manualFoc ? null : '${q.foc}', initial: line.focText ?? '', digits: true, onChanged: onFoc),
+                    ),
+                  if (q.focEditable) const SizedBox(width: 8),
+                  Expanded(
+                    child: _RfField(key: Key('final-in-${line.item}'), label: 'Final rate (incl. GST)', hint: q.finalRate == null && q.dlp != null ? q.dlp!.toStringAsFixed(2) : null, initial: line.finalText ?? '', onChanged: onFinal),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(width: 78, child: _RfField(key: Key('gst-in-${line.item}'), label: 'GST %', hint: q.gst, initial: line.gstText ?? '', onChanged: onGst)),
+                ]),
+              ),
+            ],
             if (q != null && q.paid > 0) ...[
               const SizedBox(height: 8),
               if (cartons) Text('= ${fmtN(q.paid)} cans', style: hint),
@@ -663,6 +682,34 @@ class _LineCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A small typed box of a line (FOC, final rate, GST %): shows what the server uses (the FOC list / price list) as the hint while it is empty.
+class _RfField extends StatefulWidget {
+  const _RfField({super.key, required this.label, required this.initial, required this.onChanged, this.hint, this.digits = false});
+  final String label, initial;
+  final String? hint;
+  final bool digits;
+  final ValueChanged<String> onChanged;
+  @override
+  State<_RfField> createState() => _RfFieldState();
+}
+
+class _RfFieldState extends State<_RfField> {
+  late final c = TextEditingController(text: widget.initial);
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: c,
+        keyboardType: widget.digits ? TextInputType.number : const TextInputType.numberWithOptions(decimal: true),
+        onChanged: widget.onChanged,
+        decoration: InputDecoration(labelText: widget.label, hintText: widget.hint, isDense: true, border: const OutlineInputBorder()),
+      );
 }
 
 class _TotalsCard extends StatelessWidget {
@@ -747,11 +794,11 @@ class _DraftsSection extends ConsumerWidget {
     final c = ref.read(newOrderProvider.notifier);
     final repo = ref.read(ordersRepositoryProvider);
 
-    Future<void> act(Future<void> Function() f, String done) async {
+    Future<void> act(Future<Object?> Function() f, String Function(Object?) done) async {
       final m = ScaffoldMessenger.of(context);
       try {
-        await f();
-        m.showSnackBar(SnackBar(content: Text(done)));
+        final r = await f();
+        m.showSnackBar(SnackBar(content: Text(done(r))));
       } catch (e) {
         m.showSnackBar(SnackBar(content: Text(ErrorView.messageOf(e))));
       }
@@ -781,7 +828,7 @@ class _DraftsSection extends ConsumerWidget {
                   } else if (v == 'submit') {
                     await act(
                       () => repo.submit(o.id),
-                      'Order ${o.ref} submitted for approval',
+                      (r) => r is SaveResult ? submittedText(r.order, r.order2) : 'Order ${o.ref} submitted for approval',
                     );
                   } else if (v == 'delete') {
                     final ok = await showDialog<bool>(
@@ -807,7 +854,7 @@ class _DraftsSection extends ConsumerWidget {
                     if (ok == true) {
                       await act(
                         () => repo.delete(o.id),
-                        'Draft ${o.ref} deleted',
+                        (_) => 'Draft ${o.ref} deleted',
                       );
                       if (o.id == editingId) await c.reset();
                     }
@@ -840,9 +887,7 @@ class _SavedDialog extends StatelessWidget {
     return AlertDialog(
       key: const Key('saved-dialog'),
       title: Text(
-        done.submitted
-            ? 'Order ${o.ref} submitted for approval'
-            : 'Draft ${o.ref} saved',
+        done.submitted ? submittedText(o, done.order2) : 'Draft ${o.ref} saved',
       ),
       content: SingleChildScrollView(
         child: Column(

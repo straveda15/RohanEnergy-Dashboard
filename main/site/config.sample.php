@@ -68,5 +68,8 @@ define('DB_COL_MAP', [
     'tata_pay_date'   => 'COL 21',
 ]);
 
+// Mobile app push notifications: the Firebase service-account key file, kept OUTSIDE public_html. Leave out to send nothing.
+// define('FCM_SERVICE_ACCOUNT', '/home/CPANELUSER/rohan-secrets/firebase-service-account.json');
+
 // Dev only: lets tools/contract_check ask for short-lived app tokens (to test expiry). NEVER set this on staging or production.
 // define('APP_TEST_HOOKS', true);

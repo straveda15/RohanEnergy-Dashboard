@@ -22,9 +22,25 @@ abstract class OrdersMeta with _$OrdersMeta {
     @Default(MetaReturns()) MetaReturns ret,
     /// what the app offers on New Order, by the server's rules (the web's "Set prices" and "Bulk order" buttons)
     @Default(MetaAppCaps()) MetaAppCaps appCaps,
+
+    /// May this user change the FOC page? (Rohan Super Admin / Admin always, Rohan Zone / Regional Officers when Permissions allows; everybody else only views it.)
+    @Default(false) bool focEdit,
+
+    /// May this user change the Rate / GST % and the FOC of each line while placing an order? (Rohan officers always, HPCL by the Permissions switches.)
+    @Default(false) bool rateFoc,
+
+    /// The last change of the FOC scheme ({v, at}): the "FOC scheme has changed" banner.
+    FocAnn? focAnn,
   }) = _OrdersMeta;
 
   factory OrdersMeta.fromJson(Map<String, dynamic> json) => _$OrdersMetaFromJson(json);
+}
+
+@freezed
+abstract class FocAnn with _$FocAnn {
+  const factory FocAnn({@Default(0) int v, @Default('') String at}) = _FocAnn;
+
+  factory FocAnn.fromJson(Map<String, dynamic> json) => _$FocAnnFromJson(json);
 }
 
 @freezed
@@ -79,6 +95,8 @@ abstract class MetaMe with _$MetaMe {
     @Default(<String>[]) List<String> zones,
     @Default(false) bool hsuper,
     @Default('') String sapCode,
+    @Default(<String>[]) List<String> ros, // regions of a Zone Officer made for some regions only
+    @Default(<String>[]) List<String> ast, // the states a Super Admin approves for (empty = every state)
   }) = _MetaMe;
 
   factory MetaMe.fromJson(Map<String, dynamic> json) => _$MetaMeFromJson(json);
@@ -127,6 +145,7 @@ abstract class Quote with _$Quote {
     @Default(false) bool canSubmit,
     @Default('') String approversText,
     @Default(false) bool finalOnSubmit,
+    @Default(false) bool rateFoc, // this user may type the rate / GST % and the FOC of a line
   }) = _Quote;
 
   factory Quote.fromJson(Map<String, dynamic> json) => _$QuoteFromJson(json);
@@ -169,6 +188,13 @@ abstract class QuoteLine with _$QuoteLine {
     int? available,
     String? error,
     String? minError,
+
+    /// Rate / FOC typed on the line (users who may: meta.rate_foc). All worked out by the server.
+    @Default(false) bool focEditable, // the FOC box can be typed in
+    @Default(false) bool manualFoc, // the FOC was typed (not the FOC list's)
+    @JsonKey(name: 'final') String? finalRate, // the final rate (incl. GST) typed
+    String? gst, // the GST % in use (the list's, or typed)
+    @Default(<String, dynamic>{}) Map<String, dynamic> save, // foc / rate / gst: what Save sends on top of item + ea
   }) = _QuoteLine;
 
   factory QuoteLine.fromJson(Map<String, dynamic> json) => _$QuoteLineFromJson(json);
@@ -219,9 +245,15 @@ abstract class Order with _$Order {
     String? updatedAt,
     @Default(false) bool taxInv,
     @Default(false) bool hasReceipt,
+    @Default(false) bool hasPod,
+    @Default(false) bool tataFlow, // Tata goods: Transit -> Proof of Delivery -> Confirm payment -> Payment receipt -> Delivery confirmed
+    @Default(false) bool split, // an older order numbered as two sets of documents (HP DEF + TATA)
     String? voucherNo,
     String? invoiceNo,
+    String? voucherNo2,
+    String? invoiceNo2,
     OrderPay? pay,
+    double? payTotal, // what Confirm payment asks for (the Tax Invoice total), approved orders only; null = no prices
     @Default(false) bool hasInvoiceFile,
     @Default('auto') String invoiceMode,
     Map<String, dynamic>? invoiceEdits, // corrections made to the generated Tax Invoice (null = none)
@@ -249,6 +281,8 @@ abstract class OrderCaps with _$OrderCaps {
     @Default(false) bool decide,
     @Default(false) bool payConfirm,
     @Default(false) bool payReject,
+    @Default(false) bool payProceed, // a short payment: carry on with a reason
+    @Default(false) bool payBalance, // a short payment already proceeded with: the rest can still be entered
     @Default(false) bool uploadReceipt,
     @Default(false) bool uploadPod,
     @Default(false) bool uploadInvoice,
@@ -301,7 +335,19 @@ abstract class OrderReturn with _$OrderReturn {
 
 @freezed
 abstract class OrderPay with _$OrderPay {
-  const factory OrderPay({required String status, @Default('') String utr, @Default('') String reason, @Default('') String by, @Default('') String at}) = _OrderPay;
+  const factory OrderPay({
+    required String status, // confirmed | rejected | short
+    @Default('') String utr,
+    @Default('') String reason,
+    @Default('') String by,
+    @Default('') String at,
+    double? amount, // received so far (all payments added)
+    double? total, // what the order's Tax Invoice comes to
+    @Default(false) bool short, // paid less than the total: the order is marked orange
+    @Default('') String shortReason, // why somebody proceeded with a short payment
+    @Default('') String shortBy,
+    @Default('') String shortAt,
+  }) = _OrderPay;
 
   factory OrderPay.fromJson(Map<String, dynamic> json) => _$OrderPayFromJson(json);
 }
@@ -339,6 +385,7 @@ abstract class OrderItem with _$OrderItem {
     int? paid,
     double? rate,
     double? gst,
+    @Default(false) bool direct, // sold straight to the outlet (HP DEF); false = billed through the HPCL office (TATA)
   }) = _OrderItem;
 
   factory OrderItem.fromJson(Map<String, dynamic> json) => _$OrderItemFromJson(json);

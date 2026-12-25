@@ -21,6 +21,7 @@ require_once __DIR__ . '/outlet-users.php';
 
 const APP_T_TOKENS  = 'portal_app_tokens';
 const APP_T_DEVICES = 'portal_app_devices';
+const APP_T_NOTES   = 'portal_app_notifications';   // the app's bell: what each account was told
 const APP_ACCESS_TTL  = 3600;            // seconds: access token
 const APP_REFRESH_TTL = 30 * 86400;      // seconds: refresh token (sliding: every refresh starts a new 30 days)
 
@@ -75,6 +76,19 @@ function appEnsure(PDO $pdo): void {
         KEY `idx_user` (`user_key`),
         KEY `idx_family` (`family`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS `" . APP_T_NOTES . "` (
+        `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `user_key`   VARCHAR(100) NOT NULL,
+        `is_outlet`  TINYINT(1)   NOT NULL DEFAULT 0,
+        `title`      VARCHAR(150) NOT NULL,
+        `body`       VARCHAR(500) NOT NULL,
+        `type`       VARCHAR(20)  NOT NULL,
+        `ref_id`     INT          NOT NULL DEFAULT 0,
+        `created_at` DATETIME     NOT NULL,
+        `read_at`    DATETIME     NULL,
+        KEY `idx_user` (`user_key`, `is_outlet`, `id`),
+        KEY `idx_created` (`created_at`)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $done = true;
 }
 
@@ -104,6 +118,13 @@ function appFail(int $code, string $msg, string $reason = ''): void {
  * account no longer exists / cannot sign in. $isOutlet: the "SAP No." login (portal_outlet_users) instead of users.php.
  */
 function appAccount(string $userKey, bool $isOutlet): ?array {
+    if (!$isOutlet && strncmp($userKey, 'dist:', 5) === 0) {   // a Distributor (own table portal_distributors; its user key is "dist:<username>")
+        require_once __DIR__ . '/regions.php';
+        require_once __DIR__ . '/distributor.php';
+        $d = distFind(ouDb(), substr($userKey, 5));
+        if (!$d || !(int)$d['active']) return null;
+        return [distSession($d), hash('sha256', (string)$d['pass'])];
+    }
     if ($isOutlet) {
         $row = ouFind(ouDb(), $userKey);
         if (!$row) return null;
@@ -126,6 +147,7 @@ function appAccount(string $userKey, bool $isOutlet): ?array {
         'ros'          => $u['ros'] ?? [],
         'level'        => $level,
         'sales_areas'  => $u['sales_areas'] ?? [],
+        'nodelete'     => isAdminNoDelete($u),   // the "Admin" account type: a Super Admin who cannot delete
     ];
     return [$sess, hash('sha256', (string)($u['pass'] ?? ''))];
 }
@@ -172,12 +194,19 @@ function appPages(array $u): array {
     $L = ['dashboard' => 'Dashboard', 'rawdata' => 'Raw Data', 'mis' => 'MIS', 'entry' => 'Data Entry', 'admin' => 'Admin',
           'neworder' => 'New Order', 'myorders' => 'My Orders', 'approvals' => 'Pending Approvals', 'allorders' => 'All Orders', 'returns' => 'Returns',
           'inventory' => 'Inventory', 'foc' => 'FOC', 'sap' => 'SAP Numbers', 'roreport' => 'RO Report', 'perms' => 'Permissions', 'zones' => 'Users & Zones',
-          'team' => 'Regional Officers', 'outlets' => 'Outlet Profiles', 'officers' => 'My Officers'];
+          'team' => 'Regional Officers', 'outlets' => 'Outlet Profiles', 'officers' => 'My Officers',
+          'purchase' => 'Purchase Orders', 'dnew' => 'New Purchase', 'dpo' => 'Purchase Orders', 'dinv' => 'My Inventory'];
     $TABS = [
         'rohan' => ['neworder', 'myorders', 'approvals', 'returns', 'sap'],
         'hpcl'  => ['approvals', 'allorders', 'returns', 'neworder', 'sap'],
-        'admin' => ['approvals', 'allorders', 'returns', 'neworder', 'inventory', 'foc', 'sap', 'roreport', 'perms', 'zones'],
+        'admin' => ['approvals', 'allorders', 'returns', 'neworder', 'inventory', 'purchase', 'foc', 'sap', 'roreport', 'perms', 'zones'],
     ];
+    if (!empty($u['distributor'])) {   // a Distributor: the read-only portal pages ticked in its profile (Dashboard first), then its own Purchase Order pages (distributor.js distEnter)
+        $mine = array_map('strval', (array)($u['pages'] ?? ['dnew', 'dpo', 'dinv']));
+        $ids = array_merge(array_values(array_intersect(['dashboard', 'rawdata', 'approvals', 'allorders', 'returns', 'sap', 'foc', 'roreport', 'mis'], $mine)),
+                           array_values(array_intersect(['dnew', 'dpo', 'dinv'], $mine)));
+        return array_map(fn($id) => ['id' => $id, 'label' => $L[$id]], $ids);
+    }
     $role = $u['role'] ?? ''; $org = $u['org'] ?? null;
     $kind = $role === 'superadmin' ? 'admin' : (($role === 'zone' && $org === 'rohan') ? 'rohan' : (($role === 'zone' && $org === 'hpcl') ? 'hpcl' : null));
     $rohanSuper = $role === 'superadmin' && $org !== 'hpcl';
@@ -191,7 +220,7 @@ function appPages(array $u): array {
     // the order pages (orders.js init)
     $hsuper = $kind === 'admin' && $org === 'hpcl';
     $level  = $kind === 'admin' ? 'admin' : (($u['level'] ?? '') === 'regional' ? 'regional' : 'zone');
-    $tabs = array_values(array_filter($TABS[$kind], fn($t) => !($hsuper && in_array($t, ['inventory', 'foc', 'perms'], true))));
+    $tabs = array_values(array_filter($TABS[$kind], fn($t) => !($hsuper && in_array($t, ['inventory', 'purchase', 'foc', 'perms'], true))));
     if ($level === 'zone') { $tabs[] = 'team'; $tabs[] = 'roreport'; }
     if ($kind === 'admin' || ($kind === 'hpcl' && $level === 'zone')) $tabs[] = 'outlets';
     if (!empty($u['outlet'])) $tabs[] = 'officers';
@@ -264,7 +293,7 @@ function appTokenBoot(): void {
 
     // Changing the password from the app (auth.php change_password) changes the account's password fingerprint: keep THIS sign-in valid,
     // clear its "must change" flag and sign every other app session of the account out.
-    if ($script === 'auth.php' && $action === 'change_password') {
+    if (($script === 'auth.php' && $action === 'change_password') || ($script === 'orders.php' && $action === 'po_password')) {
         register_shutdown_function(function () use ($t, $pdo) {
             try {
                 $acc = appAccount((string)$t['user_key'], (bool)$t['is_outlet']);
@@ -287,6 +316,7 @@ function appTokenBoot(): void {
                     if (isset($users[$old]) || !isset($users[$new])) return;   // not renamed
                     $pdo->prepare("UPDATE `" . APP_T_TOKENS . "` SET user_key = ? WHERE family = ? AND is_outlet = 0 AND revoked_at IS NULL")->execute([$new, $t['family']]);
                     $pdo->prepare("UPDATE `" . APP_T_DEVICES . "` SET user_key = ? WHERE family = ? AND is_outlet = 0")->execute([$new, $t['family']]);
+                    $pdo->prepare("UPDATE `" . APP_T_NOTES . "` SET user_key = ? WHERE user_key = ? AND is_outlet = 0")->execute([$new, $old]);
                 } catch (Throwable $e) { error_log('app-auth rename: ' . $e->getMessage()); }
             });
         }

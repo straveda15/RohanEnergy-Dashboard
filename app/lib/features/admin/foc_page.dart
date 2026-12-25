@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/ui.dart';
+
 import '../../core/network/api_exception.dart';
 import '../../core/util/format.dart';
 import '../../core/util/json.dart';
@@ -187,6 +189,8 @@ class _FocPageState extends ConsumerState<FocPage> {
     if (drafts == null) return a.hasError ? ErrorView(message: ErrorView.messageOf(a.error!), onRetry: () => ref.invalidate(focPageProvider)) : const LoadingView();
     final cards = drafts!;
     final d = pid == null ? null : cards[pid];
+    // the web: View only unless the server says this user may change the FOC list (orders.php meta foc_edit)
+    final mayEdit = ref.watch(ordersMetaProvider).value?.focEdit ?? false;
     return ListView(
       key: const Key('foc-list'),
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
@@ -194,34 +198,29 @@ class _FocPageState extends ConsumerState<FocPage> {
         Row(
           children: [
             Expanded(child: Text('FOC (free of cost)', style: Theme.of(context).textTheme.titleMedium)),
-            TextButton.icon(key: const Key('foc-log'), onPressed: () => context.push('/changelog/foc'), icon: const Icon(Icons.history, size: 18), label: const Text('Change log')),
+            if (mayEdit) TextButton.icon(key: const Key('foc-log'), onPressed: () => context.push('/changelog/foc'), icon: const Icon(Icons.history, size: 18), label: const Text('Change log')) else Text('View only', key: const Key('foc-view-only'), style: TextStyle(color: Theme.of(context).colorScheme.outline)),
           ],
         ),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final e in cards.entries)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: ChoiceChip(
-                    key: Key('foc-tab-${e.key}'),
-                    label: Text('${e.value.view.s('name')}${e.value.dirty ? ' •' : ''}'),
-                    selected: e.key == pid,
-                    onSelected: (_) => setState(() => pid = e.key),
-                  ),
-                ),
-            ],
-          ),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: ChipWrap(children: [
+            for (final e in cards.entries)
+              ChoiceChip(
+                key: Key('foc-tab-${e.key}'),
+                label: Text('${e.value.view.s('name')}${e.value.dirty ? ' •' : ''}'),
+                selected: e.key == pid,
+                onSelected: (_) => setState(() => pid = e.key),
+              ),
+          ]),
         ),
-        if (d == null) const EmptyView(message: 'No SKU yet.') else _card(d, pid!),
+        if (d == null) const EmptyView(message: 'No SKU yet.') else _card(d, pid!, mayEdit),
       ],
     );
   }
 
-  Widget _card(FocDraft d, int pid) {
+  Widget _card(FocDraft d, int pid, bool mayEdit) {
     final v = d.view;
-    final ed = d.edit;
+    final ed = d.edit && mayEdit;
     final t = Theme.of(context).textTheme;
     final cols = ['FOC %', 'DLP after FOC (Rs/EA, incl. GST)', 'DLP after FOC (Rs/Ltr, incl. GST)', 'Total Price (Rs)', 'Units EA'];
     final rows = v.list('rows');
@@ -259,9 +258,9 @@ class _FocPageState extends ConsumerState<FocPage> {
                       FilledButton(key: const Key('foc-save'), onPressed: busy ? null : () => _save(d, pid), child: const Text('✓ Save')),
                     ]
                   : [
-                      OutlinedButton.icon(key: const Key('foc-template'), onPressed: () => _template(d, pid), icon: const Icon(Icons.download, size: 18), label: const Text('Sheet format')),
-                      OutlinedButton.icon(key: const Key('foc-upload'), onPressed: () => _upload(d, pid), icon: const Icon(Icons.upload_file, size: 18), label: const Text('Upload Excel')),
-                      FilledButton.icon(
+                      if (mayEdit) OutlinedButton.icon(key: const Key('foc-template'), onPressed: () => _template(d, pid), icon: const Icon(Icons.download, size: 18), label: const Text('Sheet format')),
+                      if (mayEdit) OutlinedButton.icon(key: const Key('foc-upload'), onPressed: () => _upload(d, pid), icon: const Icon(Icons.upload_file, size: 18), label: const Text('Upload Excel')),
+                      if (mayEdit) FilledButton.icon(
                         key: const Key('foc-edit'),
                         onPressed: () => setState(() {
                           d.edit = true;

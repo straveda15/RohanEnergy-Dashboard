@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/ui.dart';
+
 /// Small pieces shared by the order administration screens (Phase 8).
 
 const kInfo = Color(0xFFE1EFFE), kWarn = Color(0xFFFEF3C7), kErr = Color(0xFFFDE8E8), kGrey = Color(0xFFF3F4F6), kGreen = Color(0xFF047857), kRed = Color(0xFFC81E1E);
@@ -11,12 +13,15 @@ class Note extends StatelessWidget {
   final Color color;
   final Widget? child;
   @override
-  Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(top: 8),
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
-    child: child ?? Text(text),
-  );
+  // a plain explanation folds to two lines; warnings, errors and notes with their own buttons show in full
+  Widget build(BuildContext context) => child == null && color == kInfo
+      ? InfoNote(text, margin: const EdgeInsets.only(top: 8))
+      : Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
+          child: child ?? Text(text),
+        );
 }
 
 class ErrText extends StatelessWidget {
@@ -40,7 +45,7 @@ class Hint extends StatelessWidget {
       ? const SizedBox.shrink()
       : Padding(
           padding: const EdgeInsets.only(top: 3),
-          child: Text(text, style: TextStyle(fontSize: 12.5, color: color ?? Theme.of(context).colorScheme.outline)),
+          child: Text(text, style: TextStyle(fontSize: 12, color: color ?? Theme.of(context).colorScheme.onSurfaceVariant)),
         );
 }
 
@@ -65,11 +70,7 @@ class SectionCard extends StatelessWidget {
               ?trailing,
             ],
           ),
-          if (sub != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Text(sub!, style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.outline)),
-            ),
+          if (sub != null) Padding(padding: const EdgeInsets.only(top: 4), child: ClampText(sub!)),
           const SizedBox(height: 8),
           ...children,
         ],

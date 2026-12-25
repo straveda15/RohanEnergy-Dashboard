@@ -8,6 +8,7 @@ import '../../core/util/format.dart';
 import '../../core/util/json.dart';
 import '../../core/widgets/common.dart';
 import '../orders/application/order_list_controller.dart';
+import '../distributor/dist_misc.dart';
 import 'admin_data.dart';
 import 'admin_widgets.dart';
 import 'prices.dart';
@@ -52,6 +53,7 @@ class InventoryPage extends ConsumerWidget {
           ),
           _StockCard(meta: m, onSaved: reload),
           _SkuCard(meta: m, onSaved: reload),
+          const DistInventoryCard(),
         ],
       ),
     );

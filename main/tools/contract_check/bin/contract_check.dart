@@ -48,7 +48,7 @@ const fxRsuper = ['fx_rsuper', fxPass, 'rohan', 'admin'];
 
 /// The pages each role sees on the web (index.html + orders.js), in order. auth.php "check" must return exactly these.
 const expectedPages = <String, List<String>>{
-  'admin': ['dashboard', 'rawdata', 'mis', 'admin', 'approvals', 'allorders', 'returns', 'neworder', 'inventory', 'foc', 'sap', 'roreport', 'perms', 'zones', 'outlets'],
+  'admin': ['dashboard', 'rawdata', 'mis', 'admin', 'approvals', 'allorders', 'returns', 'neworder', 'inventory', 'purchase', 'foc', 'sap', 'roreport', 'perms', 'zones', 'outlets'],
   'legacy': ['dashboard', 'rawdata', 'mis'],
   'entry': ['entry', 'dashboard', 'rawdata', 'mis'],
   'rohan_zone': ['dashboard', 'rawdata', 'neworder', 'myorders', 'approvals', 'returns', 'sap', 'team', 'roreport', 'mis'],

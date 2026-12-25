@@ -23,6 +23,10 @@ function appNum($v): float {
 }
 /** PHP data as the browser receives it (JSON types) */
 function appJsonTypes($v) { return json_decode(json_encode($v, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), true); }
+/** orders.js rate4: the rate before GST from a price incl. GST, up to 4 decimals (UPDATE 29: the typed DLP stays exact) */
+function appRate4(float $dlp, float $gst): string {
+    return AppJs::numStr(AppJs::round($dlp / (1 + $gst / 100) * 1e4) / 1e4);
+}
 /** dlpOf: the price per EA incl. GST, 2 decimals */
 function appDlpOf($rate, $gst): float {
     $g = ($gst === null || $gst === '') ? 18.0 : appNum($gst);
@@ -177,7 +181,7 @@ function appCorrectQuote(PDO $pdo, array $me, array $body, int $id): void {
         $rateT = (string)($L['rate'] ?? ''); $gstT = (string)($L['gst'] ?? ''); $finT = $L['final'];
         if ($rateMode) {
             $gv = AppJs::parseFloat($gstT); $gg = is_nan($gv) ? 18.0 : $gv;
-            if ($L['sync'] === 'final') { $d = AppJs::parseFloat((string)$finT); $rateT = $d > 0 ? AppJs::toFixed($d / (1 + $gg / 100), 2) : ''; }
+            if ($L['sync'] === 'final') { $d = AppJs::parseFloat((string)$finT); $rateT = $d > 0 ? appRate4($d, $gg) : ''; }
             elseif ($L['sync'] === 'rate' || $L['sync'] === 'gst') { $x = AppJs::parseFloat($rateT); $finT = $x > 0 ? AppJs::numStr(appDlpOf($x, $gg)) : ''; }
             elseif ($L['sync'] === 'blur') { if (AppJs::parseFloat($rateT) > 0) $finT = AppJs::numStr(appDlpOf($rateT, $gg)); }
             if ($finT === null) $finT = AppJs::parseFloat($rateT) > 0 ? AppJs::numStr(appDlpOf($rateT, $gstT)) : '';   // renderItemRows
@@ -410,12 +414,12 @@ function appFocCard(array $p, array $body): array {
 }
 /** POST {pid, mrp_type, mrp, gst, dlp, rows: [{p, f}]} (the texts of the card as it is being edited) */
 function appFocView(PDO $pdo, array $me, array $body): void {
-    if ($me['kind'] !== 'admin' || !empty($me['hsuper'])) ordFail(403, 'Only the super admin can change the FOC list.');
+    if (!ordMayEditFoc($pdo, $me)) ordFail(403, 'You do not have permission to change the FOC list.');
     ordOut(['foc' => appFocCard(appFocProduct($pdo, $body['pid'] ?? null), $body)]);
 }
 /** GET: the FOC page: one card per SKU that has a FOC list (the 1X5L has none), with the saved values (focDraftsFromMeta) */
 function appFocPage(PDO $pdo, array $me): void {
-    if ($me['kind'] !== 'admin' || !empty($me['hsuper'])) ordFail(403, 'Only the super admin can change the FOC list.');
+    // everybody who has the FOC page may view it (UPDATE 33+): `edit` says whether this user may also change it (Rohan Super Admin / Admin always, Rohan Zone / Regional Officers by Permissions)
     $info = appJsonTypes(ordFocInfo($pdo));
     $prices = appJsonTypes(ordPrices($pdo));
     $rules = appJsonTypes(ordFocRules($pdo));
@@ -429,11 +433,11 @@ function appFocPage(PDO $pdo, array $me): void {
                   'rows' => array_values(array_map(fn($r) => ['p' => AppJs::str($r['min_qty']), 'f' => AppJs::str($r['foc_qty'])], array_filter($rules, fn($r) => $r['pid'] === $p['pid'])))];
         $cards[] = appFocCard($p, $draft);
     }
-    ordOut(['cards' => $cards]);
+    ordOut(['cards' => $cards, 'edit' => ordMayEditFoc($pdo, $me)]);
 }
 /** POST {pid, dlp, rows}: the "New order formula sheet" filled with the SKU's list as it is on screen (focTemplate). Sends the .xlsx. */
 function appFocTemplate(PDO $pdo, array $me, array $body): void {
-    if ($me['kind'] !== 'admin' || !empty($me['hsuper'])) ordFail(403, 'Only the super admin can change the FOC list.');
+    if (!ordMayEditFoc($pdo, $me)) ordFail(403, 'You do not have permission to change the FOC list.');
     require_once __DIR__ . '/app-report.php';
     $p = appFocProduct($pdo, $body['pid'] ?? null);
     $lpe = (int)($p['litres'] ?: (ORD_L_PER_EA ?: 20));
@@ -457,9 +461,28 @@ function appFocTemplate(PDO $pdo, array $me, array $body): void {
     echo $bytes;
     exit;
 }
+/** GET: the SAP Numbers page's "Sheet format" workbook (orders.js sapTemplate): the columns the upload expects, one example row and the notes. Editors only (as the web's button). */
+function appSapTemplate(PDO $pdo, array $me): void {
+    if (empty(ordSapAccess($me)['edit'])) ordFail(403, 'You cannot change the SAP list.');
+    require_once __DIR__ . '/app-report.php';
+    $head = ['SAP_CODE', 'NAME', 'REGIONAL_OFFICE_NAME', 'SALES_AREA_NAME', 'STATE_NAME', 'DISTRICT_NM', 'ADD_LN_1', 'ADD_LN_2', 'ADD_LN_3', 'ADD_LN_4', 'ADD_LN_5', 'TELE_NUM', 'PINCODE', 'GST_NUMBER', 'PAN_NUM'];
+    $ex = ['41044372', 'Example Fuels (replace this row)', 'INDORE RET RO', 'INDORE-1 RETAIL SA', 'Madhya Pradesh', 'Indore', 'Plot 12, Example Road', 'Near Example Chowk', '', '', '', '9876543210', '452001', '23ABCDE1234F1Z5', 'ABCDE1234F'];
+    $notes = [['How to fill the sheet'], [''], ['One row per outlet. Keep the column headings in row 1 exactly as they are.'],
+              ["SAP_CODE, NAME and REGIONAL_OFFICE_NAME are required. The region must be spelled as in the client's zone list (for example INDORE RET RO)."],
+              ['SAP_CODE: 6 to 12 digits. PINCODE: 6 digits. GST_NUMBER: 15 characters. PAN_NUM: 10 characters. TELE_NUM: digits.'],
+              ['ADD_LN_1 to ADD_LN_5 are joined into the address. Leave unused columns empty. "NA" or "-" counts as empty.'],
+              ['Delete the example row before uploading. The upload shows what is new / changed before anything is saved.']];
+    $bytes = AppRoReport::book(['SAP numbers' => [[$head, $ex], [12, 32, 24, 24, 18, 16, 26, 26, 16, 16, 16, 14, 10, 18, 12]], 'How to fill' => [$notes, [120]]]);
+    header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    header('Content-Disposition: attachment; filename="SAP numbers - sheet format.xlsx"');
+    header('Content-Length: ' . strlen($bytes));
+    header('Cache-Control: private, no-store');
+    echo $bytes;
+    exit;
+}
 /** POST multipart file: the rows of an FOC list upload (focReadSheet), or 422 with the web's message */
 function appFocRead(array $me): void {
-    if ($me['kind'] !== 'admin' || !empty($me['hsuper'])) ordFail(403, 'Only the super admin can change the FOC list.');
+    if (!ordMayEditFoc(ordDB(), $me)) ordFail(403, 'You do not have permission to change the FOC list.');
     $f = $_FILES['file'] ?? null;
     if (!$f || !is_array($f) || ($f['error'] ?? 1) !== UPLOAD_ERR_OK || !is_uploaded_file($f['tmp_name'])) ordFail(422, 'Choose the Excel file to upload.');
     require_once __DIR__ . '/app-sheet.php';
@@ -491,7 +514,7 @@ function appPricesForm(PDO $pdo, array $me): void {
 function appPriceRate($dlp, $gst): string {
     $dlp = AppJs::trim(is_scalar($dlp) ? (string)$dlp : ''); $gst = AppJs::trim(is_scalar($gst) ? (string)$gst : '');
     $d = AppJs::parseFloat($dlp); $g = AppJs::parseFloat($gst);
-    return ($dlp !== '' && $d > 0 && $gst !== '' && $g >= 0 && $g <= 100) ? AppJs::toFixed($d / (1 + $g / 100), 2) : $dlp;
+    return ($dlp !== '' && $d > 0 && $gst !== '' && $g >= 0 && $g <= 100) ? appRate4($d, $g) : $dlp;
 }
 
 /** GET ea / ctn (as typed): the Inventory page's hints under the minimum boxes and saveMinOrder's own check */

@@ -22,7 +22,7 @@ function firstPage(){
   return ids.find(t=>!hiddenPage(t))||'dashboard';
 }
 const ST_LBL={draft:'Draft',pending:'Pending approval',approved:'Approved',rejected:'Rejected'};
-const ORG_LBL={rohan:'Rohan Energy',hpcl:'HPCL'};
+const ORG_LBL={rohan:'Rohan Energy',hpcl:'HPCL',dist:'Distributor'};
 const CHIP_LBL={rohan:'Rohan Energy',hpcl:'HPCL',admin:'Super Admin'};
 const noDel=()=>typeof currentUser!=='undefined'&&!!currentUser&&!!currentUser.nodelete;   // the "Admin" account type: a Super Admin who cannot delete
 
@@ -207,7 +207,7 @@ function teardown(){
   if(mb&&rd&&rd.parentNode&&rd.nextSibling!==mb)rd.parentNode.insertBefore(mb,rd.nextSibling);
   stopPoll();
   OM.hidden=null;['dashboard-tab-btn','rawdata-tab-btn','mis-tab-btn'].forEach(id=>{const b=$(id);if(b)b.style.display='';});
-  OM.kind=null;OM.hsuper=false;OM.meta=null;OM.editing=null;OM.current=null;OM.detail=null;OM.filters={};OM.rows={};OM.sig={};OM.users=null;OM.sas=null;OM.level=null;OM.outlet=false;OM.annClosed=0;
+  OM.kind=null;OM.hsuper=false;OM.meta=null;OM.editing=null;OM.current=null;OM.detail=null;OM.filters={};OM.rows={};OM.sig={};OM.users=null;OM.sas=null;OM.level=null;OM.outlet=false;OM.dist=false;OM.annClosed=0;
 }
 function init(user){
   teardown();
@@ -222,6 +222,8 @@ function init(user){
   TABS[kind]=TABS_BASE[kind].filter(t=>!(OM.hsuper&&(t[0]==='inventory'||t[0]==='perms'||t[0]==='purchase'))).concat(OM.level==='zone'?[['team','Regional Officers'],['roreport','RO Report']]:[]);
   // Outlet profiles (an HPCL login per SAP number) are made by the Super Admins and the HPCL Zone Officers; an outlet login itself only has its own orders
   if(kind==='admin'||(kind==='hpcl'&&OM.level==='zone'))TABS[kind]=TABS[kind].concat([['outlets','Outlet Profiles']]);
+  OM.dist=!!user.distributor;   // a Distributor: view-only order pages of its area
+  if(OM.dist)TABS[kind]=[['approvals','Pending Approvals'],['allorders','All Orders'],['returns','Returns'],['foc','FOC'],['sap','SAP Numbers'],['roreport','RO Report']];
   if(OM.outlet)TABS[kind]=TABS[kind].concat([['officers','My Officers']]);   // an outlet login sees who has access to its SAP number
   const tabs=document.querySelector('#app .tabs');
   const app=$('app');
@@ -442,7 +444,7 @@ function drawTable(tab){
   const pages=Math.max(1,Math.ceil(rows.length/OM_PAGE));
   f.page=Math.min(Math.max(1,f.page||1),pages);
   const from=(f.page-1)*OM_PAGE;
-  box.innerHTML=rows.length?tableHtml(tab,rows.slice(from,from+OM_PAGE))+pagerHtml(tab,f.page,pages,rows.length,from):`<div class="om-empty">${tab==='approvals'?'Nothing is waiting for your approval.':'No orders found.'}</div>`;
+  box.innerHTML=rows.length?tableHtml(tab,rows.slice(from,from+OM_PAGE))+pagerHtml(tab,f.page,pages,rows.length,from):`<div class="om-empty">${tab==='approvals'?(OM.dist?'No order is pending in your area.':'Nothing is waiting for your approval.'):'No orders found.'}</div>`;
   labelCells(box);
 }
 
@@ -457,7 +459,7 @@ function renderMetrics(tab,m,rows){
       const d=Math.max(...rows.map(o=>waitDays(o)||0));
       sub=d<1?'Oldest waiting: today':`Oldest waiting ${d} day${d>1?'s':''}`;
     }
-    h=card('am','Awaiting your approval',aw.count,sub)+
+    h=card('am',OM.dist?'Pending in your area':'Awaiting your approval',aw.count,sub)+
       card('bl','Pending volume',fmtN(aw.vol)+' L',fmtN(aw.ea)+' EA')+
       card('gr','Approved this month',mo.approved.count,fmtN(mo.approved.vol)+' L')+
       card('rd','Rejected this month',mo.rejected.count,'');
@@ -530,13 +532,13 @@ function docBtn(o){
 }
 /* who uploads the Tax Invoice when it is not generated (orders placed by HPCL and by Rohan Energy alike): the Super Admin or a Rohan Energy officer who can see the order. HPCL officers only view it. */
 const rohanAdmin=()=>OM.kind==='admin'&&!OM.hsuper;   // the Rohan Energy Super Admin (the HPCL Super Admin only views and decides)
-function canUpInv(o){return rohanAdmin()||OM.kind==='rohan';}
+function canUpInv(o){return !OM.dist&&(rohanAdmin()||OM.kind==='rohan');}
 /* a completed order (Proof of Delivery uploaded) keeps its Tax Invoice exactly as it is: no editing, no resetting, no replacing the uploaded file */
 const isDone=o=>o.status==='approved'&&o.delivery_stage==='delivered';
 /* the Super Admin and the Rohan Energy officers edit the Tax Invoice the portal generated, until the order is completed */
-function canEditInv(o){return (rohanAdmin()||OM.kind==='rohan')&&o.status==='approved'&&o.tax_inv&&o.invoice_mode!=='manual'&&!isDone(o);}
+function canEditInv(o){return !OM.dist&&(rohanAdmin()||OM.kind==='rohan')&&o.status==='approved'&&o.tax_inv&&o.invoice_mode!=='manual'&&!isDone(o);}
 /* the Super Admin, Zone Officers and Regional Officers of Rohan Energy upload the payment receipt and the Proof of Delivery */
-const canDeliver=()=>rohanAdmin()||OM.kind==='rohan';
+const canDeliver=()=>OM.dist||rohanAdmin()||OM.kind==='rohan';   // a Distributor does these three steps on the orders of its area: Proof of Delivery, Confirm payment, payment receipt
 /* the Confirm payment step (after Transit): done once a Rohan Energy Super Admin / Zone / Regional Officer has entered the UTR / transaction id; the Proof of Delivery comes after it */
 const payOk=o=>!perms().payment_step||(!!o.pay&&o.pay.status==='confirmed');   /* the step switched off in Permissions counts as done */
 const payStepLbl=o=>o.pay&&o.pay.status==='short'?'Proceed ahead':'Confirm payment';   /* a short payment waits for somebody to proceed with a reason */
@@ -830,7 +832,7 @@ async function savePrices(root){
 const RET_LBL={pending:'Return pending',approved:'Returned',rejected:'Return rejected'};
 const RET_ORGS=[['rohan','Rohan Energy'],['hpcl','HPCL']],RET_LVLS=[['admin','Super Admin'],['zone','Zone Officer'],['regional','Regional Officer (RO)']];
 function retPill(o){return o&&o.ret&&RET_LBL[o.ret.status]?` <span class="om-pill p-ret-${esc(o.ret.status)}">${RET_LBL[o.ret.status]}</span>`:'';}
-function canReturn(o){return isDone(o)&&(!o.ret||o.ret.status==='rejected');}
+function canReturn(o){return !OM.dist&&isDone(o)&&(!o.ret||o.ret.status==='rejected');}
 function returnBtn(o){return canReturn(o)?`<button class="om-btn ret" data-act="return" data-id="${o.id}">↩ Return</button>`:'';}
 function retApprovers(){const p=perms(),out=[];RET_ORGS.forEach(([og,on])=>RET_LVLS.forEach(([lv,ln])=>{if(p['ret_'+og+'_'+lv])out.push(on+' '+ln);}));return out;}
 function retCanDecide(){return !!(OM.meta&&OM.meta.ret&&OM.meta.ret.can_decide);}
@@ -2393,7 +2395,7 @@ function saBox(boxId,ro,picked){
   if(!list.length)return '<div class="om-hint">No sales areas are listed for this region.</div>';
   const set=new Set(picked||[]),n=list.filter(d=>set.has(d)).length;
   return `<div class="om-distbar"><button type="button" class="om-btn" data-act="sa-all" data-box="${esc(boxId)}">Select all</button><button type="button" class="om-btn" data-act="sa-none" data-box="${esc(boxId)}">Clear</button><span class="om-sub om-distcount">${n} of ${list.length} selected</span></div>
-    <div class="om-roset om-distset">${list.map(d=>{const i=((OM.saInfo||{})[ro]||{})[d];const note=!i?'':i.n?` <span class="om-sub" title="${esc((i.d||[]).join(', '))}">· ${i.n} SAP${(i.a||[]).length?' incl. '+esc(i.a.join(', ')):''}</span>`:' <span class="om-sa0">· no SAP numbers yet</span>';
+    <div class="om-roset om-distset">${list.map(d=>{const i=((OM.saInfo||{})[ro]||{})[d];const note=!i?'':i.n?` <span class="om-sub" title="${esc((i.d||[]).join(', '))}">· ${i.n} SAP</span>`:' <span class="om-sa0">· no SAP numbers yet</span>';
       return `<label class="om-chk"><input type="checkbox" value="${esc(d)}"${set.has(d)?' checked':''}> ${esc(d)}${note}</label>`;}).join('')}</div>
     ${list.some(d=>{const i=((OM.saInfo||{})[ro]||{})[d];return i&&!i.n;})?'<div class="om-hint om-sa0">An officer who handles only sales areas marked “no SAP numbers yet” sees nothing: no outlet in the SAP list carries that sales area.</div>':''}`;
 }
@@ -3378,7 +3380,7 @@ const SAP_LBL={sap_code:'SAP code',outlet_name:'Outlet name',sheet_zone:'Zone',z
   inv_name:'Invoice-to name',inv_address:'Invoice-to address',inv_state:'Invoice-to state',inv_pincode:'Invoice-to pincode',inv_pan:'Invoice-to PAN',inv_gstin:'Invoice-to GSTIN'};
 const SAP_KEYS=['sap_code','outlet_name','ro','district','sales_area','address','phone','pincode','gstin','pan','inv_name','inv_address','inv_state','inv_pincode','inv_pan','inv_gstin'];
 let _sapSeq=0,_sapT=null;
-function sapFilters(){return OM.filters.sap||(OM.filters.sap={q:'',sz:'',state:'',ro:'',district:'',page:1});}
+function sapFilters(){return OM.filters.sap||(OM.filters.sap={q:'',sz:'',state:'',ro:'',sa:'',district:'',page:1});}
 /* ── SAP Numbers: update the list from an Excel sheet. The sheet is read here, the server compares it with the SAP list and the differences are shown BEFORE anything is saved ── */
 const SAPU_PAGE=50;
 async function sapuRead(file){
@@ -3544,15 +3546,17 @@ async function renderSap(){
       <div class="fg" id="om-sap-fz" style="display:none"><label>Zone</label><select id="om-sap-sz"></select></div>
       <div class="fg" id="om-sap-fs"><label>State</label><select id="om-sap-st"></select></div>
       <div class="fg"><label>Region</label><select id="om-sap-ro"></select></div>
+      <div class="fg"><label>Sales area</label><select id="om-sap-sa"></select></div>
       <div class="fg"><label>District</label><select id="om-sap-di"></select></div>
       <button class="btn-g right" style="margin-left:auto" data-act="sap-reset">Reset</button>
     </div>
     <div class="tc"><div class="th"><h3 id="om-sap-title">SAP numbers</h3><div class="om-hbtns" id="om-sap-btns"></div></div>
       <div id="om-sap-note"></div><div class="tw" id="om-sap-table"><div class="om-empty">Loading…</div></div></div>`;
   $('om-sap-q').addEventListener('input',e=>{f.q=e.target.value;f.page=1;saveView();clearTimeout(_sapT);_sapT=setTimeout(loadSap,300);});
-  $('om-sap-sz').addEventListener('change',e=>{f.sz=e.target.value;f.state='';f.ro='';f.district='';f.page=1;saveView();drawSapFilters();loadSap();});
-  $('om-sap-st').addEventListener('change',e=>{f.state=e.target.value;f.ro='';f.district='';f.page=1;saveView();drawSapFilters();loadSap();});
-  $('om-sap-ro').addEventListener('change',e=>{f.ro=e.target.value;f.district='';f.page=1;saveView();drawSapFilters();loadSap();});
+  $('om-sap-sz').addEventListener('change',e=>{f.sz=e.target.value;f.state='';f.ro='';f.sa='';f.district='';f.page=1;saveView();drawSapFilters();loadSap();});
+  $('om-sap-st').addEventListener('change',e=>{f.state=e.target.value;f.ro='';f.sa='';f.district='';f.page=1;saveView();drawSapFilters();loadSap();});
+  $('om-sap-ro').addEventListener('change',e=>{f.ro=e.target.value;f.sa='';f.district='';f.page=1;saveView();drawSapFilters();loadSap();});
+  $('om-sap-sa').addEventListener('change',e=>{f.sa=e.target.value;f.page=1;saveView();loadSap();});
   $('om-sap-di').addEventListener('change',e=>{f.district=e.target.value;f.page=1;saveView();loadSap();});
   try{await ensureMeta();}catch(e){}
   loadSap();
@@ -3561,7 +3565,7 @@ async function loadSap(){
   const box=$('om-sap-table');if(!box)return;
   const f=sapFilters(),seq=++_sapSeq;
   const params={action:'sap_list',page:f.page};
-  if(f.q)params.q=f.q;if(f.sz)params.sheet_zone=f.sz;if(f.state)params.state=f.state;if(f.ro)params.ro=f.ro;if(f.district)params.district=f.district;
+  if(f.q)params.q=f.q;if(f.sz)params.sheet_zone=f.sz;if(f.state)params.state=f.state;if(f.ro)params.ro=f.ro;if(f.sa)params.sales_area=f.sa;if(f.district)params.district=f.district;
   try{
     const j=await omGet(params);
     if(seq!==_sapSeq||OM.current!=='sap')return;   // the user typed again or left the tab meanwhile
@@ -3601,6 +3605,11 @@ function drawSapFilters(){
   $('om-sap-ro').closest('.fg').style.display=regs.length===1?'none':'';   // nothing to choose with a single region
   $('om-sap-ro').innerHTML=(regs.length===1?'':'<option value="">All regions</option>')+regs.map(r=>`<option value="${esc(r.ro)}"${f.ro===r.ro||regs.length===1?' selected':''}>${esc(roName(r.ro))} (${fmtN(r.count)})</option>`).join('');
   if(regs.length===1)f.ro=regs[0].ro;
+  const sm=j.scope.sales_areas||{};   // sales area name => outlets, per region (FY27 names)
+  const sal=new Map();(f.ro?[f.ro]:regs.map(r=>r.ro)).forEach(ro=>(sm[ro]||[]).forEach(s=>sal.set(s.name,(sal.get(s.name)||0)+s.count)));
+  const saList=[...sal.entries()].sort((a,c)=>a[0].localeCompare(c[0]));
+  if(f.sa&&!sal.has(f.sa))drop('sa');
+  $('om-sap-sa').innerHTML='<option value="">All sales areas</option>'+saList.map(([n,c])=>`<option value="${esc(n)}"${f.sa===n?' selected':''}>${esc(n)} (${fmtN(c)})</option>`).join('');
   const list=f.ro?(dm[f.ro]||[]):[...new Set(regs.flatMap(r=>dm[r.ro]||[]))].sort();
   if(f.district&&!list.includes(f.district))drop('district');
   $('om-sap-di').innerHTML='<option value="">All districts</option>'+list.map(d=>`<option value="${esc(d)}"${f.district===d?' selected':''}>${esc(d)}</option>`).join('');
@@ -3620,26 +3629,26 @@ function drawSap(){
   if(drawSapFilters()){loadSap();return;}
   const card=(cls,lbl,val,sub)=>`<div class="mc ${cls}"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub||'&nbsp;'}</div></div>`;
   const scopeTxt=sapScopeText(j);
-  const filtered=!!(f.q||f.sz||f.state||(f.ro&&sc.regions.length>1)||f.district);   // a single region is not a filter, it is all this user has
+  const filtered=!!(f.q||f.sz||f.state||(f.ro&&sc.regions.length>1)||f.sa||f.district);   // a single region is not a filter, it is all this user has
   const fd=j.found||null,sStates=new Set(sc.regions.map(r=>r.state).filter(Boolean)).size;
   // the cards follow the filters: with a filter they count what is found, with "of N" for everything this user has
   $('om-sap-metrics').innerHTML=filtered&&fd
     ?card('bl','SAP numbers',fmtN(fd.total),'of '+esc(fmtN(sc.total))+' · filtered')+card('bl','States',fmtN(fd.states),'of '+esc(fmtN(sStates)))+card('gr','Regions',fmtN(fd.regions),'of '+esc(fmtN(sc.regions.length)))+card('am','Districts',fmtN(fd.districts),'of '+esc(fmtN(sc.districts_n)))
     :card('bl','SAP numbers',fmtN(sc.total),esc(scopeTxt))+card('bl','States',fmtN(sStates),esc(fmtN(new Set(sc.regions.filter(r=>r.count).map(r=>r.state).filter(Boolean)).size)+' with SAP numbers'))+card('gr','Regions',fmtN(sc.regions.length),sc.regions.some(r=>!r.count)?esc(fmtN(sc.regions.filter(r=>r.count).length)+' with SAP numbers'):'')+card('am','Districts',fmtN(sc.districts_n),'');
-  const where=[f.sz,f.state,f.ro&&sc.regions.length>1?roName(f.ro):'',f.district].filter(Boolean).join(' › ')||scopeTxt;   // what is selected in the filters
+  const where=[f.sz,f.state,f.ro&&sc.regions.length>1?roName(f.ro):'',f.sa,f.district].filter(Boolean).join(' › ')||scopeTxt;   // what is selected in the filters
   $('om-sap-title').textContent=`SAP numbers — ${where} (${fmtN(j.total)}${filtered?' found':''})`;
   $('om-sap-btns').innerHTML=edit?'<button class="btn-g" data-act="sap-template" title="Download an empty sheet with the columns the upload expects">⬇ Sheet format</button><button class="btn-g" data-act="sap-upload" title="Update the list from an Excel sheet - the differences are shown before anything is saved">⬆ Upload Excel</button><button class="btn-p" data-act="sap-add">+ Add SAP number</button>':'';
   $('om-sap-note').innerHTML=edit
     ?'<div class="om-note info">A change saved here applies to <b>new orders straight away</b> — the SAP code lookup on the New Order form reads this list. Orders that are already placed keep the details they were created with. To update many outlets at once use <b>Upload Excel</b>: you see every difference before it is saved.</div>'
     :'<div class="om-note info">These are the SAP numbers of your region. Only the Super Admin and Zone Officers can add or change them — ask your Zone Officer for a correction.</div>';
-  if(!j.rows.length){box.innerHTML=`<div class="om-empty">${filtered?(!j.total&&f.sz&&!f.q&&!f.state&&!f.ro&&!f.district&&!sc.regions.some(r=>r.sheet_zone===f.sz&&r.count)?'No SAP numbers have been loaded for '+esc(f.sz)+' yet. Use Upload Excel or + Add SAP number to add them.':'No SAP number matches these filters.'):'No SAP numbers have been loaded for your area yet.'}</div>`;return;}
+  if(!j.rows.length){box.innerHTML=`<div class="om-empty">${filtered?(!j.total&&f.sz&&!f.q&&!f.state&&!f.ro&&!f.sa&&!f.district&&!sc.regions.some(r=>r.sheet_zone===f.sz&&r.count)?'No SAP numbers have been loaded for '+esc(f.sz)+' yet. Use Upload Excel or + Add SAP number to add them.':'No SAP number matches these filters.'):'No SAP numbers have been loaded for your area yet.'}</div>`;return;}
   const adminCol=OM.kind==='admin';
   const rows=j.rows.map(r=>`<tr><td class="om-ref" data-label="SAP code">${esc(r.sap_code)}</td>
       <td class="om-out" data-label="Outlet"><b>${esc(r.outlet_name)}</b></td>
       <td data-label="Region">${esc(roName(r.ro))}${adminCol?`<div class="om-sub">${esc(r.sheet_zone)}</div>`:''}</td>
       <td data-label="State">${esc(r.state)||'—'}</td>
       <td data-label="District">${esc(r.district)||'—'}</td>
-      <td class="om-wrap" data-label="Sales area">${esc(r.sales_area)||'—'}</td>
+      <td class="om-wrap" data-label="Sales area">${esc(r.sa_show||r.sales_area)||'—'}</td>
       <td data-label="Contact">${esc(r.phone)||'—'}<div class="om-sub">${r.gstin?esc(r.gstin):'No GSTIN'}</div></td>
       <td data-label="Last changed">${r.updated_at?`${esc(r.updated_by||'')}<div class="om-sub">${fmtDS(r.updated_at)}</div>`:'<span class="om-sub">Original list</span>'}</td>
       <td data-label="Actions" style="white-space:nowrap"><div class="om-acts nw"><button class="om-btn${edit?' e':''}" data-act="sap-open" data-code="${esc(r.sap_code)}">${edit?'Edit':'View'}</button>${canSapDelete()?`<button class="om-btn d fill" data-act="sap-del" data-code="${esc(r.sap_code)}">Delete</button>`:''}</div></td></tr>`).join('');
@@ -3769,7 +3778,7 @@ async function saveSap(){
     const r=await omPost('sap_save',data);
     closeModal();
     const f=sapFilters();
-    if(r.created||r.outlet.sap_code!==orig){f.q=r.outlet.sap_code;f.sz='';f.state='';f.ro='';f.district='';f.page=1;const qi=$('om-sap-q');if(qi)qi.value=f.q;}   // show the saved SAP number
+    if(r.created||r.outlet.sap_code!==orig){f.q=r.outlet.sap_code;f.sz='';f.state='';f.ro='';f.sa='';f.district='';f.page=1;const qi=$('om-sap-q');if(qi)qi.value=f.q;}   // show the saved SAP number
     toast(r.created?`SAP number ${r.outlet.sap_code} added`:r.changed.length?`SAP number ${r.outlet.sap_code} updated`:'Nothing was changed');
     loadSap();
   }catch(e){

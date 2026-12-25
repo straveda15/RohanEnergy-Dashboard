@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show FilteringTextInputFormatter;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,8 +40,8 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
     final m = ScaffoldMessenger.of(context);
     final router = GoRouter.maybeOf(context);
     try {
-      await f();
-      m.showSnackBar(SnackBar(content: Text(done)));
+      final r = await f();
+      m.showSnackBar(SnackBar(content: Text(r is SaveResult ? submittedText(r.order, r.order2) : done)));
       if (leave && router != null && router.canPop()) router.pop();
     } on ApiException catch (e) {
       m.showSnackBar(SnackBar(content: Text(e.message), duration: const Duration(seconds: 6)));
@@ -143,12 +144,16 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
         ),
       ]));
     }
-    if (c.payConfirm || c.payReject) {
+    if (c.payConfirm || c.payReject || c.payProceed) {
+      final short = o.pay?.status == 'short';
+      final p = o.pay;
       out.add(Padding(
         padding: const EdgeInsets.only(top: 8),
-        child: Text(o.pay?.status == 'rejected'
-            ? 'The payment was rejected — confirm it once it has been made.'
-            : 'Confirm that the payment has been received with the UTR id or transaction id. If it was not received, reject it with the reason.'),
+        child: Text(short
+            ? 'Paid ${rupees(p?.amount)} of ${rupees(p?.total)}, remaining ${rupees(_remaining(p))}. Proceed ahead with a reason, or enter the remaining amount once it is paid.'
+            : '${o.pay?.status == 'rejected' ? 'The payment was rejected — confirm it once it has been made. ' : ''}'
+                'Confirm that the payment has been received: you enter the amount paid and the UTR id or transaction id. If it was not received, reject it with the reason. '
+                '${o.tataFlow ? 'The payment receipt comes after this step.' : 'The Proof of Delivery comes after this step.'}'),
       ));
       out.add(Row(children: [
         if (c.payReject)
@@ -170,25 +175,36 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
             ),
           ),
         if (c.payReject) const SizedBox(width: 12),
-        if (c.payConfirm)
+        if (c.payProceed)
           Expanded(
             child: FilledButton(
+              key: const Key('act-pay-proceed'),
+              style: FilledButton.styleFrom(backgroundColor: const Color(0xFFEA580C)),
+              onPressed: _busy ? null : () => _proceedPayment(o),
+              child: const Text('Proceed ahead'),
+            ),
+          ),
+        if (c.payProceed && c.payConfirm) const SizedBox(width: 12),
+        if (c.payConfirm)
+          Expanded(
+            child: (short ? OutlinedButton.new : FilledButton.new)(
               key: const Key('act-pay-confirm'),
-              onPressed: _busy
-                  ? null
-                  : () async {
-                      final utr = await _ask(
-                          title: 'Confirm payment',
-                          label: 'UTR id / transaction id',
-                          button: 'Confirm payment',
-                          hint: '6 to 40 letters, digits, - _ / .',
-                          check: (v) => v.isEmpty ? 'Enter the UTR id or transaction id.' : null);
-                      if (utr != null) await _run(() => _repo.confirmPayment(o.id, utr), 'Payment confirmed');
-                    },
-              child: const Text('Confirm payment'),
+              onPressed: _busy ? null : () => _confirmPayment(o, balance: short),
+              child: Text(short ? '+ Enter remaining amount' : 'Confirm payment'),
             ),
           ),
       ]));
+    }
+    if (c.payBalance) {
+      out.add(Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: OutlinedButton(
+          key: const Key('act-pay-balance'),
+          style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC2410C)),
+          onPressed: _busy ? null : () => _confirmPayment(o, balance: true),
+          child: const Text('+ Enter remaining amount'),
+        ),
+      ));
     }
     final row = <Widget>[
       if (c.edit)
@@ -251,6 +267,36 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
       ));
     }
     return out;
+  }
+
+  static double? _remaining(OrderPay? p) => p?.amount == null || p?.total == null ? null : ((p!.total! - p.amount!) * 100).round() / 100;
+
+  /// The web's Confirm payment window: the amount paid and the UTR / transaction id. [balance]: the rest of a short payment (one more payment, up to what remains).
+  Future<void> _confirmPayment(Order o, {bool balance = false}) async {
+    final total = o.pay?.total ?? o.payTotal;
+    final paid = balance ? (o.pay?.amount ?? 0.0) : 0.0;
+    final res = await showDialog<({String utr, String amount})>(
+      context: context,
+      builder: (ctx) => _PayDialog(total: total, paid: paid, more: balance && total != null && paid > 0),
+    );
+    if (res == null) return;
+    final short = total != null && res.amount.isNotEmpty && (double.tryParse(res.amount) ?? 0) < (total - paid) - 0.001;
+    final due = total == null ? null : ((total - paid) * 100).round() / 100;
+    final left = due == null || res.amount.isEmpty ? null : (((due - (double.tryParse(res.amount) ?? 0)) * 100).round() / 100);
+    final done = short ? (balance ? 'Payment saved, ${rupees(left)} remaining' : 'Saved as a short payment') : balance ? 'Paid in full' : 'Payment confirmed';
+    await _run(() => _repo.confirmPayment(o.id, res.utr, amount: res.amount), done);
+  }
+
+  /// Carry on with a short payment: the reason is kept on the order.
+  Future<void> _proceedPayment(Order o) async {
+    final why = await _ask(
+        title: 'Proceed with a short payment',
+        label: 'Reason (required)',
+        button: 'Proceed ahead',
+        required: true,
+        hint: 'The next steps open for this order. It stays marked as a short payment, with your reason.',
+        check: (v) => v.isEmpty ? 'Enter the reason for proceeding.' : v.length < 3 ? 'The reason is too short.' : null);
+    if (why != null) await _run(() => _repo.proceedPayment(o.id, why), 'Reason saved. The order can go ahead');
   }
 
   /// A return of a completed order: reason and credit note are both required (orders.php ordRetRequest).
@@ -325,6 +371,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                         '${(o.reviewComment ?? '').isNotEmpty ? ': “${o.reviewComment}”' : ''}'),
                   ),
                 if (o.status == 'pending') _Note(color: const Color(0xFFE1EFFE), child: Text('This order is waiting for approval by ${o.approversLabel}.')),
+                if (o.status == 'approved' && (o.pay?.short ?? false)) _shortNote(o),
                 if (o.taxInv && o.status == 'approved' && o.invoiceEdits != null)
                   const _Note(key: Key('invoice-edited'), color: Color(0xFFE1EFFE), child: Text('ⓘ The Tax Invoice of this order has been edited after it was generated.')),
                 if (o.taxInv && o.status == 'approved' && o.deliveryStage == 'delivered')
@@ -342,8 +389,10 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                 _Card(title: 'Order', children: [
                   _kv('Order date', fmtDate(o.orderDate)),
                   _kv(o.docType == 'invoice' ? 'Placed by' : 'Created by', '${o.createdByName ?? o.createdBy}${o.docType == 'invoice' ? ' (HPCL)' : ''}'),
-                  if (o.voucherNo != null) _kv('Sales Order no.', o.voucherNo),
-                  if (o.invoiceNo != null) _kv('Tax Invoice no.', o.invoiceNo),
+                  if (o.voucherNo != null) _kv(o.split ? 'Sales Order no. (HP DEF)' : 'Sales Order no.', o.voucherNo),
+                  if (o.voucherNo2 != null) _kv('Sales Order no. (TATA)', o.voucherNo2),
+                  if (o.invoiceNo != null) _kv(o.split ? 'Tax Invoice no. (HP DEF)' : 'Tax Invoice no.', o.invoiceNo),
+                  if (o.invoiceNo2 != null) _kv('Tax Invoice no. (TATA)', o.invoiceNo2),
                   if ((o.remarks ?? '').isNotEmpty) _kv('Remarks', o.remarks),
                 ]),
                 if (o.figures != null) ..._figures(J(o.figures!)) else _Card(title: 'Items', children: [
@@ -446,16 +495,41 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
   List<String> _upcoming(Order o, MetaPerms? perms) {
     final pay = perms?.paymentStep ?? true;
     final dec = o.docType == 'invoice' ? 'Superadmin: Approved / Rejected' : 'Approved / Rejected';
+    final tata = o.tataFlow;
     final up = <String>[];
     if (o.status == 'draft') up.addAll(['Submitted for approval', dec]);
     if (o.status == 'pending') up.add(dec);
     if (o.status == 'rejected') up.addAll(['Edit & resubmit', dec]);
+    // Tata Motors goods: Transit -> Proof of Delivery -> Confirm payment -> Payment receipt -> Delivery confirmed (the web's timelineHtml)
     if (o.status != 'approved') {
-      up.addAll(['Sales Order Generated', 'Transit', if (pay) 'Confirm payment', 'Payment Receipt', 'Proof of Delivery', 'Delivery Confirmed']);
+      final cp = pay ? ['Confirm payment'] : <String>[];
+      up.addAll(['Sales Order Generated', 'Transit', ...(tata ? ['Proof of Delivery', ...cp, 'Payment Receipt'] : [...cp, 'Payment Receipt', 'Proof of Delivery']), 'Delivery Confirmed']);
     } else if (o.deliveryStage != 'delivered') {
-      up.addAll([if (pay && o.pay?.status != 'confirmed') 'Confirm payment', if (!o.hasReceipt) 'Payment Receipt', 'Proof of Delivery', 'Delivery Confirmed']);
+      final cp = (!pay || o.pay?.status == 'confirmed') ? <String>[] : ['Confirm payment'];
+      if (tata) {
+        up.addAll([if (o.pod == null) 'Proof of Delivery', ...cp, if (!o.hasReceipt) 'Payment Receipt', 'Delivery Confirmed']);
+      } else {
+        up.addAll([...cp, if (!o.hasReceipt) 'Payment Receipt', 'Proof of Delivery', 'Delivery Confirmed']);
+      }
     }
     return up;
+  }
+
+  /// The orange note of a short payment (the web's shortNote): what was paid, what remains, and who proceeded with which reason.
+  Widget _shortNote(Order o) {
+    final p = o.pay!;
+    return Container(
+      key: const Key('short-note'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: const Color(0xFFFFF7ED), border: Border.all(color: const Color(0xFFFDBA74)), borderRadius: BorderRadius.circular(8)),
+      child: Text.rich(TextSpan(style: const TextStyle(color: Color(0xFF9A3412)), children: [
+        const TextSpan(text: 'Short payment: ', style: TextStyle(fontWeight: FontWeight.w700)),
+        TextSpan(text: 'Paid ${rupees(p.amount)} · Remaining ${rupees(_remaining(p))} · Total ${rupees(p.total)}.'),
+        if (p.status == 'short') const TextSpan(text: ' The next steps open after somebody proceeds with a reason, or the remaining amount is entered.'),
+        if (p.status != 'short' && p.shortReason.isNotEmpty) TextSpan(text: ' Proceeded by ${p.shortBy}: “${p.shortReason}”'),
+      ])),
+    );
   }
 
   static Widget _kv(String k, String? v) => (v ?? '').isEmpty
@@ -507,22 +581,31 @@ class _EventTile extends StatelessWidget {
   final Order o;
   final OrderEvent e;
 
+  /// The newest "Payment confirmed" row shows the amount paid (the web's lastPaid).
+  bool get isLastPaid => o.events.lastIndexWhere((x) => x.action == 'payment_confirmed') == o.events.indexOf(e);
+
   @override
   Widget build(BuildContext context) {
     final bad = e.action == 'rejected' || e.action == 'return_rejected' || e.action == 'payment_rejected';
+    final orange = e.action == 'payment_short' || e.action == 'payment_proceeded' || (e.action == 'payment_balance' && !(e.comment ?? '').contains('paid in full'));
     final who = e.username == 'system' ? 'Automatic' : '${e.userLabel}${(e.org ?? '').isNotEmpty ? ' · ${orgLabel(e.org)}' : ''}';
     final comment = (e.comment ?? '').trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(bad ? Icons.cancel : Icons.check_circle, size: 18, color: bad ? const Color(0xFFC81E1E) : const Color(0xFF057A55)),
+        Icon(bad ? Icons.cancel : orange ? Icons.error : Icons.check_circle, size: 18, color: bad ? const Color(0xFFC81E1E) : orange ? const Color(0xFFEA580C) : const Color(0xFF057A55)),
         const SizedBox(width: 8),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(eventLabel(o, e.action), style: const TextStyle(fontWeight: FontWeight.w600)),
             Text('$who · ${e.createdAt}', style: const TextStyle(color: Color(0xFF6B7280), fontSize: 12.5)),
             if (comment.isNotEmpty)
-              Text(e.action == 'payment_confirmed' ? 'UTR / transaction id: $comment' : e.action == 'payment_rejected' ? 'Reason: $comment' : comment,
+              Text(
+                  e.action == 'payment_confirmed'
+                      ? 'UTR / transaction id: $comment${isLastPaid && o.pay?.amount != null ? ' · Amount paid ${rupees(o.pay!.amount)}' : ''}'
+                      : e.action == 'payment_rejected' || e.action == 'payment_proceeded'
+                          ? 'Reason: $comment'
+                          : comment,
                   style: const TextStyle(fontSize: 13)),
           ]),
         ),
@@ -544,4 +627,124 @@ class _UpcomingTile extends StatelessWidget {
           Text(t, style: const TextStyle(color: Color(0xFF6B7280))),
         ]),
       );
+}
+
+/// The web's Confirm payment window: the amount paid and the UTR / transaction id. [total]: what the order comes to (null = an order without prices: no amount
+/// is asked for). [paid]: already received on a short payment - the amount asked for is then the next payment, up to what remains.
+class _PayDialog extends StatefulWidget {
+  const _PayDialog({required this.total, required this.paid, required this.more});
+  final double? total;
+  final double paid;
+  final bool more;
+
+  @override
+  State<_PayDialog> createState() => _PayDialogState();
+}
+
+class _PayDialogState extends State<_PayDialog> {
+  final _amt = TextEditingController();
+  final _utr = TextEditingController();
+  String? _amtErr, _utrErr;
+
+  double? get _due => widget.total == null ? null : ((widget.total! - widget.paid) * 100).round() / 100;
+  double? get _typed => double.tryParse(_amt.text.trim());
+
+  @override
+  void dispose() {
+    _amt.dispose();
+    _utr.dispose();
+    super.dispose();
+  }
+
+  /// The hint under the amount box, as the web's (red: over / zero, orange: short).
+  (String, bool, bool) _hint() {
+    final due = _due, n = _typed;
+    if (due == null || _amt.text.trim().isEmpty || n == null) return ('', false, false);
+    if (n > due + 0.001) return ('The amount paid cannot be more than the ${widget.more ? 'remaining amount' : 'total'} (${rupees(due)}).', true, false);
+    if (!(n > 0)) return ('The amount paid must be more than 0.', true, false);
+    if (n < due - 0.001) {
+      final left = ((due - n) * 100).round() / 100;
+      return (widget.more ? '${rupees(left)} will still remain.' : 'Short by ${rupees(left)}. The order will be marked orange and you will be asked for a reason to proceed.', false, true);
+    }
+    return ('', false, false);
+  }
+
+  void _save() {
+    final utr = _utr.text.trim();
+    final amount = _amt.text.trim();
+    String? ae, ue;
+    if (widget.total != null) {
+      if (amount.isEmpty) {
+        ae = 'Enter the amount paid.';
+      } else if (!RegExp(r'^\d{1,12}(\.\d{1,2})?$').hasMatch(amount)) {
+        ae = 'Enter the amount paid in numbers only.';
+      } else if (!((_typed ?? 0) > 0)) {
+        ae = 'The amount paid must be more than 0.${widget.more ? '' : ' If nothing was received, reject the payment.'}';
+      } else if ((_typed ?? 0) > (_due ?? 0) + 0.001) {
+        ae = 'The amount paid cannot be more than the ${widget.more ? 'remaining' : 'total'} amount.';
+      }
+    }
+    if (utr.isEmpty) {
+      ue = 'Enter the UTR id or transaction id.';
+    } else if (!RegExp(r'^[A-Za-z0-9][A-Za-z0-9\-_/.]{5,39}$').hasMatch(utr)) {
+      ue = 'Enter a valid UTR id / transaction id (6 to 40 letters, digits, - _ / .).';
+    }
+    if (ae != null || ue != null) return setState(() { _amtErr = ae; _utrErr = ue; });
+    Navigator.pop(context, (utr: utr, amount: amount));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (hint, bad, warn) = _hint();
+    final n = _typed, due = _due;
+    final blocked = due != null && n != null && (n > due + 0.001 || !(n > 0));
+    final short = due != null && n != null && n > 0 && n < due - 0.001;
+    return AlertDialog(
+      title: Text(widget.more ? 'Enter remaining amount' : 'Confirm payment'),
+      content: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (widget.total != null) ...[
+            Text('Order total ${rupees(widget.total)}${widget.more ? ' · already paid ${rupees(widget.paid)} · remaining ${rupees(due)}' : ''}',
+                style: const TextStyle(color: Color(0xFF6B7280), fontSize: 13)),
+            const SizedBox(height: 10),
+            TextField(
+              key: const Key('pay-amount'),
+              controller: _amt,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'^\d{0,12}\.?\d{0,2}'))],
+              onChanged: (_) => setState(() => _amtErr = null),
+              decoration: InputDecoration(
+                labelText: '${widget.more ? 'Amount paid now' : 'Amount paid'} (₹) (required)',
+                hintText: 'Amount received',
+                errorText: _amtErr,
+                errorMaxLines: 3,
+                border: const OutlineInputBorder(),
+              ),
+            ),
+            if (hint.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 4, bottom: 4),
+                child: Text(hint, key: const Key('pay-hint'), style: TextStyle(fontSize: 12.5, color: bad ? const Color(0xFFC81E1E) : warn ? const Color(0xFFC2410C) : const Color(0xFF6B7280))),
+              ),
+            const SizedBox(height: 8),
+          ],
+          TextField(
+            key: const Key('ask-field'),
+            controller: _utr,
+            maxLength: 40,
+            onChanged: (_) => setState(() => _utrErr = null),
+            decoration: InputDecoration(labelText: 'UTR id / transaction id', hintText: '6 to 40 letters, digits, - _ / .', errorText: _utrErr, errorMaxLines: 3, border: const OutlineInputBorder()),
+          ),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(
+          key: const Key('ask-ok'),
+          onPressed: blocked ? null : _save,
+          child: Text(short ? (widget.more ? 'Save part payment' : 'Save short payment') : '✓ Confirm payment'),
+        ),
+      ],
+    );
+  }
 }

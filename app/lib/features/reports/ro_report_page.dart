@@ -7,7 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/util/format.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/util/json.dart';
+import '../../core/widgets/ui.dart';
 import '../../core/widgets/common.dart';
 import '../files/file_actions.dart';
 import '../orders/application/order_list_controller.dart';
@@ -85,23 +87,21 @@ class _RoReportPageState extends ConsumerState<RoReportPage> {
     final period = from.isNotEmpty || to.isNotEmpty ? 'Orders dated ${from.isNotEmpty ? fmtDate(from) : 'the start'} – ${to.isNotEmpty ? fmtDate(to) : 'today'}' : 'All orders so far';
     final now = DateTime.now();
     final months = [for (var i = 0; i < 12; i++) DateTime(now.year, now.month - i)];
-    Widget chip(String label, bool on, VoidCallback tap, {Key? key}) => Padding(padding: const EdgeInsets.only(right: 6), child: FilterChip(key: key, label: Text(label), selected: on, onSelected: (_) => tap()));
+    Widget chip(String label, bool on, VoidCallback tap, {Key? key}) => AppChip(key: key, label, selected: on, onTap: tap);
     final groups = v.list('groups');
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(roReportProvider),
       child: ListView(key: const Key('ro-report'), padding: const EdgeInsets.fromLTRB(12, 10, 12, 32), children: [
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          _Card('Regional Officers', fmtN(all.n('n')), period),
-          _Card('Orders handled', fmtN(all.n('total')), '${fmtN(all.n('litres'))} L · ₹${money2(all.n('amount'))}'),
-          _Card('Pending', fmtN(all.n('pending')), 'Waiting for approval', color: const Color(0xFFB45309)),
-          _Card('In transit', fmtN(all.n('transit')), 'Approved, not yet delivered', color: const Color(0xFF1A56DB)),
-          _Card('Completed', fmtN(all.n('completed')), 'Delivery confirmed', color: const Color(0xFF047857)),
-          _Card('Rejected', fmtN(all.n('rejected')), '', color: const Color(0xFFC81E1E)),
+        StatGrid(children: [
+          _card('Regional Officers', fmtN(all.n('n')), period),
+          _card('Orders handled', fmtN(all.n('total')), '${fmtN(all.n('litres'))} L · ₹${money2(all.n('amount'))}'),
+          _card('Pending', fmtN(all.n('pending')), 'Waiting for approval', color: const Color(0xFFB45309)),
+          _card('In transit', fmtN(all.n('transit')), 'Approved, not yet delivered', color: const Color(0xFF1A56DB)),
+          _card('Completed', fmtN(all.n('completed')), 'Delivery confirmed', color: const Color(0xFF047857)),
+          _card('Rejected', fmtN(all.n('rejected')), '', color: const Color(0xFFC81E1E)),
         ]),
-        const SizedBox(height: 10),
-        SizedBox(
-          height: 46,
-          child: ListView(scrollDirection: Axis.horizontal, children: [
+        FilterPanel(margin: const EdgeInsets.symmetric(vertical: 10), children: [
+        ChipWrap(children: [
             chip(f.month.isEmpty ? 'Month' : '${_mon[int.parse(f.month.substring(5)) - 1]} ${f.month.substring(0, 4)}', f.month.isNotEmpty,
                 () => _pick('Month', [('', 'All months'), for (final m in months) ('${m.year}-${'${m.month}'.padLeft(2, '0')}', '${_mon[m.month - 1]} ${m.year}')], f.month, (x) {
                       final r = monthRange(x);
@@ -122,14 +122,14 @@ class _RoReportPageState extends ConsumerState<RoReportPage> {
               },
               child: const Text('Reset'),
             ),
-          ]),
-        ),
+        ]),
+        const SizedBox(height: 8),
         Row(children: [
           Expanded(
             child: TextField(
               key: const Key('ro-search'),
               controller: _q,
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Officer, region, sales area…', border: OutlineInputBorder(), isDense: true),
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Officer, region, sales area…', contentPadding: EdgeInsets.symmetric(vertical: 10)),
               onChanged: (x) {
                 _t?.cancel();
                 _t = Timer(const Duration(milliseconds: 350), () => _set(f.copyWith(q: x)));
@@ -138,6 +138,7 @@ class _RoReportPageState extends ConsumerState<RoReportPage> {
           ),
           const SizedBox(width: 8),
           FilledButton.icon(key: const Key('ro-excel'), onPressed: all.n('n') > 0 ? () => downloadRoExcel(context, ref, f) : null, icon: const Icon(Icons.download, size: 18), label: const Text('Excel')),
+        ]),
         ]),
         if (a.isLoading) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator()),
         const SizedBox(height: 6),
@@ -153,22 +154,8 @@ class _RoReportPageState extends ConsumerState<RoReportPage> {
   }
 }
 
-class _Card extends StatelessWidget {
-  const _Card(this.label, this.value, this.sub, {this.color});
-  final String label, value, sub;
-  final Color? color;
-  @override
-  Widget build(BuildContext context) => Container(
-        width: 168,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainerHighest, borderRadius: BorderRadius.circular(10)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
-          Text(value, key: Key('ro-card-$label'), style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: color)),
-          Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B7280))),
-        ]),
-      );
-}
+StatTile _card(String label, String value, String sub, {Color? color}) =>
+    StatTile(label: label, value: value, sub: sub, valueColor: color, accent: color ?? AppColors.primary, valueKey: Key('ro-card-$label'));
 
 String _pct(Object? p) => p == null ? '—' : '$p%';
 

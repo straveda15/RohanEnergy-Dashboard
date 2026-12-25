@@ -23,9 +23,8 @@ import 'package:portal/features/shell/live_updates.dart' show pollIntervalProvid
 import 'package:portal/main.dart' show noRetry;
 import 'package:portal/router.dart';
 
-/// superadmin's dev password: the kit's (the app then asks for a new one first, put back at the end), unless --dart-define=SA_PASS=… says otherwise.
+/// superadmin's dev password: the kit's, unless --dart-define=SA_PASS=… says otherwise.
 const sa = ['superadmin', String.fromEnvironment('SA_PASS', defaultValue: 'Admin#12345'), 'rohan'];
-const saForced = String.fromEnvironment('SA_PASS') == '';
 
 class FakeSource implements FileSource {
   PickedFile? next;
@@ -69,7 +68,6 @@ class WebSession {
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final source = FakeSource();
-  const temp = 'Phase8#Temp2026';
 
   Future<void> settle(WidgetTester t, [int n = 6]) async {
     for (var i = 0; i < n; i++) {
@@ -107,14 +105,7 @@ void main() {
     await t.enterText(find.byKey(const Key('login-username')), sa[0]);
     await t.enterText(find.byKey(const Key('login-password')), sa[1]);
     await t.tap(find.byKey(const Key('login-submit')));
-    if (saForced) {
-      await pumpUntil(t, find.byKey(const Key('forced-change-notice')));
-      await t.enterText(find.byKey(const Key('pw-current')), sa[1]);
-      await t.enterText(find.byKey(const Key('pw-new')), temp);
-      await t.enterText(find.byKey(const Key('pw-repeat')), temp);
-      await t.tap(find.byKey(const Key('pw-submit')));
-    }
-    await pumpUntil(t, find.byKey(const Key('tab-more')), gone: find.byKey(const Key('forced-change-notice')));
+    await pumpUntil(t, find.byKey(const Key('tab-more')));
     final api = container.read(apiClientProvider);
     final router = container.read(routerProvider);
     final meta0 = await api.get('orders.php', {'action': 'meta'});
@@ -136,7 +127,6 @@ void main() {
       await t.tap(f);
     }
 
-    try {
       // ── 1. correct a pending order: the FOC of its line typed by hand ──
       final ro = await WebSession.login(apiBase, 'fx_rohan_ro', 'Fixture#2026', 'rohan');
       final min = ((meta0['min_order'] as Map)['ea'] as num).toInt();
@@ -318,8 +308,5 @@ void main() {
       } finally {
         if (made != null) await api.post('orders.php', {'action': 'delete', 'id': made});
       }
-    } finally {
-      if (saForced) await api.post('auth.php', {'action': 'change_password', 'current_password': temp, 'new_password': sa[1]}); // the seed password back
-    }
   });
 }

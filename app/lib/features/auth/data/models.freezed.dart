@@ -16,7 +16,10 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$PortalUser {
 
- String get username; String get role; String get label; Map<String, dynamic>? get filter; List<String> get hiddenPages; String? get org; List<String> get ros; String get level; List<String> get salesAreas; bool get outlet; String? get sapCode;
+ String get username; String get role; String get label; Map<String, dynamic>? get filter; List<String> get hiddenPages; String? get org; List<String> get ros; String get level; List<String> get salesAreas; bool get outlet; String? get sapCode;/// A Distributor (its own table; signs in on the Rohan Energy tab). The app shows it like the web does: as a read-only Rohan Regional Officer
+/// of its area for the portal pages, plus its own Purchase Order pages.
+ bool get distributor; List<String> get zones;/// The "Admin" account type: a Rohan Energy Super Admin who cannot delete (the server refuses every delete; the app does not offer them).
+ bool get nodelete;
 /// Create a copy of PortalUser
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -30,20 +33,20 @@ $PortalUserCopyWith<PortalUser> get copyWith => _$PortalUserCopyWithImpl<PortalU
 @override
 bool operator ==(Object other) {
   final _this = this as PortalUser;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PortalUser&&(identical(other.username, _this.username) || other.username == _this.username)&&(identical(other.role, _this.role) || other.role == _this.role)&&(identical(other.label, _this.label) || other.label == _this.label)&&const DeepCollectionEquality().equals(other.filter, _this.filter)&&const DeepCollectionEquality().equals(other.hiddenPages, _this.hiddenPages)&&(identical(other.org, _this.org) || other.org == _this.org)&&const DeepCollectionEquality().equals(other.ros, _this.ros)&&(identical(other.level, _this.level) || other.level == _this.level)&&const DeepCollectionEquality().equals(other.salesAreas, _this.salesAreas)&&(identical(other.outlet, _this.outlet) || other.outlet == _this.outlet)&&(identical(other.sapCode, _this.sapCode) || other.sapCode == _this.sapCode));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PortalUser&&(identical(other.username, _this.username) || other.username == _this.username)&&(identical(other.role, _this.role) || other.role == _this.role)&&(identical(other.label, _this.label) || other.label == _this.label)&&const DeepCollectionEquality().equals(other.filter, _this.filter)&&const DeepCollectionEquality().equals(other.hiddenPages, _this.hiddenPages)&&(identical(other.org, _this.org) || other.org == _this.org)&&const DeepCollectionEquality().equals(other.ros, _this.ros)&&(identical(other.level, _this.level) || other.level == _this.level)&&const DeepCollectionEquality().equals(other.salesAreas, _this.salesAreas)&&(identical(other.outlet, _this.outlet) || other.outlet == _this.outlet)&&(identical(other.sapCode, _this.sapCode) || other.sapCode == _this.sapCode)&&(identical(other.distributor, _this.distributor) || other.distributor == _this.distributor)&&const DeepCollectionEquality().equals(other.zones, _this.zones)&&(identical(other.nodelete, _this.nodelete) || other.nodelete == _this.nodelete));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as PortalUser;
-  return Object.hash(runtimeType,_this.username,_this.role,_this.label,const DeepCollectionEquality().hash(_this.filter),const DeepCollectionEquality().hash(_this.hiddenPages),_this.org,const DeepCollectionEquality().hash(_this.ros),_this.level,const DeepCollectionEquality().hash(_this.salesAreas),_this.outlet,_this.sapCode);
+  return Object.hash(runtimeType,_this.username,_this.role,_this.label,const DeepCollectionEquality().hash(_this.filter),const DeepCollectionEquality().hash(_this.hiddenPages),_this.org,const DeepCollectionEquality().hash(_this.ros),_this.level,const DeepCollectionEquality().hash(_this.salesAreas),_this.outlet,_this.sapCode,_this.distributor,const DeepCollectionEquality().hash(_this.zones),_this.nodelete);
 }
 
 @override
 String toString() {
   final _this = this as PortalUser;
-  return 'PortalUser(username: ${_this.username}, role: ${_this.role}, label: ${_this.label}, filter: ${_this.filter}, hiddenPages: ${_this.hiddenPages}, org: ${_this.org}, ros: ${_this.ros}, level: ${_this.level}, salesAreas: ${_this.salesAreas}, outlet: ${_this.outlet}, sapCode: ${_this.sapCode})';
+  return 'PortalUser(username: ${_this.username}, role: ${_this.role}, label: ${_this.label}, filter: ${_this.filter}, hiddenPages: ${_this.hiddenPages}, org: ${_this.org}, ros: ${_this.ros}, level: ${_this.level}, salesAreas: ${_this.salesAreas}, outlet: ${_this.outlet}, sapCode: ${_this.sapCode}, distributor: ${_this.distributor}, zones: ${_this.zones}, nodelete: ${_this.nodelete})';
 }
 
 
@@ -54,7 +57,7 @@ abstract mixin class $PortalUserCopyWith<$Res>  {
   factory $PortalUserCopyWith(PortalUser value, $Res Function(PortalUser) _then) = _$PortalUserCopyWithImpl;
 @useResult
 $Res call({
- String username, String role, String label, Map<String, dynamic>? filter, List<String> hiddenPages, String? org, List<String> ros, String level, List<String> salesAreas, bool outlet, String? sapCode
+ String username, String role, String label, Map<String, dynamic>? filter, List<String> hiddenPages, String? org, List<String> ros, String level, List<String> salesAreas, bool outlet, String? sapCode, bool distributor, List<String> zones, bool nodelete
 });
 
 
@@ -71,7 +74,7 @@ class _$PortalUserCopyWithImpl<$Res>
 
 /// Create a copy of PortalUser
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? username = null,Object? role = null,Object? label = null,Object? filter = freezed,Object? hiddenPages = null,Object? org = freezed,Object? ros = null,Object? level = null,Object? salesAreas = null,Object? outlet = null,Object? sapCode = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? username = null,Object? role = null,Object? label = null,Object? filter = freezed,Object? hiddenPages = null,Object? org = freezed,Object? ros = null,Object? level = null,Object? salesAreas = null,Object? outlet = null,Object? sapCode = freezed,Object? distributor = null,Object? zones = null,Object? nodelete = null,}) {
   return _then(PortalUser(
 username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
@@ -84,7 +87,10 @@ as List<String>,level: null == level ? _self.level : level // ignore: cast_nulla
 as String,salesAreas: null == salesAreas ? _self.salesAreas : salesAreas // ignore: cast_nullable_to_non_nullable
 as List<String>,outlet: null == outlet ? _self.outlet : outlet // ignore: cast_nullable_to_non_nullable
 as bool,sapCode: freezed == sapCode ? _self.sapCode : sapCode // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,distributor: null == distributor ? _self.distributor : distributor // ignore: cast_nullable_to_non_nullable
+as bool,zones: null == zones ? _self.zones : zones // ignore: cast_nullable_to_non_nullable
+as List<String>,nodelete: null == nodelete ? _self.nodelete : nodelete // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
@@ -169,10 +175,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String username,  String role,  String label,  Map<String, dynamic>? filter,  List<String> hiddenPages,  String? org,  List<String> ros,  String level,  List<String> salesAreas,  bool outlet,  String? sapCode)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String username,  String role,  String label,  Map<String, dynamic>? filter,  List<String> hiddenPages,  String? org,  List<String> ros,  String level,  List<String> salesAreas,  bool outlet,  String? sapCode,  bool distributor,  List<String> zones,  bool nodelete)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _PortalUser() when $default != null:
-return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenPages,_that.org,_that.ros,_that.level,_that.salesAreas,_that.outlet,_that.sapCode);case _:
+return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenPages,_that.org,_that.ros,_that.level,_that.salesAreas,_that.outlet,_that.sapCode,_that.distributor,_that.zones,_that.nodelete);case _:
   return orElse();
 
 }
@@ -190,10 +196,10 @@ return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenP
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String username,  String role,  String label,  Map<String, dynamic>? filter,  List<String> hiddenPages,  String? org,  List<String> ros,  String level,  List<String> salesAreas,  bool outlet,  String? sapCode)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String username,  String role,  String label,  Map<String, dynamic>? filter,  List<String> hiddenPages,  String? org,  List<String> ros,  String level,  List<String> salesAreas,  bool outlet,  String? sapCode,  bool distributor,  List<String> zones,  bool nodelete)  $default,) {final _that = this;
 switch (_that) {
 case _PortalUser():
-return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenPages,_that.org,_that.ros,_that.level,_that.salesAreas,_that.outlet,_that.sapCode);case _:
+return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenPages,_that.org,_that.ros,_that.level,_that.salesAreas,_that.outlet,_that.sapCode,_that.distributor,_that.zones,_that.nodelete);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -210,10 +216,10 @@ return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenP
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String username,  String role,  String label,  Map<String, dynamic>? filter,  List<String> hiddenPages,  String? org,  List<String> ros,  String level,  List<String> salesAreas,  bool outlet,  String? sapCode)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String username,  String role,  String label,  Map<String, dynamic>? filter,  List<String> hiddenPages,  String? org,  List<String> ros,  String level,  List<String> salesAreas,  bool outlet,  String? sapCode,  bool distributor,  List<String> zones,  bool nodelete)?  $default,) {final _that = this;
 switch (_that) {
 case _PortalUser() when $default != null:
-return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenPages,_that.org,_that.ros,_that.level,_that.salesAreas,_that.outlet,_that.sapCode);case _:
+return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenPages,_that.org,_that.ros,_that.level,_that.salesAreas,_that.outlet,_that.sapCode,_that.distributor,_that.zones,_that.nodelete);case _:
   return null;
 
 }
@@ -225,7 +231,7 @@ return $default(_that.username,_that.role,_that.label,_that.filter,_that.hiddenP
 @JsonSerializable()
 
 class _PortalUser implements PortalUser {
-  const _PortalUser({required this.username, required this.role, required this.label,  Map<String, dynamic>? filter,  List<String> hiddenPages = const <String>[], this.org,  List<String> ros = const <String>[], this.level = '',  List<String> salesAreas = const <String>[], this.outlet = false, this.sapCode}): _filter = filter,_hiddenPages = hiddenPages,_ros = ros,_salesAreas = salesAreas;
+  const _PortalUser({required this.username, required this.role, required this.label,  Map<String, dynamic>? filter,  List<String> hiddenPages = const <String>[], this.org,  List<String> ros = const <String>[], this.level = '',  List<String> salesAreas = const <String>[], this.outlet = false, this.sapCode, this.distributor = false,  List<String> zones = const <String>[], this.nodelete = false}): _filter = filter,_hiddenPages = hiddenPages,_ros = ros,_salesAreas = salesAreas,_zones = zones;
   factory _PortalUser.fromJson(Map<String, dynamic> json) => _$PortalUserFromJson(json);
 
 @override final  String username;
@@ -265,6 +271,18 @@ class _PortalUser implements PortalUser {
 
 @override@JsonKey() final  bool outlet;
 @override final  String? sapCode;
+/// A Distributor (its own table; signs in on the Rohan Energy tab). The app shows it like the web does: as a read-only Rohan Regional Officer
+/// of its area for the portal pages, plus its own Purchase Order pages.
+@override@JsonKey() final  bool distributor;
+ final  List<String> _zones;
+@override@JsonKey() List<String> get zones {
+  if (_zones is EqualUnmodifiableListView) return _zones;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_zones);
+}
+
+/// The "Admin" account type: a Rohan Energy Super Admin who cannot delete (the server refuses every delete; the app does not offer them).
+@override@JsonKey() final  bool nodelete;
 
 /// Create a copy of PortalUser
 /// with the given fields replaced by the non-null parameter values.
@@ -279,18 +297,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _PortalUser&&(identical(other.username, username) || other.username == username)&&(identical(other.role, role) || other.role == role)&&(identical(other.label, label) || other.label == label)&&const DeepCollectionEquality().equals(other.filter, _filter)&&const DeepCollectionEquality().equals(other.hiddenPages, _hiddenPages)&&(identical(other.org, org) || other.org == org)&&const DeepCollectionEquality().equals(other.ros, _ros)&&(identical(other.level, level) || other.level == level)&&const DeepCollectionEquality().equals(other.salesAreas, _salesAreas)&&(identical(other.outlet, outlet) || other.outlet == outlet)&&(identical(other.sapCode, sapCode) || other.sapCode == sapCode));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _PortalUser&&(identical(other.username, username) || other.username == username)&&(identical(other.role, role) || other.role == role)&&(identical(other.label, label) || other.label == label)&&const DeepCollectionEquality().equals(other.filter, _filter)&&const DeepCollectionEquality().equals(other.hiddenPages, _hiddenPages)&&(identical(other.org, org) || other.org == org)&&const DeepCollectionEquality().equals(other.ros, _ros)&&(identical(other.level, level) || other.level == level)&&const DeepCollectionEquality().equals(other.salesAreas, _salesAreas)&&(identical(other.outlet, outlet) || other.outlet == outlet)&&(identical(other.sapCode, sapCode) || other.sapCode == sapCode)&&(identical(other.distributor, distributor) || other.distributor == distributor)&&const DeepCollectionEquality().equals(other.zones, _zones)&&(identical(other.nodelete, nodelete) || other.nodelete == nodelete));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,username,role,label,const DeepCollectionEquality().hash(_filter),const DeepCollectionEquality().hash(_hiddenPages),org,const DeepCollectionEquality().hash(_ros),level,const DeepCollectionEquality().hash(_salesAreas),outlet,sapCode);
+    return Object.hash(runtimeType,username,role,label,const DeepCollectionEquality().hash(_filter),const DeepCollectionEquality().hash(_hiddenPages),org,const DeepCollectionEquality().hash(_ros),level,const DeepCollectionEquality().hash(_salesAreas),outlet,sapCode,distributor,const DeepCollectionEquality().hash(_zones),nodelete);
 }
 
 @override
 String toString() {
-    return 'PortalUser(username: $username, role: $role, label: $label, filter: $filter, hiddenPages: $hiddenPages, org: $org, ros: $ros, level: $level, salesAreas: $salesAreas, outlet: $outlet, sapCode: $sapCode)';
+    return 'PortalUser(username: $username, role: $role, label: $label, filter: $filter, hiddenPages: $hiddenPages, org: $org, ros: $ros, level: $level, salesAreas: $salesAreas, outlet: $outlet, sapCode: $sapCode, distributor: $distributor, zones: $zones, nodelete: $nodelete)';
 }
 
 
@@ -301,7 +319,7 @@ abstract mixin class _$PortalUserCopyWith<$Res> implements $PortalUserCopyWith<$
   factory _$PortalUserCopyWith(_PortalUser value, $Res Function(_PortalUser) _then) = __$PortalUserCopyWithImpl;
 @override @useResult
 $Res call({
- String username, String role, String label, Map<String, dynamic>? filter, List<String> hiddenPages, String? org, List<String> ros, String level, List<String> salesAreas, bool outlet, String? sapCode
+ String username, String role, String label, Map<String, dynamic>? filter, List<String> hiddenPages, String? org, List<String> ros, String level, List<String> salesAreas, bool outlet, String? sapCode, bool distributor, List<String> zones, bool nodelete
 });
 
 
@@ -318,7 +336,7 @@ class __$PortalUserCopyWithImpl<$Res>
 
 /// Create a copy of PortalUser
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? username = null,Object? role = null,Object? label = null,Object? filter = freezed,Object? hiddenPages = null,Object? org = freezed,Object? ros = null,Object? level = null,Object? salesAreas = null,Object? outlet = null,Object? sapCode = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? username = null,Object? role = null,Object? label = null,Object? filter = freezed,Object? hiddenPages = null,Object? org = freezed,Object? ros = null,Object? level = null,Object? salesAreas = null,Object? outlet = null,Object? sapCode = freezed,Object? distributor = null,Object? zones = null,Object? nodelete = null,}) {
   return _then(_PortalUser(
 username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
@@ -331,7 +349,10 @@ as List<String>,level: null == level ? _self.level : level // ignore: cast_nulla
 as String,salesAreas: null == salesAreas ? _self._salesAreas : salesAreas // ignore: cast_nullable_to_non_nullable
 as List<String>,outlet: null == outlet ? _self.outlet : outlet // ignore: cast_nullable_to_non_nullable
 as bool,sapCode: freezed == sapCode ? _self.sapCode : sapCode // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,distributor: null == distributor ? _self.distributor : distributor // ignore: cast_nullable_to_non_nullable
+as bool,zones: null == zones ? _self._zones : zones // ignore: cast_nullable_to_non_nullable
+as List<String>,nodelete: null == nodelete ? _self.nodelete : nodelete // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

@@ -30,7 +30,7 @@ Re-run the earlier phases' rows after every phase, and the **Web** rows after ev
 | # | Test | How | Last result |
 |---|---|---|---|
 | 2.1 | Unit / widget tests (fake portal: tokens, refresh, errors, gate, sign-in flows) | `cd app && flutter test` | PASS 2026-12-02: 23 tests |
-| 2.2 | All 13 accounts sign in, server pages = web tabs, forced change shown for default passwords, reopen stays signed in, sign out forgets tokens | `flutter test integration_test/auth_flow_test.dart --flavor dev -d <device>` (backend running, fixtures made) | PASS 2026-12-02: 15 tests on iOS simulator and Android emulator |
+| 2.2 | All 13 accounts sign in, server pages = web tabs, no forced password change, reopen stays signed in, sign out forgets tokens | `flutter test integration_test/auth_flow_test.dart --flavor dev -d <device>` (backend running, fixtures made) | PASS 2026-12-02: 15 tests on iOS simulator and Android emulator |
 | 2.3 | Sign-in error messages (wrong password, wrong tab, unknown SAP, empty) | in 2.2 | PASS |
 | 2.4 | Forced password change, then voluntary change from Account | in 2.2 | PASS |
 | 2.5 | Real process kill and reopen stays signed in | Android: `adb shell am force-stop`, relaunch | PASS 2026-12-02 |

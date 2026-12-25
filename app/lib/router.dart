@@ -14,6 +14,7 @@ import 'features/auth/presentation/splash_screen.dart';
 import 'features/auth/presentation/update_required_screen.dart';
 import 'core/util/json.dart';
 import 'features/changelog/change_log_screen.dart';
+import 'features/distributor/dist_misc.dart';
 import 'features/files/documents_section.dart';
 import 'features/orders/presentation/order_detail_page.dart';
 import 'features/outlets/outlet_import.dart';
@@ -25,9 +26,10 @@ import 'features/shell/page_registry.dart';
 import 'features/users/officer_import.dart';
 import 'features/users/user_forms.dart';
 
-/// Screens follow the session: starting -> splash, too old -> update, signed out -> sign-in, default password -> change it, else home.
+/// Screens follow the session: starting -> splash, too old -> update, signed out -> sign-in, else home.
+/// A default password is not forced to change (as on the web); the user can change it from Account.
 final routerProvider = Provider<GoRouter>((ref) {
-  // Re-check the routes only when the answer can change (signed in / out, update gate, forced password change), not on every
+  // Re-check the routes only when the answer can change (signed in / out, update gate), not on every
   // session refresh: a needless re-check races with the screen's own navigation (e.g. closing the password screen).
   final refresh = ValueNotifier<String>(_routingKey(ref.read(sessionProvider)));
   ref.listen(sessionProvider, (_, next) => refresh.value = _routingKey(next));
@@ -43,7 +45,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       return switch (v) {
         AuthUpdateRequired() => loc == '/update' ? null : '/update',
         AuthSignedOut() => loc == '/sign-in' ? null : '/sign-in',
-        AuthSignedIn(:final session) when session.mustChangePassword => loc == '/change-password' ? null : '/change-password',
         AuthSignedIn(:final session) => _outside.contains(loc) ? _home(session.pages) : null,   // signed in: every screen of the app, but not the ones before it
         null => '/splash',
       };
@@ -52,7 +53,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/sign-in', builder: (_, _) => const SignInScreen()),
       GoRoute(path: '/update', builder: (_, _) => const UpdateRequiredScreen()),
-      GoRoute(path: '/change-password', builder: (_, _) => const ChangePasswordScreen(forced: true)),
       GoRoute(path: '/home/:page', builder: (_, st) => HomeShell(pageId: st.pathParameters['page']!)),
       GoRoute(path: '/home', redirect: (_, _) {
         final v = ref.read(sessionProvider).value;
@@ -64,6 +64,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         GoRoute(path: 'invoice', builder: (_, st) => InvoiceEditScreen(id: int.tryParse(st.pathParameters['id']!) ?? 0)),
       ]),
       GoRoute(path: '/prices', builder: (_, _) => const PricesScreen()),
+      GoRoute(path: '/distributors', builder: (_, _) => const DistributorsScreen()),
       GoRoute(path: '/bulk', builder: (_, _) => const BulkScreen()),
       GoRoute(path: '/sap/new', builder: (_, _) => const SapFormScreen()),
       GoRoute(path: '/sap/edit', builder: (_, st) => SapFormScreen(row: st.extra is J ? st.extra as J : null)),
@@ -78,8 +79,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/users/import', builder: (_, _) => const OfficerImportScreen()),
       GoRoute(path: '/outlets/import', builder: (_, _) => const OutletImportScreen()),
       GoRoute(path: '/account', builder: (_, _) => const AccountScreen(), routes: [
-        GoRoute(path: 'password', builder: (_, _) => const ChangePasswordScreen(forced: false)),
+        GoRoute(path: 'password', builder: (_, _) => const ChangePasswordScreen()),
         GoRoute(path: 'profile', builder: (_, _) => const ProfileScreen()),
+        GoRoute(path: 'distributor', builder: (_, _) => const DistProfileScreen()),
         GoRoute(path: 'superiors', builder: (_, _) => const SuperiorsScreen()),
       ]),
     ],
@@ -92,7 +94,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 });
 
 /// The screens of a user who is not (fully) signed in: a signed-in user is sent home from them.
-const _outside = {'/', '/splash', '/sign-in', '/update', '/change-password'};
+const _outside = {'/', '/splash', '/sign-in', '/update'};
 
 String _routingKey(AsyncValue<AuthState> s) {
   final v = s.value;
@@ -100,7 +102,7 @@ String _routingKey(AsyncValue<AuthState> s) {
   return switch (v) {
     AuthUpdateRequired() => 'update',
     AuthSignedOut() => 'out',
-    AuthSignedIn(:final session) => 'in:${session.mustChangePassword}:${session.user.username}',
+    AuthSignedIn(:final session) => 'in:${session.user.username}',
   };
 }
 

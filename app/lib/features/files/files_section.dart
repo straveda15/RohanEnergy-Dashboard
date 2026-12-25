@@ -40,12 +40,25 @@ class FilesSection extends ConsumerWidget {
     final payStep = meta?.perms.paymentStep ?? true;
     final delivered = o.deliveryStage == 'delivered';
     String? podWait;
+    // Tata Motors goods have their own order: Proof of Delivery -> Confirm payment -> Payment receipt (the receipt completes the order).
+    // HP DEF only orders keep: Payment receipt -> Confirm payment -> Proof of Delivery (completes the order).
+    final payDone = !payStep || o.pay?.status == 'confirmed';
     if (o.pod == null && !c.uploadPod && !delivered) {
-      podWait = !o.hasReceipt
-          ? 'Upload the payment receipt first — the Proof of Delivery comes after it.'
-          : (payStep && o.pay?.status != 'confirmed')
-              ? 'Confirm the payment first (UTR / transaction id) — the Proof of Delivery comes after it.'
-              : 'Waiting for the Rohan Energy officer to upload the Proof of Delivery.';
+      podWait = o.tataFlow
+          ? 'Waiting for the Rohan Energy officer to upload the Proof of Delivery.'
+          : !o.hasReceipt
+              ? 'Upload the payment receipt first — the Proof of Delivery comes after it.'
+              : !payDone
+                  ? 'Confirm the payment first (UTR / transaction id) — the Proof of Delivery comes after it.'
+                  : 'Waiting for the Rohan Energy officer to upload the Proof of Delivery.';
+    }
+    String? recWait;
+    if (o.receipt == null && !c.uploadReceipt && !delivered) {
+      recWait = o.tataFlow && !o.hasPod
+          ? 'Upload the Proof of Delivery first — on this order the payment receipt comes after it.'
+          : o.tataFlow && !payDone
+              ? 'Confirm the payment first (UTR / transaction id) — on this order the payment receipt comes after it.'
+              : 'Waiting for the Rohan Energy or HPCL officer to upload the payment receipt.';
     }
     return Card(
       key: const Key('files'),
@@ -63,7 +76,7 @@ class FilesSection extends ConsumerWidget {
             order: o,
             meta: meta,
             onChanged: onChanged,
-            waiting: o.receipt == null && !c.uploadReceipt && !delivered ? 'Waiting for the Rohan Energy or HPCL officer to upload the payment receipt.' : null,
+            waiting: recWait,
           ),
           _FileRow(kind: 'pod', title: 'Proof of Delivery', file: o.pod, canUpload: c.uploadPod, order: o, meta: meta, onChanged: onChanged, waiting: podWait),
           if (o.invoiceFile != null || c.uploadInvoice)
