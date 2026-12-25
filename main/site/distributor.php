@@ -7,7 +7,7 @@
  *  - The Distributor places a Purchase Order for HP DEF SKUs at the price + GST set under Inventory (the Super Admin may change the rate while deciding).
  *  - The Rohan Energy Super Admin approves or rejects it (page "Purchase Orders"). Rohan's own stock is used up at the moment of approval,
  *    exactly like an order (orders.php ordStock counts approved POs).
- *  - After approval the Distributor uploads the Proof of Delivery, confirms the payment (UTR) and uploads the payment receipt. With the receipt the PO is
+ *  - After approval the Distributor uploads the Invoice (stored under the file kind 'pod', status 'pod'), confirms the payment (UTR) and uploads the payment receipt. With the receipt the PO is
  *    completed, and only then do its EA count as that Distributor's inventory (Inventory page: total + Distributor wise).
  *
  * The requests arrive at orders.php?action=po_* (orders.php hands them to poHandle() before it looks for an officer: a Distributor is never an officer).
@@ -20,7 +20,7 @@ const PO_T_ITEMS = 'portal_po_items';
 const PO_T_FILES = 'portal_po_files';
 const PO_T_LOG   = 'portal_po_log';
 const PO_MAX_EA  = 100000;
-const PO_STATUS  = ['pending', 'approved', 'pod', 'paid', 'completed', 'rejected'];   // approved = waiting for the POD, pod = waiting for the payment, paid = waiting for the receipt
+const PO_STATUS  = ['pending', 'approved', 'pod', 'paid', 'completed', 'rejected'];   // approved = waiting for the invoice, pod = invoice uploaded (waiting for the payment), paid = waiting for the receipt
 
 /** Tables (made the first time they are needed). */
 function poEnsure(PDO $pdo): void {
@@ -45,7 +45,7 @@ function poEnsure(PDO $pdo): void {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     // where the Distributor works (zones -> regions -> districts, as JSON); added later, so older tables get the columns
     $have = array_flip($pdo->query("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = '" . PO_T_DIST . "'")->fetchAll(PDO::FETCH_COLUMN));
-    foreach (['zones' => 'TEXT NULL', 'regions' => 'TEXT NULL', 'districts' => 'MEDIUMTEXT NULL'] as $c => $def) if (!isset($have[$c])) $pdo->exec("ALTER TABLE `" . PO_T_DIST . "` ADD COLUMN `$c` $def");
+    foreach (['zones' => 'TEXT NULL', 'regions' => 'TEXT NULL', 'districts' => 'MEDIUMTEXT NULL', 'pages' => 'TEXT NULL'] as $c => $def) if (!isset($have[$c])) $pdo->exec("ALTER TABLE `" . PO_T_DIST . "` ADD COLUMN `$c` $def");
     $pdo->exec("CREATE TABLE IF NOT EXISTS `" . PO_T . "` (
         `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
         `dist_id` INT NOT NULL,
@@ -116,7 +116,8 @@ function distFindId(PDO $pdo, int $id): ?array {
 /** The session record of a signed-in Distributor. role 'distributor' is unknown to every officer page, so those pages give it nothing. */
 function distSession(array $d): array {
     return ['username' => (string)$d['username'], 'role' => 'distributor', 'label' => (string)$d['label'], 'filter' => null, 'hidden_cols' => [], 'hidden_pages' => [],
-            'org' => null, 'ros' => [], 'level' => '', 'sales_areas' => [], 'distributor' => true, 'dist_id' => (int)$d['id']];
+            'org' => null, 'ros' => array_values((array)(json_decode((string)($d['regions'] ?? ''), true) ?: [])), 'level' => '', 'sales_areas' => [], 'distributor' => true, 'dist_id' => (int)$d['id'],
+            'pages' => distPages($d), 'zones' => distPortalZones((array)(json_decode((string)($d['regions'] ?? ''), true) ?: []))];
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────────────────────────
@@ -124,6 +125,7 @@ function distSession(array $d): array {
 function poNo(int $id): string { return 'PO-' . str_pad((string)$id, 5, '0', STR_PAD_LEFT); }
 function poLog(PDO $pdo, int $id, string $action, string $by, string $note = ''): void {
     $pdo->prepare("INSERT INTO `" . PO_T_LOG . "` (po_id, action, by_name, note, created_at) VALUES (?,?,?,?,NOW())")->execute([$id, $action, $by, mb_substr($note, 0, 500)]);
+    if (function_exists('appPushQueue')) appPushQueue('po', $id, $action, $by);
 }
 /** The HP DEF SKUs a Distributor may order: pid => [pid, name, litres, rate (ex GST) | null, gst]. */
 function poProducts(PDO $pdo): array {
@@ -185,6 +187,40 @@ function poWho(PDO $pdo): array {
     if (($u['role'] ?? '') === 'superadmin' && ($u['org'] ?? null) !== 'hpcl') return ['kind' => 'admin', 'username' => $uname, 'label' => (string)($u['label'] ?? $uname)];
     ordFail(403, 'Purchase Orders are only for the Rohan Energy Super Admin and Distributors.');
 }
+/** The pages (tabs) of the Distributor portal; a Distributor sees the ones ticked in its profile (no value = all of them). */
+const PO_PAGES = ['dnew', 'dpo', 'dinv'];
+/** The normal portal pages a Distributor can be given: read-only, with the data of its own area (regions + districts) only. */
+const DIST_VIEW_PAGES = ['dashboard', 'rawdata', 'mis', 'approvals', 'allorders', 'returns', 'foc', 'sap', 'roreport'];
+function distPages(?array $d): array {
+    $all = array_merge(PO_PAGES, DIST_VIEW_PAGES);
+    $p = $d ? json_decode((string)($d['pages'] ?? ''), true) : null;
+    if (is_array($p) && in_array('myorders', $p, true)) $p[] = 'allorders';   // the first version offered "My Orders": it is the All Orders page now
+    $p = is_array($p) ? array_values(array_intersect($all, $p)) : PO_PAGES;   // an older profile (no list saved) keeps the three Purchase Order pages only
+    return $p ?: PO_PAGES;
+}
+/** Where a Distributor works, in the terms of the officer logic: portal zones, regions (regional offices) and the sales areas of the districts it was given.
+ *  A sales area is shown whole (as for a Regional Officer); no district at all = nothing (never the whole region). */
+function distPortalZones(array $regions): array {
+    $zones = [];
+    foreach (ORD_SHEET_ZONES as $z) if (array_intersect($z['ros'], $regions)) $zones[$z['zone']] = true;
+    return array_keys($zones);
+}
+function distScope(PDO $pdo, array $d): array {
+    $regions = array_values(array_filter(array_map('strval', (array)(json_decode((string)($d['regions'] ?? ''), true) ?: []))));
+    $dists = (array)(json_decode((string)($d['districts'] ?? ''), true) ?: []);
+    $zones = distPortalZones($regions);
+    $sas = [];
+    $eff = portalSaEffSql('sales_area', 'district');
+    foreach ($regions as $ro) {
+        $ds = array_values(array_filter(array_map('strval', (array)($dists[$ro] ?? []))));
+        if (!$ds) continue;
+        $st = $pdo->prepare("SELECT DISTINCT $eff FROM portal_outlets WHERE ro = ? AND district IN (" . implode(',', array_fill(0, count($ds), '?')) . ")");
+        $st->execute(array_merge([$ro], $ds));
+        foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $sa) if (trim((string)$sa) !== '') $sas[(string)$sa] = true;
+    }
+    return ['zones' => $zones, 'ros' => $regions, 'sales_areas' => array_keys($sas) ?: ['(NONE)']];
+}
+function distNeedPage(array $who, string $page): void { if ($who['kind'] === 'dist' && !in_array($page, distPages($who['d']), true)) ordFail(403, 'This page is not switched on for your login.'); }
 function poAdmin(array $who): void { if ($who['kind'] !== 'admin') ordFail(403, 'Only the Rohan Energy Super Admin can do this.'); }
 function poDist(array $who): void { if ($who['kind'] !== 'dist') ordFail(403, 'Only a Distributor can do this.'); }
 function poMyPo(PDO $pdo, array $who, int $id, bool $lock = false): array {
@@ -213,17 +249,19 @@ function poHandle(string $action, array $body): void {
         switch ($action) {
             case 'po_meta':      poMeta($pdo, $who); break;
             case 'po_list':      poList($pdo, $who); break;
-            case 'po_create':    poDist($who); poCreate($pdo, $who, $body); break;
+            case 'po_create':    poDist($who); distNeedPage($who, 'dnew'); poCreate($pdo, $who, $body); break;
             case 'po_decide':    poAdmin($who); poDecide($pdo, $who, $body); break;
-            case 'po_upload':    poDist($who); poUpload($pdo, $who, $body); break;
+            case 'po_upload':    poUpload($pdo, $who, $body); break;
             case 'po_pay':       poDist($who); poPay($pdo, $who, $body); break;
             case 'po_download':  poDownload($pdo, $who); break;
-            case 'po_inventory': poInventory($pdo, $who); break;
+            case 'po_inventory': distNeedPage($who, 'dinv'); poInventory($pdo, $who); break;
             case 'po_geo': poAdmin($who); ordOut(['geo' => (object)poGeo($pdo)]); break;
             case 'po_dist_list': poAdmin($who); poDistList($pdo); break;
             case 'po_dist_save': poAdmin($who); poDistSave($pdo, $who, $body); break;
             case 'po_dist_delete': poAdmin($who); if (portalNoDelete()) ordFail(403, NO_DELETE_MSG); poDistDelete($pdo, $body); break;
             case 'po_password':  poDist($who); poPassword($pdo, $who, $body); break;
+            case 'po_profile':   poDist($who); poProfile($who); break;
+            case 'po_profile_save': poDist($who); poProfileSave($pdo, $who, $body); break;
             default: ordFail(400, 'Unknown action.');
         }
     } catch (PDOException $e) {
@@ -238,7 +276,7 @@ function poMeta(PDO $pdo, array $who): void {
             'receipt' => ['max_bytes' => ordPodMaxBytes(), 'types' => array_keys(ORD_REC_EXT)]];
     if ($who['kind'] === 'dist') {
         $d = $who['d'];
-        $out['me'] = ['label' => $d['label'], 'username' => $d['username'], 'contact' => $d['contact'], 'phone' => $d['phone'], 'email' => $d['email'], 'gstin' => $d['gstin'], 'address' => $d['address'], 'state' => $d['state']];
+        $out['me'] = ['label' => $d['label'], 'username' => $d['username'], 'contact' => $d['contact'], 'phone' => $d['phone'], 'email' => $d['email'], 'gstin' => $d['gstin'], 'address' => $d['address'], 'state' => $d['state'], 'pages' => distPages($d)];
     } else {
         $out['pending'] = (int)$pdo->query("SELECT COUNT(*) FROM `" . PO_T . "` WHERE status = 'pending'")->fetchColumn();
     }
@@ -315,12 +353,14 @@ function poDecide(PDO $pdo, array $who, array $body): void {
     ordOut(['po' => poPos($who, $pdo, $id)]);
 }
 
-/** The Distributor uploads the Proof of Delivery (kind pod, PO approved; can be replaced until the payment is confirmed) or the payment receipt (kind payment, payment confirmed: completes the PO). */
+/** The Distributor uploads the invoice (kind invoice = stored as pod, PO approved; can be replaced until the payment is confirmed) and or the payment receipt (kind payment, payment confirmed: completes the PO). */
 function poUpload(PDO $pdo, array $who, array $body): void {
     $kind = (string)($body['kind'] ?? '');
+    if ($kind === 'invoice') $kind = 'pod';   // the invoice is stored as the first document of the PO (file kind 'pod')
     if (!in_array($kind, ['pod', 'payment'], true)) ordFail(400, 'Unknown document.');
-    $label = $kind === 'pod' ? 'Proof of Delivery' : 'payment receipt';
-    $types = $kind === 'pod' ? ORD_POD_EXT : ORD_REC_EXT;
+    poDist($who);   // the Distributor uploads both the invoice and the payment receipt
+    $label = $kind === 'pod' ? 'invoice' : 'payment receipt';
+    $types = ORD_REC_EXT;
     $id = (int)($body['id'] ?? 0);
     $f = $_FILES['file'] ?? null;
     if (!$f && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0 && !$_POST) ordFail(413, ordPodLimitMsg());
@@ -332,12 +372,12 @@ function poUpload(PDO $pdo, array $who, array $body): void {
     if ($size > ordPodMaxBytes()) ordFail(413, ordPodLimitMsg());
     $orig = ordStr(basename(str_replace('\\', '/', (string)$f['name'])), 200);
     $ext = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
-    if (!isset($types[$ext])) ordFail(422, $kind === 'pod' ? 'Only PDF, Excel (xls, xlsx), Word (doc, docx) or CSV files can be uploaded.' : 'Only PDF, Excel (xls, xlsx), Word (doc, docx), CSV or image (jpg, jpeg, png) files can be uploaded.');
+    if (!isset($types[$ext])) ordFail(422, 'Only PDF, Excel (xls, xlsx), Word (doc, docx), CSV or image (jpg, jpeg, png) files can be uploaded.');
     if (!ordPodContentOk($f['tmp_name'], $ext)) ordFail(422, 'This file does not look like a real .' . $ext . ' file.');
     $dir = ordPodDir();
     $pdo->beginTransaction();
     $po = poMyPo($pdo, $who, $id, true);
-    if ($kind === 'pod' && !in_array($po['status'], ['approved', 'pod'], true)) { $pdo->rollBack(); ordFail(409, $po['status'] === 'pending' ? 'The Proof of Delivery can only be uploaded after Rohan Energy approves the Purchase Order.' : 'The Proof of Delivery cannot be changed any more.'); }
+    if ($kind === 'pod' && !in_array($po['status'], ['approved', 'pod'], true)) { $pdo->rollBack(); ordFail(409, $po['status'] === 'pending' ? 'The invoice can only be uploaded after Rohan Energy approves the Purchase Order.' : 'The invoice cannot be changed any more: the payment is already confirmed.'); }
     if ($kind === 'payment' && $po['status'] !== 'paid') { $pdo->rollBack(); ordFail(409, $po['status'] === 'completed' ? 'This Purchase Order is already completed.' : 'Confirm the payment first (enter the UTR / transaction id): the payment receipt comes after it.'); }
     $stored = bin2hex(random_bytes(16)) . '.' . $ext;
     if (!move_uploaded_file($f['tmp_name'], $dir . '/' . $stored)) { $pdo->rollBack(); ordFail(500, 'Could not save the file on the server. Please contact the administrator.'); }
@@ -349,7 +389,7 @@ function poUpload(PDO $pdo, array $who, array $body): void {
             ->execute([$id, $kind, $orig, $stored, $types[$ext], $size, $who['label']]);
         if ($kind === 'pod') $pdo->prepare("UPDATE `" . PO_T . "` SET status = 'pod', updated_at = NOW() WHERE id = ?")->execute([$id]);
         else                 $pdo->prepare("UPDATE `" . PO_T . "` SET status = 'completed', completed_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$id]);
-        poLog($pdo, $id, $kind === 'pod' ? 'pod' : 'receipt', $who['label'], $orig);
+        poLog($pdo, $id, $kind === 'pod' ? 'invoice' : 'receipt', $who['label'], $orig);
         if ($kind === 'payment') poLog($pdo, $id, 'completed', 'System', 'The units are now in the Distributor inventory.');
         $pdo->commit();
     } catch (Exception $e) {
@@ -362,29 +402,24 @@ function poUpload(PDO $pdo, array $who, array $body): void {
     ordOut(['po' => poPos($who, $pdo, $id)]);
 }
 
-/** Confirm the payment: utr, pay_date, amount (default: the PO total). The Proof of Delivery comes first. */
+/** Confirm the payment: utr, pay_date, amount (default: the PO total). The invoice comes first. */
 function poPay(PDO $pdo, array $who, array $body): void {
     $id = (int)($body['id'] ?? 0);
     $utr = strtoupper(trim((string)($body['utr'] ?? '')));
-    $date = trim((string)($body['pay_date'] ?? ''));
     $errors = [];
     if (!preg_match('/^[A-Z0-9\-\/]{6,40}$/', $utr)) $errors['utr'] = 'Enter the UTR / transaction id (6 to 40 letters and digits).';
-    $dt = DateTime::createFromFormat('Y-m-d', $date);
-    if (!$dt || $dt->format('Y-m-d') !== $date) $errors['pay_date'] = 'Enter the payment date.';
-    elseif ($date > date('Y-m-d')) $errors['pay_date'] = 'The payment date cannot be in the future.';
-    $amt = trim((string)($body['amount'] ?? ''));
-    if ($amt === '' || !is_numeric($amt) || (float)$amt <= 0 || (float)$amt > 1000000000) $errors['amount'] = 'Enter the amount paid.';
-    if ($errors) { http_response_code(422); echo json_encode(['ok' => false, 'error' => 'Please correct the payment details.', 'fields' => $errors]); exit; }
+    if ($errors) { http_response_code(422); echo json_encode(['ok' => false, 'error' => $errors['utr'], 'fields' => $errors]); exit; }
     $pdo->beginTransaction();
     $po = poMyPo($pdo, $who, $id, true);
-    if ($po['status'] !== 'pod') { $pdo->rollBack(); ordFail(409, in_array($po['status'], ['paid', 'completed'], true) ? 'The payment of this Purchase Order is already confirmed.' : 'Upload the Proof of Delivery first: the payment is confirmed after it.'); }
-    $pdo->prepare("UPDATE `" . PO_T . "` SET status = 'paid', utr = ?, pay_date = ?, pay_amount = ?, paid_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$utr, $date, round((float)$amt, 2), $id]);
+    if ($po['status'] !== 'pod') { $pdo->rollBack(); ordFail(409, in_array($po['status'], ['paid', 'completed'], true) ? 'The payment of this Purchase Order is already confirmed.' : 'Upload the invoice first: the payment is confirmed after it.'); }
+    $q = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM `" . PO_T_ITEMS . "` WHERE po_id = ?"); $q->execute([$id]);   // only the UTR is asked: the date is today, the amount the PO total
+    $pdo->prepare("UPDATE `" . PO_T . "` SET status = 'paid', utr = ?, pay_date = CURDATE(), pay_amount = ?, paid_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$utr, round((float)$q->fetchColumn(), 2), $id]);
     poLog($pdo, $id, 'payment', $who['label'], 'UTR ' . $utr);
     $pdo->commit();
     ordOut(['po' => poPos($who, $pdo, $id)]);
 }
 
-/** Proof of Delivery / payment receipt of a PO: its Distributor and the Super Admin. */
+/** Invoice / payment receipt of a PO: its Distributor and the Super Admin. */
 function poDownload(PDO $pdo, array $who): void {
     $id = (int)($_GET['id'] ?? 0);
     $kind = ($_GET['kind'] ?? '') === 'payment' ? 'payment' : 'pod';
@@ -444,10 +479,10 @@ function poGeo(PDO $pdo): array {
     return $out;
 }
 function poDistList(PDO $pdo): void {
-    $rows = $pdo->query("SELECT d.id, d.username, d.label, d.contact, d.phone, d.email, d.gstin, d.address, d.state, d.zones, d.regions, d.districts, d.created_by, d.created_at, d.pass_by, d.pass_at,
+    $rows = $pdo->query("SELECT d.id, d.username, d.label, d.contact, d.phone, d.email, d.gstin, d.address, d.state, d.zones, d.regions, d.districts, d.pages, d.created_by, d.created_at, d.pass_by, d.pass_at,
             (SELECT COUNT(*) FROM `" . PO_T . "` p WHERE p.dist_id = d.id) AS pos, (SELECT COUNT(*) FROM `" . PO_T . "` p WHERE p.dist_id = d.id AND p.status = 'pending') AS pending
             FROM `" . PO_T_DIST . "` d ORDER BY d.label")->fetchAll();
-    foreach ($rows as &$r) { $r['zones'] = array_values((array)(json_decode((string)$r['zones'], true) ?: [])); $r['regions'] = array_values((array)(json_decode((string)$r['regions'], true) ?: [])); $r['districts'] = (object)(json_decode((string)$r['districts'], true) ?: []); $r['id'] = (int)$r['id']; $r['pos'] = (int)$r['pos']; $r['pending'] = (int)$r['pending']; }
+    foreach ($rows as &$r) { $r['zones'] = array_values((array)(json_decode((string)$r['zones'], true) ?: [])); $r['regions'] = array_values((array)(json_decode((string)$r['regions'], true) ?: [])); $r['districts'] = (object)(json_decode((string)$r['districts'], true) ?: []); $r['pages'] = distPages($r); $r['id'] = (int)$r['id']; $r['pos'] = (int)$r['pos']; $r['pending'] = (int)$r['pending']; }
     ordOut(['distributors' => $rows]);
 }
 function poDistSave(PDO $pdo, array $who, array $body): void {
@@ -497,18 +532,25 @@ function poDistSave(PDO $pdo, array $who, array $body): void {
             $districts[$r] = array_values($pick);
         }
     }
+    $pages = is_array($body['pages'] ?? null) ? array_values(array_intersect(array_merge(PO_PAGES, DIST_VIEW_PAGES), array_map('strval', $body['pages']))) : ($cur ? distPages($cur) : array_merge(PO_PAGES, DIST_VIEW_PAGES));   // not sent: an edit keeps the pages, a new Distributor gets all of them (changed later with Edit)
+    if (!$pages) $errors['pages'] = 'Tick at least one page the Distributor can see.';
     $zones = []; foreach (ORD_SHEET_ZONES as $zn => $z) if (array_intersect($z['ros'], $regions)) $zones[] = $zn;
     if ($errors) { http_response_code(422); echo json_encode(['ok' => false, 'error' => 'Please correct the highlighted fields.', 'fields' => $errors]); exit; }
-    $f = ['label' => $label, 'contact' => ordStr($body['contact'] ?? '', 100), 'phone' => $phone, 'email' => $email, 'gstin' => $gstin, 'address' => ordStr($body['address'] ?? '', 400),
-          'state' => ordStr($body['state'] ?? '', 50), 'zones' => json_encode($zones, JSON_UNESCAPED_UNICODE), 'regions' => json_encode(array_values($regions), JSON_UNESCAPED_UNICODE), 'districts' => json_encode((object)$districts, JSON_UNESCAPED_UNICODE)];
+    // the form asks for the name, login and area (a new profile), and the phone number and e-mail (an edit): what is not sent stays as it is
+    $keep = fn(string $k, int $max) => array_key_exists($k, $body) ? ordStr($body[$k], $max) : (string)($cur[$k] ?? '');
+    $phone = array_key_exists('phone', $body) ? $phone : (string)($cur['phone'] ?? '');
+    $email = array_key_exists('email', $body) ? $email : (string)($cur['email'] ?? '');
+    $gstin = array_key_exists('gstin', $body) ? $gstin : (string)($cur['gstin'] ?? '');
+    $f = ['label' => $label, 'contact' => $keep('contact', 100), 'phone' => $phone, 'email' => $email, 'gstin' => $gstin, 'address' => $keep('address', 400),
+          'state' => ordStr($body['state'] ?? '', 50), 'zones' => json_encode($zones, JSON_UNESCAPED_UNICODE), 'regions' => json_encode(array_values($regions), JSON_UNESCAPED_UNICODE), 'districts' => json_encode((object)$districts, JSON_UNESCAPED_UNICODE), 'pages' => json_encode($pages)];
     if ($cur) {
         $set = implode(', ', array_map(fn($c) => "`$c` = ?", array_keys($f))); $args = array_values($f);
         if ($pass !== '') { $set .= ', pass = ?, pass_by = ?, pass_at = CURDATE()'; array_push($args, password_hash($pass, PASSWORD_BCRYPT), $who['label']); }
         $args[] = $id;
         $pdo->prepare("UPDATE `" . PO_T_DIST . "` SET $set WHERE id = ?")->execute($args);
     } else {
-        $pdo->prepare("INSERT INTO `" . PO_T_DIST . "` (username, label, contact, phone, email, gstin, address, state, zones, regions, districts, pass, pass_by, pass_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,CURDATE(),?,NOW())")
-            ->execute([$user, $f['label'], $f['contact'], $f['phone'], $f['email'], $f['gstin'], $f['address'], $f['state'], $f['zones'], $f['regions'], $f['districts'], password_hash($pass, PASSWORD_BCRYPT), $who['label'], $who['label']]);
+        $pdo->prepare("INSERT INTO `" . PO_T_DIST . "` (username, label, contact, phone, email, gstin, address, state, zones, regions, districts, pages, pass, pass_by, pass_at, created_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,CURDATE(),?,NOW())")
+            ->execute([$user, $f['label'], $f['contact'], $f['phone'], $f['email'], $f['gstin'], $f['address'], $f['state'], $f['zones'], $f['regions'], $f['districts'], $f['pages'], password_hash($pass, PASSWORD_BCRYPT), $who['label'], $who['label']]);
     }
     poDistList($pdo);
 }
@@ -540,6 +582,26 @@ function poDistDelete(PDO $pdo, array $body): void {
     $dir = ordPodDir();
     foreach ($files as $f) { $p = $dir . '/' . basename((string)$f); if (is_file($p)) @unlink($p); }
     ordOut(['deleted' => $d['label']]);
+}
+/** The Distributor's own profile: its details (read only) and the phone number and e-mail it can change. */
+function poProfile(array $who, ?array $d = null): void {
+    $d = $d ?? $who['d'];
+    $j = fn($k) => array_values(array_filter(array_map('strval', (array)(json_decode((string)($d[$k] ?? ''), true) ?: []))));
+    $dists = (array)(json_decode((string)($d['districts'] ?? ''), true) ?: []);
+    $names = []; foreach ($dists as $list) foreach ((array)$list as $n) $names[(string)$n] = (string)$n;
+    ordOut(['profile' => ['label' => (string)$d['label'], 'username' => (string)$d['username'], 'phone' => (string)($d['phone'] ?? ''), 'email' => (string)($d['email'] ?? ''),
+        'zones' => $j('zones'), 'regions' => $j('regions'), 'districts' => array_values($names), 'pass_at' => $d['pass_at'] ?? null]]);
+}
+function poProfileSave(PDO $pdo, array $who, array $body): void {
+    $email = ordStr($body['email'] ?? '', 150);
+    $phone = ordStr($body['phone'] ?? '', 20);
+    $errors = [];
+    if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) $errors['email'] = 'Enter a valid e-mail address.';
+    if ($phone !== '' && !preg_match('/^[0-9+() -]{6,20}$/', $phone)) $errors['phone'] = 'Enter a valid phone number.';
+    if ($errors) { http_response_code(422); echo json_encode(['ok' => false, 'error' => reset($errors), 'fields' => $errors]); exit; }
+    $pdo->prepare("UPDATE `" . PO_T_DIST . "` SET phone = ?, email = ? WHERE id = ?")->execute([$phone, $email, (int)$who['d']['id']]);
+    $d = $who['d']; $d['phone'] = $phone; $d['email'] = $email;
+    poProfile($who, $d);
 }
 function poPassword(PDO $pdo, array $who, array $body): void {
     $d = $who['d'];

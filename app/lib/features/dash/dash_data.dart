@@ -48,15 +48,6 @@ class DashRepository {
   Future<J> outlet(DashFilters f, String name) async => J(await api.get('api.php', {'action': 'outlet_dive', 'f': f.json, 'name': name}));
   Future<J> execHtml(DashFilters f) async => J(await api.get('api.php', {'action': 'exec_html', 'f': f.json}));
 
-  /// Activity (the web's bell): super admins of Rohan Energy only; anybody else gets "No recent activity", as on the web.
-  Future<List<J>> activity() async {
-    try {
-      return J(await api.get('api.php', {'action': 'audit_log', 'limit': '20'})).list('log');
-    } catch (_) {
-      return const [];
-    }
-  }
-
   /// The Excel report behind a download button (dash-reports.js): [key] mtd, item, outlets, proj, pending, transit, delivered, targets, mom,
   /// daily, state, product, productDaily, ro, trend, heatmap, top, data, full. "pending" is the list of orders waiting for approval (orders.php).
   Future<Download> report(DashFilters f, String key, [String? arg]) => key == 'pending'

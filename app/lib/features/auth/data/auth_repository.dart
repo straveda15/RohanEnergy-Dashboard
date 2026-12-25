@@ -36,7 +36,12 @@ class AuthRepository {
   Future<bool> hasTokens() async => await store.read() != null;
 
   /// Changes the signed-in user's own password. The server keeps this device signed in and ends the account's other app sessions.
-  Future<void> changePassword(String current, String next) async {
+  Future<void> changePassword(String current, String next, {bool distributor = false}) async {
+    if (distributor) {
+      // a Distributor's password is in its own table (distributor.php po_password)
+      await api.post('orders.php', {'action': 'po_password', 'current': current, 'password': next});
+      return;
+    }
     await api.post('auth.php', {'action': 'change_password', 'current_password': current, 'new_password': next});
   }
 
@@ -48,6 +53,11 @@ class AuthRepository {
       // offline or already revoked: the tokens are forgotten anyway
     }
     await store.clear();
+  }
+
+  /// Push notifications for this account go to this phone from now on (app.php device_register).
+  Future<void> registerDevice(String fcmToken, String appVersion) async {
+    await api.post('app.php', {'action': 'device_register', 'fcm_token': fcmToken, 'platform': Platform.isIOS ? 'ios' : 'android', 'app_version': appVersion});
   }
 
   Future<AppVersionInfo> appVersion() async {
@@ -62,7 +72,13 @@ class AuthRepository {
 
   static SessionInfo _session(Map<String, dynamic> j) {
     try {
-      return SessionInfo.fromJson(j);
+      final s = SessionInfo.fromJson(j);
+      final u = s.user;
+      if (u.distributor) {
+        // as distributor.js distEnter: the portal pages are the Rohan Regional Officer's, read only, for the Distributor's zone
+        return s.copyWith(user: u.copyWith(role: 'zone', org: 'rohan', level: 'regional', filter: {'zone': u.zones.isEmpty ? '' : u.zones.first}));
+      }
+      return s;
     } catch (e) {
       throw ApiException('The server sent an unexpected answer. Please update the app or try again later.\n($e)');
     }

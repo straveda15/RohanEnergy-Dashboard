@@ -150,23 +150,33 @@ const ORD_RO_SA = [
 ];
 
 /**
- * Sales areas of the FY27 list above that the client's own data (SAP list, orders, MIS sheet) still files under another name. A Regional Officer given the
- * FY27 sales area on the left also sees the rows the data carries under the name(s) on the right - so they are not left with nothing. This only widens what an
- * officer sees: no outlet, order or MIS row is ever changed. Spacing and case do not matter. Add a line when the officer form shows "no SAP numbers yet" for a sales area.
- * (Rows of the old area that belong to another district are shown too; the client's data does not tell the districts apart.)
+ * Sales areas of the FY27 list above that the client's own data (SAP list, orders, MIS sheet) still files under an older, wider sales area: the OLD sales area
+ * => [district => the FY27 sales area that district belongs to]. A row of the old area in one of these districts counts for the FY27 sales area, every other row of
+ * the old area stays with the old area - so an officer sees exactly the outlets of their districts (Mandsaur Retail SA = the Mandasaur + Neemuch outlets, not all of Ratlam).
+ * Only what an officer sees is decided here: no outlet, order or MIS row is ever changed. Spacing and case do not matter.
  */
-const ORD_SA_ALIAS = [
-    'MANDSAUR RETAIL SA'   => ['RATLAM RETAIL SA'],     // MANDASAUR + NEEMUCH outlets sit under RATLAM in the client's data
-    'KUSHINAGAR RETAIL SA' => ['DEORIA RETAIL SA'],     // KAUSHINAGAR outlets sit under DEORIA
-    'PRAYAGRAJ-2 RETAIL S' => ['ALLAHABAD RETAIL SA'],  // the client's data has no PRAYAGRAJ-2: its Prayagraj outlets are ALLAHABAD
+const ORD_SA_REMAP = [
+    // empty since the client's own Zone & District sheet was loaded (Dec 2026): every SAP number now carries its FY27 sales area, so nothing needs moving by district.
+    // Kept for a future case, e.g. 'RATLAM RETAIL SA' => ['MANDASAUR' => 'MANDSAUR RETAIL SA'].
 ];
-/** The sales areas an officer given $sas really matches: those names plus the old names the client's data uses for them (ORD_SA_ALIAS). */
-function portalSaWith(array $sas): array {
+/** Comparable form of a name: upper case, runs of spaces made one. */
+function portalSaNorm(string $s): string { return strtoupper(trim(preg_replace('/\s+/', ' ', $s))); }
+/** The FY27 sales area a row of the client's data counts for (name as in ORD_SA_REMAP) - or null when it stays under the sales area it is filed under. */
+function portalSaRemap(string $salesArea, string $district): ?string {
     static $map = null;
-    if ($map === null) { $map = []; foreach (ORD_SA_ALIAS as $f => $l) $map[strtoupper(trim(preg_replace('/\s+/', ' ', $f)))] = $l; }
-    $out = array_values($sas);
-    foreach ($sas as $s) foreach ($map[strtoupper(trim(preg_replace('/\s+/', ' ', (string)$s)))] ?? [] as $l) $out[] = $l;
-    return array_values(array_unique($out));
+    if ($map === null) { $map = []; foreach (ORD_SA_REMAP as $old => $ds) foreach ($ds as $d => $new) $map[portalSaNorm($old)][portalSaNorm($d)] = $new; }
+    return $map[portalSaNorm($salesArea)][portalSaNorm($district)] ?? null;
+}
+/** Comparable name of the sales area a row counts for (its own, unless its district moves it to another FY27 sales area). */
+function portalSaEff(string $salesArea, string $district = ''): string {
+    return portalSaNorm(portalSaRemap($salesArea, $district) ?? $salesArea);
+}
+/** The same as an SQL expression over the sales area and district columns of a table (constants only: nothing typed by a user goes in). */
+function portalSaEffSql(string $saCol, string $distCol): string {
+    $n = fn(string $c) => "UPPER(TRIM(REPLACE(REPLACE(REPLACE(COALESCE($c, ''), '  ', ' '), '  ', ' '), '  ', ' ')))";
+    $whens = '';
+    foreach (ORD_SA_REMAP as $old => $ds) foreach ($ds as $d => $new) $whens .= ' WHEN ' . $n($saCol) . ' = \'' . portalSaNorm($old) . '\' AND ' . $n($distCol) . ' = \'' . portalSaNorm($d) . '\' THEN \'' . portalSaNorm($new) . '\'';
+    return $whens === '' ? $n($saCol) : '(CASE' . $whens . ' ELSE ' . $n($saCol) . ' END)';
 }
 
 /**

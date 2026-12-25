@@ -151,12 +151,23 @@ Overall: phases 0-11 are done; by effort about 85% of the whole.
 - [x] Earlier simulator suites (phases 2-10) again, iOS + Android: all pass (iOS lifecycle on the second run: its first tap on Sign In came while the sign-in page was still coming in)
 - Real phones (Files / Drive pickers for the upload, the wide Admin table on a small screen): **Phase 12**
 
-## Phase 12: Push notifications, hardening, real phones and pilot. Not started
-- [ ] **Push notifications** (moved here from Phase 6 on 4 Dec 2026): needs from you a free Firebase project (`google-services.json`, three `GoogleService-Info-*.plist`, a service-account key) and the Apple push key (`.p8`, Key ID, Team ID), in a folder outside the project (e.g. `~/RohanSecrets/`). Backend sending (who gets which notification: the same events as the web's badges / toast; short text, no amounts), app setup (Android + iOS), permission prompt, tap opens the order; `device_register` already stores the phones. Tested in foreground / background / killed on the emulator, simulator and real phones
+## Phase 12: Push notifications, hardening, real phones and pilot. Push built in source (21 Dec 2026), rest not started
+- [ ] **Push notifications**: Android built (app + `app-push.php`), checked on a test copy with a stand-in for Firebase; waiting for your Firebase project and a real try on the emulator / phones. iPhone needs a Mac and the Apple push key. Steps: `push-notifications.md`
 - [ ] **Real-phone verification:** a real Android and a real iPhone; sign-in and kill / reopen; camera, gallery (HEIC, large photos, rotation), Files / Drive / WhatsApp pickers, permission prompts and "Don't allow", uploads and downloads on real Wi-Fi and mobile data; push in foreground / background / killed; the big tables, charts and Excel files of phases 7-11 on a small screen; fixes for whatever they show
 - [ ] Crashlytics, analytics, performance (large lists and reports on a low-end phone), accessibility
 - [ ] Signed Android release build, TestFlight build
 - [ ] Full role matrix on a low-end Android, a recent Android and two iPhones; poor-network tests; a 5 to 10 person pilot for 1 to 2 weeks
+
+## Phase 13: Port to web UPDATE 35 (17 Dec 2026). Done in source; not built on a device, not committed
+The app was at web UPDATE ~24. Brought to **UPDATE 35** (the web in `main/site`), server first, then the screens. Widget tests added; `flutter analyze` clean, `flutter test` 113 passed (Flutter 3.50.1).
+- **Order flow:** the payment steps (Confirm payment with UTR, Proceed / Balance, short-payment card, "Amount paid"), the Tata delivery flow (POD -> Confirm payment -> receipt -> Delivered) and the split of a mixed HP DEF + TATA form into two orders on submit (`order2`, the web's wording). Only a Rohan Super Admin back-dates; HPCL Super Admin bulk.
+- **Rate / FOC typed on the line** (users who may: `meta.rate_foc`): FOC (EA), Final rate (incl. GST) and GST % boxes on New Order. The server (`ordQuote`) works out the figures and says what Save sends (`save` of each line); the app only sends what was typed. The "Set prices" button is gone, as on the web.
+- **FOC page:** viewable by everyone, editable only with `foc_edit` (permissions "FOC page: who may edit"); the "FOC scheme has changed" banner. **Permissions:** the new switches (rate/FOC for HPCL, HPCL Super Admin bulk, FOC edit, Tata payment step).
+- **Distributors and Purchase Orders** (new): a Distributor signs in on the "Rohan Energy" tab (token sign-in supported, user key `dist:<username>`) and gets New Purchase, Purchase Orders and Inventory; the Rohan Super Admin gets the Purchase Orders tab (rates, approve / reject, invoice and receipt, Confirm payment), the Distributors list / form and the distributors' inventory on the Inventory page.
+- **SAP Numbers:** Sales area filter, Sheet format (server-built workbook, `sap_template`), Delete (Rohan Super Admin, not an Admin account; confirmation screen first), sales-area names as the FY27 list shows them. **Admin account type** (`nodelete`): no delete offered, no Super Admin cards; the server refuses with its own message. Regional Officer form: SAP counts per sales area (`sa_info`). Password dates show the date only.
+- **Server copies brought up to date:** `appCorrectQuote` / price rate now 4 decimals (`rate4`, as UPDATE 29).
+- **Not ported (legacy only):** the Tax Invoice corrections `part=tata` and the two-invoice PDF of an order numbered in two sets before orders were split by brand; new orders never hold both brands. Push notifications and real-phone tests stay in Phase 12.
+- **Needs you:** accept the Android SDK licences (`flutter doctor --android-licenses`), then `flutter build apk --flavor <flavor>` with Flutter 3.50.1 (the machine's 3.41.7 is too old for the app's Dart ^3.14).
 
 ## Open items for you
 1. Staging copy on cPanel (to verify the sign-in header on the real server) before real users.

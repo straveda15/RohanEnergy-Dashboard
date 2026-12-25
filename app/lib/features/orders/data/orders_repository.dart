@@ -34,10 +34,18 @@ class OrdersRepository {
       'action': 'save', 'id': id, 'date': ?date, 'sap_code': sapCode, 'remarks': remarks, 'items': items, 'submit': submit,
       if (id == 0) 'client_ref': ?clientRef,
     });
-    return SaveResult(_parse(j['order'] as Map<String, dynamic>? ?? const {}, Order.fromJson), j['submitted'] == true, j['replayed'] == true);
+    return _saved(j, submitted: j['submitted'] == true);
   }
 
-  Future<Order> submit(int id) async => _parse((await api.post('orders.php', {'action': 'submit', 'id': id}))['order'] as Map<String, dynamic>? ?? const {}, Order.fromJson);
+  /// An order holds HP DEF or TATA goods, never both: a form with both is placed as two orders (the server splits it; `order2` = the TATA one).
+  SaveResult _saved(Map<String, dynamic> j, {required bool submitted}) => SaveResult(
+        _parse(j['order'] as Map<String, dynamic>? ?? const {}, Order.fromJson),
+        submitted,
+        j['replayed'] == true,
+        order2: j['split'] == true && j['order2'] is Map<String, dynamic> ? _parse(j['order2'] as Map<String, dynamic>, Order.fromJson) : null,
+      );
+
+  Future<SaveResult> submit(int id) async => _saved(await api.post('orders.php', {'action': 'submit', 'id': id}), submitted: true);
 
   Future<void> delete(int id) async => api.post('orders.php', {'action': 'delete', 'id': id});
 
@@ -55,7 +63,12 @@ class OrdersRepository {
   Future<Order> decide(int id, {required bool approve, required String? seenUpdatedAt, String comment = ''}) async => _order(
       await api.post('orders.php', {'action': approve ? 'approve' : 'reject', 'id': id, 'seen_updated_at': seenUpdatedAt ?? '', 'comment': comment}));
 
-  Future<Order> confirmPayment(int id, String utr) async => _order(await api.post('orders.php', {'action': 'confirm_payment', 'id': id, 'utr': utr}));
+  /// [amount]: the amount received now (typed, up to 2 decimals). The server refuses an amount above what is due and marks less than the total as a short payment.
+  Future<Order> confirmPayment(int id, String utr, {String amount = ''}) async =>
+      _order(await api.post('orders.php', {'action': 'confirm_payment', 'id': id, 'utr': utr, if (amount.isNotEmpty) 'amount': amount}));
+
+  /// Carry on with a short payment: a reason is required; the next steps open and the order stays marked as short paid.
+  Future<Order> proceedPayment(int id, String reason) async => _order(await api.post('orders.php', {'action': 'proceed_payment', 'id': id, 'reason': reason}));
 
   Future<Order> rejectPayment(int id, String reason) async => _order(await api.post('orders.php', {'action': 'reject_payment', 'id': id, 'reason': reason}));
 
@@ -114,8 +127,9 @@ class OrdersRepository {
 }
 
 class SaveResult {
-  const SaveResult(this.order, this.submitted, this.replayed);
+  const SaveResult(this.order, this.submitted, this.replayed, {this.order2});
   final Order order;
+  final Order? order2; // the TATA order of a form that held both brands
   final bool submitted;
   final bool replayed;
 }

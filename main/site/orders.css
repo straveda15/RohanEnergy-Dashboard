@@ -913,3 +913,17 @@ tr.po-sum td{background:#f3f4f6}
 .om-btn.d.fill{background:#e02424;color:#fff;border-color:#e02424}
 .om-btn.d.fill:hover{background:#c81e1e}
 .om-acts.nw{flex-wrap:nowrap}
+.om-items.po-items{min-width:820px;table-layout:auto}
+.po-items td:first-child{width:32%}
+.po-items .om-addrow select{max-width:300px}
+.po-static{background:#f3f4f6;color:#374151;border:1px solid #e5e7eb;border-radius:8px;padding:9px 12px;font-size:13px;min-height:38px;box-sizing:border-box;cursor:default;user-select:none}
+.po-pgh{font-size:12px;font-weight:600;color:#374151;margin-bottom:4px}.po-payg{grid-template-columns:repeat(3,minmax(0,1fr));margin:8px 0}@media(max-width:700px){.po-payg{grid-template-columns:1fr}}
+body.is-dist #sup-btn,body.is-dist .om-logbtn,body.is-dist #mis-log{display:none!important}   /* a Distributor has no change log and no Superiors page */
+
+/* long file names in a file box and in the status history never push the page wide */
+.om-dcols>*,.om-tl,.om-tli{min-width:0}
+.om-podfile{max-width:100%}
+.om-podfile b{min-width:0;flex:1 1 140px;overflow-wrap:anywhere;word-break:break-all}
+.om-podfile .om-sub{white-space:nowrap}
+.om-pod input[type=file]{min-width:0;flex:1 1 160px;text-overflow:ellipsis}
+.om-tli .m,.om-tli .c{overflow-wrap:anywhere}

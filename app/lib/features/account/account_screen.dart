@@ -27,8 +27,8 @@ class AccountScreen extends ConsumerWidget {
             isThreeLine: true,
           ),
         const Divider(),
-        ListTile(key: const Key('account-profile'), leading: const Icon(Icons.badge_outlined), title: const Text('My profile'), onTap: () => context.push('/account/profile')),
-        if (u != null && u.role != 'superadmin')   // nobody is above a Super Admin (the web shows the button to everybody else)
+        ListTile(key: const Key('account-profile'), leading: const Icon(Icons.badge_outlined), title: const Text('My profile'), onTap: () => context.push(u != null && u.distributor ? '/account/distributor' : '/account/profile')),
+        if (u != null && u.role != 'superadmin' && !u.distributor)   // nobody is above a Super Admin (the web shows the button to everybody else)
           ListTile(key: const Key('account-superiors'), leading: const Icon(Icons.account_tree_outlined), title: const Text('My superiors'), onTap: () => context.push('/account/superiors')),
         ListTile(leading: const Icon(Icons.lock_outline), title: const Text('Change password'), onTap: () => context.push('/account/password')),
         ListTile(

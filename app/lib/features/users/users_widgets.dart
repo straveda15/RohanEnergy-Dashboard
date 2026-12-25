@@ -108,9 +108,12 @@ class _ZonePickerState extends State<ZonePicker> {
 
 /// orders.js saBox: the sales areas of one region as tick-boxes, Select all / Clear, "n of m selected".
 class SalesAreaPicker extends StatelessWidget {
-  const SalesAreaPicker({super.key, required this.region, required this.list, required this.on, required this.onChanged});
+  const SalesAreaPicker({super.key, required this.region, required this.list, required this.on, required this.onChanged, this.info});
   final String region;
   final List<String> list;
+
+  /// The server's sa_info of this region: sales area -> {n: SAP numbers, d: districts} (the web's "· 12 SAP" / "no SAP numbers yet").
+  final J? info;
   final Set<String> on;
   final VoidCallback onChanged;
   @override
@@ -142,6 +145,8 @@ class SalesAreaPicker extends StatelessWidget {
             Text('${list.where(on.contains).length} of ${list.length} selected', key: const Key('sa-count'), style: TextStyle(fontSize: 12.5, color: Theme.of(context).colorScheme.outline)),
           ],
         ),
+        if (info != null && list.any((d) => info![d] != null && info!.obj(d).i('n') == 0))
+          const Hint('An officer who handles only sales areas marked “no SAP numbers yet” sees nothing: no outlet in the SAP list carries that sales area.'),
         Wrap(
           spacing: 6,
           runSpacing: 4,
@@ -149,7 +154,8 @@ class SalesAreaPicker extends StatelessWidget {
             for (final d in list)
               FilterChip(
                 key: Key('sa-$d'),
-                label: Text(d),
+                label: Text(info == null || info![d] == null ? d : (info!.obj(d).i('n') > 0 ? '$d · ${info!.obj(d).i('n')} SAP' : '$d · no SAP numbers yet')),
+                tooltip: info == null || info![d] == null ? null : info!.obj(d).strings('d').join(', '),
                 selected: on.contains(d),
                 visualDensity: VisualDensity.compact,
                 onSelected: (v) {

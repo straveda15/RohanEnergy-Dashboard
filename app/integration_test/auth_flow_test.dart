@@ -89,7 +89,7 @@ void main() {
     await t.tap(find.byKey(const Key('login-submit')));
   }
 
-  Finder signedIn() => find.byWidgetPredicate((w) => w.key == const Key('tab-more') || w.key == const Key('forced-change-notice'));
+  Finder signedIn() => find.byKey(const Key('tab-more'));
 
   // every test starts signed out (a failed test must not leave a sign-in behind for the next one)
   setUp(() async => SecureTokenStore().clear());
@@ -101,32 +101,23 @@ void main() {
       await pumpUntil(t, signedIn(), gone: loginButton);
       final s = container.read(sessionProvider).value as AuthSignedIn;
       expect(s.session.pages.map((p) => p.id).toList(), expectedPages[a[3]], reason: 'server pages = web tabs');
-      final mustChange = a[1] != 'Fixture#2026' && (a[0] != 'superadmin' || kitPasswords.contains(a[1]));
-      expect(s.session.mustChangePassword, mustChange);
-
-      if (mustChange) {
-        expect(find.byKey(const Key('forced-change-notice')), findsOneWidget);
-        await t.tap(find.byKey(const Key('forced-sign-out')));
-        await pumpUntil(t, loginButton, gone: find.byKey(const Key('forced-change-notice')));
-      } else {
-        // the bottom bar shows the app's built pages in the server's order (first 4), then More
-        for (final p in menuOf(s.session.pages).tabs) {
-          expect(find.byKey(Key('tab-${p.id}')), findsOneWidget);
-        }
-        expect(find.byKey(const Key('tab-dashboard')), findsOneWidget);   // Phase 10: every account has the Dashboard first, as on the web
-        // kill and reopen: straight back in, no sign-in
-        await close(t);
-        await launch(t);
-        await pumpUntil(t, find.byKey(const Key('tab-more')), gone: find.byKey(const Key('error-retry')));
-        expect(loginButton, findsNothing);
-        await t.tap(find.byKey(const Key('tab-more')));
-        await pumpUntil(t, find.byType(MorePage));   // the More page itself (longer since Phase 7), not the page behind it
-        await t.scrollUntilVisible(find.byKey(const Key('more-sign-out')), 200, scrollable: find.descendant(of: find.byType(MorePage), matching: find.byType(Scrollable)).first);
-        await t.ensureVisible(find.byKey(const Key('more-sign-out')));
-        await t.pump(const Duration(milliseconds: 500));
-        await t.tap(find.byKey(const Key('more-sign-out')));
-        await pumpUntil(t, loginButton, gone: find.byKey(const Key('tab-more')));
+      // the bottom bar shows the app's built pages in the server's order (first 4), then More
+      for (final p in menuOf(s.session.pages).tabs) {
+        expect(find.byKey(Key('tab-${p.id}')), findsOneWidget);
       }
+      expect(find.byKey(const Key('tab-dashboard')), findsOneWidget);   // Phase 10: every account has the Dashboard first, as on the web
+      // kill and reopen: straight back in, no sign-in
+      await close(t);
+      await launch(t);
+      await pumpUntil(t, find.byKey(const Key('tab-more')), gone: find.byKey(const Key('error-retry')));
+      expect(loginButton, findsNothing);
+      await t.tap(find.byKey(const Key('tab-more')));
+      await pumpUntil(t, find.byType(MorePage));   // the More page itself (longer since Phase 7), not the page behind it
+      await t.scrollUntilVisible(find.byKey(const Key('more-sign-out')), 200, scrollable: find.descendant(of: find.byType(MorePage), matching: find.byType(Scrollable)).first);
+      await t.ensureVisible(find.byKey(const Key('more-sign-out')));
+      await t.pump(const Duration(milliseconds: 500));
+      await t.tap(find.byKey(const Key('more-sign-out')));
+      await pumpUntil(t, loginButton, gone: find.byKey(const Key('tab-more')));
       expect(await SecureTokenStore().read(), isNull, reason: 'signing out forgets the tokens');
       await close(t);
     });
@@ -152,20 +143,22 @@ void main() {
     await close(t);
   });
 
-  testWidgets('forced password change, then the menu; then the password is put back from Account', (t) async {
+  testWidgets('password change from Account, then put back', (t) async {
     const rule = 'fxruleoutlet_123', temp = 'Changed#2026';
     await launch(t);
     await signIn(t, ['41000049', rule, 'sap', 'outlet_rule']);
-    await pumpUntil(t, find.byKey(const Key('forced-change-notice')));
+    await pumpUntil(t, find.byKey(const Key('tab-more')));
+    await t.tap(find.byKey(const Key('open-account')));
+    await pumpUntil(t, find.text('Change password'));
+    await t.tap(find.text('Change password'));
+    await pumpUntil(t, find.byKey(const Key('pw-submit')));
     await t.enterText(find.byKey(const Key('pw-current')), rule);
     await t.enterText(find.byKey(const Key('pw-new')), temp);
     await t.enterText(find.byKey(const Key('pw-repeat')), temp);
     await t.tap(find.byKey(const Key('pw-submit')));
-    await pumpUntil(t, find.byKey(const Key('tab-more')), gone: find.byKey(const Key('forced-change-notice')));
-    expect((container.read(sessionProvider).value as AuthSignedIn).session.mustChangePassword, isFalse);
+    await pumpUntil(t, find.byKey(const Key('account-sign-out')), gone: find.byKey(const Key('pw-submit')));
 
-    // the voluntary change from the Account screen (restores the fixture's rule password)
-    await t.tap(find.byKey(const Key('open-account')));
+    // and back to the fixture's rule password
     await pumpUntil(t, find.text('Change password'));
     await t.tap(find.text('Change password'));
     await pumpUntil(t, find.byKey(const Key('pw-submit')));

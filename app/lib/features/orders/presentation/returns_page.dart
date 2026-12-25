@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/widgets/ui.dart';
+
 import '../../../core/util/format.dart';
 import '../../../core/widgets/common.dart';
 import '../application/order_list_controller.dart';
@@ -88,27 +90,23 @@ class _ReturnsPageState extends ConsumerState<ReturnsPage> {
       if (ModalRoute.of(context)?.isCurrent ?? true) ref.invalidate(returnsProvider((_status, _q)));
     });
     return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-        child: TextField(
+      FilterPanel(margin: const EdgeInsets.fromLTRB(12, 10, 12, 2), children: [
+        TextField(
           key: const Key('returns-search'),
-          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Order no., outlet, SAP code or credit note', border: OutlineInputBorder(), isDense: true),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Order no., outlet, SAP code or credit note', contentPadding: EdgeInsets.symmetric(vertical: 10)),
           onChanged: (v) {
             _t?.cancel();
             _t = Timer(const Duration(milliseconds: 400), () => setState(() => _q = v.trim()));
           },
         ),
-      ),
-      SizedBox(
-        height: 44,
-        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+        const SizedBox(height: 8),
+        ChipWrap(children: [
           for (final st in ['', 'pending', 'approved', 'rejected'])
-            Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: FilterChip(label: Text(st.isEmpty ? 'All' : _retLabel[st]!), selected: _status == st, onSelected: (_) => setState(() => _status = st)),
-            ),
+            FilterChip(
+                visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, showCheckmark: false,
+                label: Text(st.isEmpty ? 'All' : _retLabel[st]!), selected: _status == st, onSelected: (_) => setState(() => _status = st)),
         ]),
-      ),
+      ]),
       Expanded(
         child: a.when(
           loading: () => const LoadingView(),

@@ -358,7 +358,7 @@ class _RegionalOfficerFormState extends ConsumerState<RegionalOfficerForm> {
             const SizedBox(height: 12),
             Text('Sales areas (SA) * — tick every sales area this officer handles', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 4),
-            SalesAreaPicker(region: region, list: f.obj('sales_areas').strings(region), on: on, onChanged: () => setState(() {})),
+            SalesAreaPicker(region: region, list: f.obj('sales_areas').strings(region), info: f['sa_info'] == null ? null : f.obj('sa_info').obj(region), on: on, onChanged: () => setState(() {})),
           ],
           if (pages != null) PageAccess(pages: pages!, onChanged: () => setState(() {})),
         ],

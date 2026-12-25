@@ -28,6 +28,11 @@ _PortalUser _$PortalUserFromJson(Map<String, dynamic> json) => _PortalUser(
       const <String>[],
   outlet: json['outlet'] as bool? ?? false,
   sapCode: json['sap_code'] as String?,
+  distributor: json['distributor'] as bool? ?? false,
+  zones:
+      (json['zones'] as List<dynamic>?)?.map((e) => e as String).toList() ??
+      const <String>[],
+  nodelete: json['nodelete'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$PortalUserToJson(_PortalUser instance) =>
@@ -43,6 +48,9 @@ Map<String, dynamic> _$PortalUserToJson(_PortalUser instance) =>
       'sales_areas': instance.salesAreas,
       'outlet': instance.outlet,
       'sap_code': instance.sapCode,
+      'distributor': instance.distributor,
+      'zones': instance.zones,
+      'nodelete': instance.nodelete,
     };
 
 _AppPage _$AppPageFromJson(Map<String, dynamic> json) =>

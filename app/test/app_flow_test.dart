@@ -91,17 +91,12 @@ void main() {
     expect(find.byKey(const Key('tab-approvals')), findsNothing);
   });
 
-  testWidgets('default password -> forced change screen, no way past it', (t) async {
+  testWidgets('default password -> straight to the menu, no forced change (as on the web)', (t) async {
     portal.setCookies = {'auth.php': ['PHPSESSID=must; path=/']};
     await pumpApp(t);
     await signIn(t, 'Rohan#12345');
-    expect(find.byKey(const Key('forced-change-notice')), findsOneWidget);
-    await t.enterText(find.byKey(const Key('pw-current')), 'Rohan#12345');
-    await t.enterText(find.byKey(const Key('pw-new')), 'short');
-    await t.enterText(find.byKey(const Key('pw-repeat')), 'short');
-    await t.tap(find.byKey(const Key('pw-submit')));
-    await t.pumpAndSettle();
-    expect(find.text('The new password must be at least 8 characters.'), findsOneWidget);
+    expect(find.text('New Order'), findsWidgets);
+    expect(find.text('Change your password'), findsNothing);
     expect(portal.count('change_password'), 0);
   });
 
@@ -136,6 +131,7 @@ void main() {
     await t.tap(find.byKey(const Key('tab-more')));
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.byKey(const Key('more-sign-out')), 200, scrollable: find.byType(Scrollable).last);
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('more-sign-out')));
     await t.pumpAndSettle();
     expect(find.text('Sign in'), findsOneWidget);

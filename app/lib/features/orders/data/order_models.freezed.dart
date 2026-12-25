@@ -18,7 +18,10 @@ mixin _$OrdersMeta {
 
  MetaMe get me; List<ProductInfo> get products; List<PriceInfo> get prices; List<StockInfo> get stock; bool get stockEnabled; Map<String, dynamic> get zones; MetaPerms get perms; MetaCount get awaiting;/// orders per status among those this user sees; the web's My Orders badge is counts.pending
  MetaCounts get counts; FileRule get pod; FileRule get receipt; MetaReturns get ret;/// what the app offers on New Order, by the server's rules (the web's "Set prices" and "Bulk order" buttons)
- MetaAppCaps get appCaps;
+ MetaAppCaps get appCaps;/// May this user change the FOC page? (Rohan Super Admin / Admin always, Rohan Zone / Regional Officers when Permissions allows; everybody else only views it.)
+ bool get focEdit;/// May this user change the Rate / GST % and the FOC of each line while placing an order? (Rohan officers always, HPCL by the Permissions switches.)
+ bool get rateFoc;/// The last change of the FOC scheme ({v, at}): the "FOC scheme has changed" banner.
+ FocAnn? get focAnn;
 /// Create a copy of OrdersMeta
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -32,20 +35,20 @@ $OrdersMetaCopyWith<OrdersMeta> get copyWith => _$OrdersMetaCopyWithImpl<OrdersM
 @override
 bool operator ==(Object other) {
   final _this = this as OrdersMeta;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OrdersMeta&&(identical(other.me, _this.me) || other.me == _this.me)&&const DeepCollectionEquality().equals(other.products, _this.products)&&const DeepCollectionEquality().equals(other.prices, _this.prices)&&const DeepCollectionEquality().equals(other.stock, _this.stock)&&(identical(other.stockEnabled, _this.stockEnabled) || other.stockEnabled == _this.stockEnabled)&&const DeepCollectionEquality().equals(other.zones, _this.zones)&&(identical(other.perms, _this.perms) || other.perms == _this.perms)&&(identical(other.awaiting, _this.awaiting) || other.awaiting == _this.awaiting)&&(identical(other.counts, _this.counts) || other.counts == _this.counts)&&(identical(other.pod, _this.pod) || other.pod == _this.pod)&&(identical(other.receipt, _this.receipt) || other.receipt == _this.receipt)&&(identical(other.ret, _this.ret) || other.ret == _this.ret)&&(identical(other.appCaps, _this.appCaps) || other.appCaps == _this.appCaps));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is OrdersMeta&&(identical(other.me, _this.me) || other.me == _this.me)&&const DeepCollectionEquality().equals(other.products, _this.products)&&const DeepCollectionEquality().equals(other.prices, _this.prices)&&const DeepCollectionEquality().equals(other.stock, _this.stock)&&(identical(other.stockEnabled, _this.stockEnabled) || other.stockEnabled == _this.stockEnabled)&&const DeepCollectionEquality().equals(other.zones, _this.zones)&&(identical(other.perms, _this.perms) || other.perms == _this.perms)&&(identical(other.awaiting, _this.awaiting) || other.awaiting == _this.awaiting)&&(identical(other.counts, _this.counts) || other.counts == _this.counts)&&(identical(other.pod, _this.pod) || other.pod == _this.pod)&&(identical(other.receipt, _this.receipt) || other.receipt == _this.receipt)&&(identical(other.ret, _this.ret) || other.ret == _this.ret)&&(identical(other.appCaps, _this.appCaps) || other.appCaps == _this.appCaps)&&(identical(other.focEdit, _this.focEdit) || other.focEdit == _this.focEdit)&&(identical(other.rateFoc, _this.rateFoc) || other.rateFoc == _this.rateFoc)&&(identical(other.focAnn, _this.focAnn) || other.focAnn == _this.focAnn));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as OrdersMeta;
-  return Object.hash(runtimeType,_this.me,const DeepCollectionEquality().hash(_this.products),const DeepCollectionEquality().hash(_this.prices),const DeepCollectionEquality().hash(_this.stock),_this.stockEnabled,const DeepCollectionEquality().hash(_this.zones),_this.perms,_this.awaiting,_this.counts,_this.pod,_this.receipt,_this.ret,_this.appCaps);
+  return Object.hash(runtimeType,_this.me,const DeepCollectionEquality().hash(_this.products),const DeepCollectionEquality().hash(_this.prices),const DeepCollectionEquality().hash(_this.stock),_this.stockEnabled,const DeepCollectionEquality().hash(_this.zones),_this.perms,_this.awaiting,_this.counts,_this.pod,_this.receipt,_this.ret,_this.appCaps,_this.focEdit,_this.rateFoc,_this.focAnn);
 }
 
 @override
 String toString() {
   final _this = this as OrdersMeta;
-  return 'OrdersMeta(me: ${_this.me}, products: ${_this.products}, prices: ${_this.prices}, stock: ${_this.stock}, stockEnabled: ${_this.stockEnabled}, zones: ${_this.zones}, perms: ${_this.perms}, awaiting: ${_this.awaiting}, counts: ${_this.counts}, pod: ${_this.pod}, receipt: ${_this.receipt}, ret: ${_this.ret}, appCaps: ${_this.appCaps})';
+  return 'OrdersMeta(me: ${_this.me}, products: ${_this.products}, prices: ${_this.prices}, stock: ${_this.stock}, stockEnabled: ${_this.stockEnabled}, zones: ${_this.zones}, perms: ${_this.perms}, awaiting: ${_this.awaiting}, counts: ${_this.counts}, pod: ${_this.pod}, receipt: ${_this.receipt}, ret: ${_this.ret}, appCaps: ${_this.appCaps}, focEdit: ${_this.focEdit}, rateFoc: ${_this.rateFoc}, focAnn: ${_this.focAnn})';
 }
 
 
@@ -56,11 +59,11 @@ abstract mixin class $OrdersMetaCopyWith<$Res>  {
   factory $OrdersMetaCopyWith(OrdersMeta value, $Res Function(OrdersMeta) _then) = _$OrdersMetaCopyWithImpl;
 @useResult
 $Res call({
- MetaMe me, List<ProductInfo> products, List<PriceInfo> prices, List<StockInfo> stock, bool stockEnabled, Map<String, dynamic> zones, MetaPerms perms, MetaCount awaiting, MetaCounts counts, FileRule pod, FileRule receipt, MetaReturns ret, MetaAppCaps appCaps
+ MetaMe me, List<ProductInfo> products, List<PriceInfo> prices, List<StockInfo> stock, bool stockEnabled, Map<String, dynamic> zones, MetaPerms perms, MetaCount awaiting, MetaCounts counts, FileRule pod, FileRule receipt, MetaReturns ret, MetaAppCaps appCaps, bool focEdit, bool rateFoc, FocAnn? focAnn
 });
 
 
-$MetaMeCopyWith<$Res> get me;$MetaPermsCopyWith<$Res> get perms;$MetaCountCopyWith<$Res> get awaiting;$MetaCountsCopyWith<$Res> get counts;$FileRuleCopyWith<$Res> get pod;$FileRuleCopyWith<$Res> get receipt;$MetaReturnsCopyWith<$Res> get ret;$MetaAppCapsCopyWith<$Res> get appCaps;
+$MetaMeCopyWith<$Res> get me;$MetaPermsCopyWith<$Res> get perms;$MetaCountCopyWith<$Res> get awaiting;$MetaCountsCopyWith<$Res> get counts;$FileRuleCopyWith<$Res> get pod;$FileRuleCopyWith<$Res> get receipt;$MetaReturnsCopyWith<$Res> get ret;$MetaAppCapsCopyWith<$Res> get appCaps;$FocAnnCopyWith<$Res>? get focAnn;
 
 }
 /// @nodoc
@@ -73,7 +76,7 @@ class _$OrdersMetaCopyWithImpl<$Res>
 
 /// Create a copy of OrdersMeta
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? me = null,Object? products = null,Object? prices = null,Object? stock = null,Object? stockEnabled = null,Object? zones = null,Object? perms = null,Object? awaiting = null,Object? counts = null,Object? pod = null,Object? receipt = null,Object? ret = null,Object? appCaps = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? me = null,Object? products = null,Object? prices = null,Object? stock = null,Object? stockEnabled = null,Object? zones = null,Object? perms = null,Object? awaiting = null,Object? counts = null,Object? pod = null,Object? receipt = null,Object? ret = null,Object? appCaps = null,Object? focEdit = null,Object? rateFoc = null,Object? focAnn = freezed,}) {
   return _then(OrdersMeta(
 me: null == me ? _self.me : me // ignore: cast_nullable_to_non_nullable
 as MetaMe,products: null == products ? _self.products : products // ignore: cast_nullable_to_non_nullable
@@ -88,7 +91,10 @@ as MetaCounts,pod: null == pod ? _self.pod : pod // ignore: cast_nullable_to_non
 as FileRule,receipt: null == receipt ? _self.receipt : receipt // ignore: cast_nullable_to_non_nullable
 as FileRule,ret: null == ret ? _self.ret : ret // ignore: cast_nullable_to_non_nullable
 as MetaReturns,appCaps: null == appCaps ? _self.appCaps : appCaps // ignore: cast_nullable_to_non_nullable
-as MetaAppCaps,
+as MetaAppCaps,focEdit: null == focEdit ? _self.focEdit : focEdit // ignore: cast_nullable_to_non_nullable
+as bool,rateFoc: null == rateFoc ? _self.rateFoc : rateFoc // ignore: cast_nullable_to_non_nullable
+as bool,focAnn: freezed == focAnn ? _self.focAnn : focAnn // ignore: cast_nullable_to_non_nullable
+as FocAnn?,
   ));
 }
 /// Create a copy of OrdersMeta
@@ -162,6 +168,18 @@ $MetaAppCapsCopyWith<$Res> get appCaps {
   
   return $MetaAppCapsCopyWith<$Res>(_self.appCaps, (value) {
     return _then(_self.copyWith(appCaps: value));
+  });
+}/// Create a copy of OrdersMeta
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$FocAnnCopyWith<$Res>? get focAnn {
+    if (_self.focAnn == null) {
+    return null;
+  }
+
+  return $FocAnnCopyWith<$Res>(_self.focAnn!, (value) {
+    return _then(_self.copyWith(focAnn: value));
   });
 }
 }
@@ -245,10 +263,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( MetaMe me,  List<ProductInfo> products,  List<PriceInfo> prices,  List<StockInfo> stock,  bool stockEnabled,  Map<String, dynamic> zones,  MetaPerms perms,  MetaCount awaiting,  MetaCounts counts,  FileRule pod,  FileRule receipt,  MetaReturns ret,  MetaAppCaps appCaps)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( MetaMe me,  List<ProductInfo> products,  List<PriceInfo> prices,  List<StockInfo> stock,  bool stockEnabled,  Map<String, dynamic> zones,  MetaPerms perms,  MetaCount awaiting,  MetaCounts counts,  FileRule pod,  FileRule receipt,  MetaReturns ret,  MetaAppCaps appCaps,  bool focEdit,  bool rateFoc,  FocAnn? focAnn)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _OrdersMeta() when $default != null:
-return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnabled,_that.zones,_that.perms,_that.awaiting,_that.counts,_that.pod,_that.receipt,_that.ret,_that.appCaps);case _:
+return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnabled,_that.zones,_that.perms,_that.awaiting,_that.counts,_that.pod,_that.receipt,_that.ret,_that.appCaps,_that.focEdit,_that.rateFoc,_that.focAnn);case _:
   return orElse();
 
 }
@@ -266,10 +284,10 @@ return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnab
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( MetaMe me,  List<ProductInfo> products,  List<PriceInfo> prices,  List<StockInfo> stock,  bool stockEnabled,  Map<String, dynamic> zones,  MetaPerms perms,  MetaCount awaiting,  MetaCounts counts,  FileRule pod,  FileRule receipt,  MetaReturns ret,  MetaAppCaps appCaps)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( MetaMe me,  List<ProductInfo> products,  List<PriceInfo> prices,  List<StockInfo> stock,  bool stockEnabled,  Map<String, dynamic> zones,  MetaPerms perms,  MetaCount awaiting,  MetaCounts counts,  FileRule pod,  FileRule receipt,  MetaReturns ret,  MetaAppCaps appCaps,  bool focEdit,  bool rateFoc,  FocAnn? focAnn)  $default,) {final _that = this;
 switch (_that) {
 case _OrdersMeta():
-return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnabled,_that.zones,_that.perms,_that.awaiting,_that.counts,_that.pod,_that.receipt,_that.ret,_that.appCaps);case _:
+return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnabled,_that.zones,_that.perms,_that.awaiting,_that.counts,_that.pod,_that.receipt,_that.ret,_that.appCaps,_that.focEdit,_that.rateFoc,_that.focAnn);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -286,10 +304,10 @@ return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnab
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( MetaMe me,  List<ProductInfo> products,  List<PriceInfo> prices,  List<StockInfo> stock,  bool stockEnabled,  Map<String, dynamic> zones,  MetaPerms perms,  MetaCount awaiting,  MetaCounts counts,  FileRule pod,  FileRule receipt,  MetaReturns ret,  MetaAppCaps appCaps)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( MetaMe me,  List<ProductInfo> products,  List<PriceInfo> prices,  List<StockInfo> stock,  bool stockEnabled,  Map<String, dynamic> zones,  MetaPerms perms,  MetaCount awaiting,  MetaCounts counts,  FileRule pod,  FileRule receipt,  MetaReturns ret,  MetaAppCaps appCaps,  bool focEdit,  bool rateFoc,  FocAnn? focAnn)?  $default,) {final _that = this;
 switch (_that) {
 case _OrdersMeta() when $default != null:
-return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnabled,_that.zones,_that.perms,_that.awaiting,_that.counts,_that.pod,_that.receipt,_that.ret,_that.appCaps);case _:
+return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnabled,_that.zones,_that.perms,_that.awaiting,_that.counts,_that.pod,_that.receipt,_that.ret,_that.appCaps,_that.focEdit,_that.rateFoc,_that.focAnn);case _:
   return null;
 
 }
@@ -301,7 +319,7 @@ return $default(_that.me,_that.products,_that.prices,_that.stock,_that.stockEnab
 @JsonSerializable()
 
 class _OrdersMeta implements OrdersMeta {
-  const _OrdersMeta({required this.me,  List<ProductInfo> products = const <ProductInfo>[],  List<PriceInfo> prices = const <PriceInfo>[],  List<StockInfo> stock = const <StockInfo>[], this.stockEnabled = false,  Map<String, dynamic> zones = const <String, dynamic>{}, this.perms = const MetaPerms(), this.awaiting = const MetaCount(), this.counts = const MetaCounts(), this.pod = const FileRule(), this.receipt = const FileRule(), this.ret = const MetaReturns(), this.appCaps = const MetaAppCaps()}): _products = products,_prices = prices,_stock = stock,_zones = zones;
+  const _OrdersMeta({required this.me,  List<ProductInfo> products = const <ProductInfo>[],  List<PriceInfo> prices = const <PriceInfo>[],  List<StockInfo> stock = const <StockInfo>[], this.stockEnabled = false,  Map<String, dynamic> zones = const <String, dynamic>{}, this.perms = const MetaPerms(), this.awaiting = const MetaCount(), this.counts = const MetaCounts(), this.pod = const FileRule(), this.receipt = const FileRule(), this.ret = const MetaReturns(), this.appCaps = const MetaAppCaps(), this.focEdit = false, this.rateFoc = false, this.focAnn}): _products = products,_prices = prices,_stock = stock,_zones = zones;
   factory _OrdersMeta.fromJson(Map<String, dynamic> json) => _$OrdersMetaFromJson(json);
 
 @override final  MetaMe me;
@@ -343,6 +361,12 @@ class _OrdersMeta implements OrdersMeta {
 @override@JsonKey() final  MetaReturns ret;
 /// what the app offers on New Order, by the server's rules (the web's "Set prices" and "Bulk order" buttons)
 @override@JsonKey() final  MetaAppCaps appCaps;
+/// May this user change the FOC page? (Rohan Super Admin / Admin always, Rohan Zone / Regional Officers when Permissions allows; everybody else only views it.)
+@override@JsonKey() final  bool focEdit;
+/// May this user change the Rate / GST % and the FOC of each line while placing an order? (Rohan officers always, HPCL by the Permissions switches.)
+@override@JsonKey() final  bool rateFoc;
+/// The last change of the FOC scheme ({v, at}): the "FOC scheme has changed" banner.
+@override final  FocAnn? focAnn;
 
 /// Create a copy of OrdersMeta
 /// with the given fields replaced by the non-null parameter values.
@@ -357,18 +381,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OrdersMeta&&(identical(other.me, me) || other.me == me)&&const DeepCollectionEquality().equals(other.products, _products)&&const DeepCollectionEquality().equals(other.prices, _prices)&&const DeepCollectionEquality().equals(other.stock, _stock)&&(identical(other.stockEnabled, stockEnabled) || other.stockEnabled == stockEnabled)&&const DeepCollectionEquality().equals(other.zones, _zones)&&(identical(other.perms, perms) || other.perms == perms)&&(identical(other.awaiting, awaiting) || other.awaiting == awaiting)&&(identical(other.counts, counts) || other.counts == counts)&&(identical(other.pod, pod) || other.pod == pod)&&(identical(other.receipt, receipt) || other.receipt == receipt)&&(identical(other.ret, ret) || other.ret == ret)&&(identical(other.appCaps, appCaps) || other.appCaps == appCaps));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OrdersMeta&&(identical(other.me, me) || other.me == me)&&const DeepCollectionEquality().equals(other.products, _products)&&const DeepCollectionEquality().equals(other.prices, _prices)&&const DeepCollectionEquality().equals(other.stock, _stock)&&(identical(other.stockEnabled, stockEnabled) || other.stockEnabled == stockEnabled)&&const DeepCollectionEquality().equals(other.zones, _zones)&&(identical(other.perms, perms) || other.perms == perms)&&(identical(other.awaiting, awaiting) || other.awaiting == awaiting)&&(identical(other.counts, counts) || other.counts == counts)&&(identical(other.pod, pod) || other.pod == pod)&&(identical(other.receipt, receipt) || other.receipt == receipt)&&(identical(other.ret, ret) || other.ret == ret)&&(identical(other.appCaps, appCaps) || other.appCaps == appCaps)&&(identical(other.focEdit, focEdit) || other.focEdit == focEdit)&&(identical(other.rateFoc, rateFoc) || other.rateFoc == rateFoc)&&(identical(other.focAnn, focAnn) || other.focAnn == focAnn));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,me,const DeepCollectionEquality().hash(_products),const DeepCollectionEquality().hash(_prices),const DeepCollectionEquality().hash(_stock),stockEnabled,const DeepCollectionEquality().hash(_zones),perms,awaiting,counts,pod,receipt,ret,appCaps);
+    return Object.hash(runtimeType,me,const DeepCollectionEquality().hash(_products),const DeepCollectionEquality().hash(_prices),const DeepCollectionEquality().hash(_stock),stockEnabled,const DeepCollectionEquality().hash(_zones),perms,awaiting,counts,pod,receipt,ret,appCaps,focEdit,rateFoc,focAnn);
 }
 
 @override
 String toString() {
-    return 'OrdersMeta(me: $me, products: $products, prices: $prices, stock: $stock, stockEnabled: $stockEnabled, zones: $zones, perms: $perms, awaiting: $awaiting, counts: $counts, pod: $pod, receipt: $receipt, ret: $ret, appCaps: $appCaps)';
+    return 'OrdersMeta(me: $me, products: $products, prices: $prices, stock: $stock, stockEnabled: $stockEnabled, zones: $zones, perms: $perms, awaiting: $awaiting, counts: $counts, pod: $pod, receipt: $receipt, ret: $ret, appCaps: $appCaps, focEdit: $focEdit, rateFoc: $rateFoc, focAnn: $focAnn)';
 }
 
 
@@ -379,11 +403,11 @@ abstract mixin class _$OrdersMetaCopyWith<$Res> implements $OrdersMetaCopyWith<$
   factory _$OrdersMetaCopyWith(_OrdersMeta value, $Res Function(_OrdersMeta) _then) = __$OrdersMetaCopyWithImpl;
 @override @useResult
 $Res call({
- MetaMe me, List<ProductInfo> products, List<PriceInfo> prices, List<StockInfo> stock, bool stockEnabled, Map<String, dynamic> zones, MetaPerms perms, MetaCount awaiting, MetaCounts counts, FileRule pod, FileRule receipt, MetaReturns ret, MetaAppCaps appCaps
+ MetaMe me, List<ProductInfo> products, List<PriceInfo> prices, List<StockInfo> stock, bool stockEnabled, Map<String, dynamic> zones, MetaPerms perms, MetaCount awaiting, MetaCounts counts, FileRule pod, FileRule receipt, MetaReturns ret, MetaAppCaps appCaps, bool focEdit, bool rateFoc, FocAnn? focAnn
 });
 
 
-@override $MetaMeCopyWith<$Res> get me;@override $MetaPermsCopyWith<$Res> get perms;@override $MetaCountCopyWith<$Res> get awaiting;@override $MetaCountsCopyWith<$Res> get counts;@override $FileRuleCopyWith<$Res> get pod;@override $FileRuleCopyWith<$Res> get receipt;@override $MetaReturnsCopyWith<$Res> get ret;@override $MetaAppCapsCopyWith<$Res> get appCaps;
+@override $MetaMeCopyWith<$Res> get me;@override $MetaPermsCopyWith<$Res> get perms;@override $MetaCountCopyWith<$Res> get awaiting;@override $MetaCountsCopyWith<$Res> get counts;@override $FileRuleCopyWith<$Res> get pod;@override $FileRuleCopyWith<$Res> get receipt;@override $MetaReturnsCopyWith<$Res> get ret;@override $MetaAppCapsCopyWith<$Res> get appCaps;@override $FocAnnCopyWith<$Res>? get focAnn;
 
 }
 /// @nodoc
@@ -396,7 +420,7 @@ class __$OrdersMetaCopyWithImpl<$Res>
 
 /// Create a copy of OrdersMeta
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? me = null,Object? products = null,Object? prices = null,Object? stock = null,Object? stockEnabled = null,Object? zones = null,Object? perms = null,Object? awaiting = null,Object? counts = null,Object? pod = null,Object? receipt = null,Object? ret = null,Object? appCaps = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? me = null,Object? products = null,Object? prices = null,Object? stock = null,Object? stockEnabled = null,Object? zones = null,Object? perms = null,Object? awaiting = null,Object? counts = null,Object? pod = null,Object? receipt = null,Object? ret = null,Object? appCaps = null,Object? focEdit = null,Object? rateFoc = null,Object? focAnn = freezed,}) {
   return _then(_OrdersMeta(
 me: null == me ? _self.me : me // ignore: cast_nullable_to_non_nullable
 as MetaMe,products: null == products ? _self._products : products // ignore: cast_nullable_to_non_nullable
@@ -411,7 +435,10 @@ as MetaCounts,pod: null == pod ? _self.pod : pod // ignore: cast_nullable_to_non
 as FileRule,receipt: null == receipt ? _self.receipt : receipt // ignore: cast_nullable_to_non_nullable
 as FileRule,ret: null == ret ? _self.ret : ret // ignore: cast_nullable_to_non_nullable
 as MetaReturns,appCaps: null == appCaps ? _self.appCaps : appCaps // ignore: cast_nullable_to_non_nullable
-as MetaAppCaps,
+as MetaAppCaps,focEdit: null == focEdit ? _self.focEdit : focEdit // ignore: cast_nullable_to_non_nullable
+as bool,rateFoc: null == rateFoc ? _self.rateFoc : rateFoc // ignore: cast_nullable_to_non_nullable
+as bool,focAnn: freezed == focAnn ? _self.focAnn : focAnn // ignore: cast_nullable_to_non_nullable
+as FocAnn?,
   ));
 }
 
@@ -487,7 +514,292 @@ $MetaAppCapsCopyWith<$Res> get appCaps {
   return $MetaAppCapsCopyWith<$Res>(_self.appCaps, (value) {
     return _then(_self.copyWith(appCaps: value));
   });
+}/// Create a copy of OrdersMeta
+/// with the given fields replaced by the non-null parameter values.
+@override
+@pragma('vm:prefer-inline')
+$FocAnnCopyWith<$Res>? get focAnn {
+    if (_self.focAnn == null) {
+    return null;
+  }
+
+  return $FocAnnCopyWith<$Res>(_self.focAnn!, (value) {
+    return _then(_self.copyWith(focAnn: value));
+  });
 }
+}
+
+
+/// @nodoc
+mixin _$FocAnn {
+
+ int get v; String get at;
+/// Create a copy of FocAnn
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$FocAnnCopyWith<FocAnn> get copyWith => _$FocAnnCopyWithImpl<FocAnn>(this as FocAnn, _$identity);
+
+  /// Serializes this FocAnn to a JSON map.
+  Map<String, dynamic> toJson();
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as FocAnn;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is FocAnn&&(identical(other.v, _this.v) || other.v == _this.v)&&(identical(other.at, _this.at) || other.at == _this.at));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode {
+  final _this = this as FocAnn;
+  return Object.hash(runtimeType,_this.v,_this.at);
+}
+
+@override
+String toString() {
+  final _this = this as FocAnn;
+  return 'FocAnn(v: ${_this.v}, at: ${_this.at})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $FocAnnCopyWith<$Res>  {
+  factory $FocAnnCopyWith(FocAnn value, $Res Function(FocAnn) _then) = _$FocAnnCopyWithImpl;
+@useResult
+$Res call({
+ int v, String at
+});
+
+
+
+
+}
+/// @nodoc
+class _$FocAnnCopyWithImpl<$Res>
+    implements $FocAnnCopyWith<$Res> {
+  _$FocAnnCopyWithImpl(this._self, this._then);
+
+  final FocAnn _self;
+  final $Res Function(FocAnn) _then;
+
+/// Create a copy of FocAnn
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? v = null,Object? at = null,}) {
+  return _then(FocAnn(
+v: null == v ? _self.v : v // ignore: cast_nullable_to_non_nullable
+as int,at: null == at ? _self.at : at // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [FocAnn].
+extension FocAnnPatterns on FocAnn {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _FocAnn value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _FocAnn() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _FocAnn value)  $default,){
+final _that = this;
+switch (_that) {
+case _FocAnn():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _FocAnn value)?  $default,){
+final _that = this;
+switch (_that) {
+case _FocAnn() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int v,  String at)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _FocAnn() when $default != null:
+return $default(_that.v,_that.at);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int v,  String at)  $default,) {final _that = this;
+switch (_that) {
+case _FocAnn():
+return $default(_that.v,_that.at);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int v,  String at)?  $default,) {final _that = this;
+switch (_that) {
+case _FocAnn() when $default != null:
+return $default(_that.v,_that.at);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+@JsonSerializable()
+
+class _FocAnn implements FocAnn {
+  const _FocAnn({this.v = 0, this.at = ''});
+  factory _FocAnn.fromJson(Map<String, dynamic> json) => _$FocAnnFromJson(json);
+
+@override@JsonKey() final  int v;
+@override@JsonKey() final  String at;
+
+/// Create a copy of FocAnn
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$FocAnnCopyWith<_FocAnn> get copyWith => __$FocAnnCopyWithImpl<_FocAnn>(this, _$identity);
+
+@override
+Map<String, dynamic> toJson() {
+  return _$FocAnnToJson(this, );
+}
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _FocAnn&&(identical(other.v, v) || other.v == v)&&(identical(other.at, at) || other.at == at));
+}
+
+@JsonKey(includeFromJson: false, includeToJson: false)
+@override
+int get hashCode {
+    return Object.hash(runtimeType,v,at);
+}
+
+@override
+String toString() {
+    return 'FocAnn(v: $v, at: $at)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$FocAnnCopyWith<$Res> implements $FocAnnCopyWith<$Res> {
+  factory _$FocAnnCopyWith(_FocAnn value, $Res Function(_FocAnn) _then) = __$FocAnnCopyWithImpl;
+@override @useResult
+$Res call({
+ int v, String at
+});
+
+
+
+
+}
+/// @nodoc
+class __$FocAnnCopyWithImpl<$Res>
+    implements _$FocAnnCopyWith<$Res> {
+  __$FocAnnCopyWithImpl(this._self, this._then);
+
+  final _FocAnn _self;
+  final $Res Function(_FocAnn) _then;
+
+/// Create a copy of FocAnn
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? v = null,Object? at = null,}) {
+  return _then(_FocAnn(
+v: null == v ? _self.v : v // ignore: cast_nullable_to_non_nullable
+as int,at: null == at ? _self.at : at // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
 }
 
 
@@ -2150,7 +2462,7 @@ as int,
 /// @nodoc
 mixin _$MetaMe {
 
- String get username; String get kind; String get level; List<String> get zones; bool get hsuper; String get sapCode;
+ String get username; String get kind; String get level; List<String> get zones; bool get hsuper; String get sapCode; List<String> get ros; List<String> get ast;
 /// Create a copy of MetaMe
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -2164,20 +2476,20 @@ $MetaMeCopyWith<MetaMe> get copyWith => _$MetaMeCopyWithImpl<MetaMe>(this as Met
 @override
 bool operator ==(Object other) {
   final _this = this as MetaMe;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MetaMe&&(identical(other.username, _this.username) || other.username == _this.username)&&(identical(other.kind, _this.kind) || other.kind == _this.kind)&&(identical(other.level, _this.level) || other.level == _this.level)&&const DeepCollectionEquality().equals(other.zones, _this.zones)&&(identical(other.hsuper, _this.hsuper) || other.hsuper == _this.hsuper)&&(identical(other.sapCode, _this.sapCode) || other.sapCode == _this.sapCode));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is MetaMe&&(identical(other.username, _this.username) || other.username == _this.username)&&(identical(other.kind, _this.kind) || other.kind == _this.kind)&&(identical(other.level, _this.level) || other.level == _this.level)&&const DeepCollectionEquality().equals(other.zones, _this.zones)&&(identical(other.hsuper, _this.hsuper) || other.hsuper == _this.hsuper)&&(identical(other.sapCode, _this.sapCode) || other.sapCode == _this.sapCode)&&const DeepCollectionEquality().equals(other.ros, _this.ros)&&const DeepCollectionEquality().equals(other.ast, _this.ast));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as MetaMe;
-  return Object.hash(runtimeType,_this.username,_this.kind,_this.level,const DeepCollectionEquality().hash(_this.zones),_this.hsuper,_this.sapCode);
+  return Object.hash(runtimeType,_this.username,_this.kind,_this.level,const DeepCollectionEquality().hash(_this.zones),_this.hsuper,_this.sapCode,const DeepCollectionEquality().hash(_this.ros),const DeepCollectionEquality().hash(_this.ast));
 }
 
 @override
 String toString() {
   final _this = this as MetaMe;
-  return 'MetaMe(username: ${_this.username}, kind: ${_this.kind}, level: ${_this.level}, zones: ${_this.zones}, hsuper: ${_this.hsuper}, sapCode: ${_this.sapCode})';
+  return 'MetaMe(username: ${_this.username}, kind: ${_this.kind}, level: ${_this.level}, zones: ${_this.zones}, hsuper: ${_this.hsuper}, sapCode: ${_this.sapCode}, ros: ${_this.ros}, ast: ${_this.ast})';
 }
 
 
@@ -2188,7 +2500,7 @@ abstract mixin class $MetaMeCopyWith<$Res>  {
   factory $MetaMeCopyWith(MetaMe value, $Res Function(MetaMe) _then) = _$MetaMeCopyWithImpl;
 @useResult
 $Res call({
- String username, String kind, String level, List<String> zones, bool hsuper, String sapCode
+ String username, String kind, String level, List<String> zones, bool hsuper, String sapCode, List<String> ros, List<String> ast
 });
 
 
@@ -2205,7 +2517,7 @@ class _$MetaMeCopyWithImpl<$Res>
 
 /// Create a copy of MetaMe
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? username = null,Object? kind = null,Object? level = null,Object? zones = null,Object? hsuper = null,Object? sapCode = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? username = null,Object? kind = null,Object? level = null,Object? zones = null,Object? hsuper = null,Object? sapCode = null,Object? ros = null,Object? ast = null,}) {
   return _then(MetaMe(
 username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String,kind: null == kind ? _self.kind : kind // ignore: cast_nullable_to_non_nullable
@@ -2213,7 +2525,9 @@ as String,level: null == level ? _self.level : level // ignore: cast_nullable_to
 as String,zones: null == zones ? _self.zones : zones // ignore: cast_nullable_to_non_nullable
 as List<String>,hsuper: null == hsuper ? _self.hsuper : hsuper // ignore: cast_nullable_to_non_nullable
 as bool,sapCode: null == sapCode ? _self.sapCode : sapCode // ignore: cast_nullable_to_non_nullable
-as String,
+as String,ros: null == ros ? _self.ros : ros // ignore: cast_nullable_to_non_nullable
+as List<String>,ast: null == ast ? _self.ast : ast // ignore: cast_nullable_to_non_nullable
+as List<String>,
   ));
 }
 
@@ -2298,10 +2612,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String username,  String kind,  String level,  List<String> zones,  bool hsuper,  String sapCode)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String username,  String kind,  String level,  List<String> zones,  bool hsuper,  String sapCode,  List<String> ros,  List<String> ast)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _MetaMe() when $default != null:
-return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_that.sapCode);case _:
+return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_that.sapCode,_that.ros,_that.ast);case _:
   return orElse();
 
 }
@@ -2319,10 +2633,10 @@ return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String username,  String kind,  String level,  List<String> zones,  bool hsuper,  String sapCode)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String username,  String kind,  String level,  List<String> zones,  bool hsuper,  String sapCode,  List<String> ros,  List<String> ast)  $default,) {final _that = this;
 switch (_that) {
 case _MetaMe():
-return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_that.sapCode);case _:
+return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_that.sapCode,_that.ros,_that.ast);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -2339,10 +2653,10 @@ return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String username,  String kind,  String level,  List<String> zones,  bool hsuper,  String sapCode)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String username,  String kind,  String level,  List<String> zones,  bool hsuper,  String sapCode,  List<String> ros,  List<String> ast)?  $default,) {final _that = this;
 switch (_that) {
 case _MetaMe() when $default != null:
-return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_that.sapCode);case _:
+return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_that.sapCode,_that.ros,_that.ast);case _:
   return null;
 
 }
@@ -2354,7 +2668,7 @@ return $default(_that.username,_that.kind,_that.level,_that.zones,_that.hsuper,_
 @JsonSerializable()
 
 class _MetaMe implements MetaMe {
-  const _MetaMe({required this.username, required this.kind, this.level = 'zone',  List<String> zones = const <String>[], this.hsuper = false, this.sapCode = ''}): _zones = zones;
+  const _MetaMe({required this.username, required this.kind, this.level = 'zone',  List<String> zones = const <String>[], this.hsuper = false, this.sapCode = '',  List<String> ros = const <String>[],  List<String> ast = const <String>[]}): _zones = zones,_ros = ros,_ast = ast;
   factory _MetaMe.fromJson(Map<String, dynamic> json) => _$MetaMeFromJson(json);
 
 @override final  String username;
@@ -2369,6 +2683,20 @@ class _MetaMe implements MetaMe {
 
 @override@JsonKey() final  bool hsuper;
 @override@JsonKey() final  String sapCode;
+ final  List<String> _ros;
+@override@JsonKey() List<String> get ros {
+  if (_ros is EqualUnmodifiableListView) return _ros;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_ros);
+}
+
+ final  List<String> _ast;
+@override@JsonKey() List<String> get ast {
+  if (_ast is EqualUnmodifiableListView) return _ast;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_ast);
+}
+
 
 /// Create a copy of MetaMe
 /// with the given fields replaced by the non-null parameter values.
@@ -2383,18 +2711,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MetaMe&&(identical(other.username, username) || other.username == username)&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.level, level) || other.level == level)&&const DeepCollectionEquality().equals(other.zones, _zones)&&(identical(other.hsuper, hsuper) || other.hsuper == hsuper)&&(identical(other.sapCode, sapCode) || other.sapCode == sapCode));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MetaMe&&(identical(other.username, username) || other.username == username)&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.level, level) || other.level == level)&&const DeepCollectionEquality().equals(other.zones, _zones)&&(identical(other.hsuper, hsuper) || other.hsuper == hsuper)&&(identical(other.sapCode, sapCode) || other.sapCode == sapCode)&&const DeepCollectionEquality().equals(other.ros, _ros)&&const DeepCollectionEquality().equals(other.ast, _ast));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,username,kind,level,const DeepCollectionEquality().hash(_zones),hsuper,sapCode);
+    return Object.hash(runtimeType,username,kind,level,const DeepCollectionEquality().hash(_zones),hsuper,sapCode,const DeepCollectionEquality().hash(_ros),const DeepCollectionEquality().hash(_ast));
 }
 
 @override
 String toString() {
-    return 'MetaMe(username: $username, kind: $kind, level: $level, zones: $zones, hsuper: $hsuper, sapCode: $sapCode)';
+    return 'MetaMe(username: $username, kind: $kind, level: $level, zones: $zones, hsuper: $hsuper, sapCode: $sapCode, ros: $ros, ast: $ast)';
 }
 
 
@@ -2405,7 +2733,7 @@ abstract mixin class _$MetaMeCopyWith<$Res> implements $MetaMeCopyWith<$Res> {
   factory _$MetaMeCopyWith(_MetaMe value, $Res Function(_MetaMe) _then) = __$MetaMeCopyWithImpl;
 @override @useResult
 $Res call({
- String username, String kind, String level, List<String> zones, bool hsuper, String sapCode
+ String username, String kind, String level, List<String> zones, bool hsuper, String sapCode, List<String> ros, List<String> ast
 });
 
 
@@ -2422,7 +2750,7 @@ class __$MetaMeCopyWithImpl<$Res>
 
 /// Create a copy of MetaMe
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? username = null,Object? kind = null,Object? level = null,Object? zones = null,Object? hsuper = null,Object? sapCode = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? username = null,Object? kind = null,Object? level = null,Object? zones = null,Object? hsuper = null,Object? sapCode = null,Object? ros = null,Object? ast = null,}) {
   return _then(_MetaMe(
 username: null == username ? _self.username : username // ignore: cast_nullable_to_non_nullable
 as String,kind: null == kind ? _self.kind : kind // ignore: cast_nullable_to_non_nullable
@@ -2430,7 +2758,9 @@ as String,level: null == level ? _self.level : level // ignore: cast_nullable_to
 as String,zones: null == zones ? _self._zones : zones // ignore: cast_nullable_to_non_nullable
 as List<String>,hsuper: null == hsuper ? _self.hsuper : hsuper // ignore: cast_nullable_to_non_nullable
 as bool,sapCode: null == sapCode ? _self.sapCode : sapCode // ignore: cast_nullable_to_non_nullable
-as String,
+as String,ros: null == ros ? _self._ros : ros // ignore: cast_nullable_to_non_nullable
+as List<String>,ast: null == ast ? _self._ast : ast // ignore: cast_nullable_to_non_nullable
+as List<String>,
   ));
 }
 
@@ -3272,7 +3602,7 @@ as int?,
 /// @nodoc
 mixin _$Quote {
 
- String get date; bool get dateEditable; String? get dateError; bool get sapFixed; QuoteOutlet? get outlet; String? get sapError; List<QuoteLine> get lines; QuoteTotals get totals; Map<String, String> get submitErrors; bool get canSubmit; String get approversText; bool get finalOnSubmit;
+ String get date; bool get dateEditable; String? get dateError; bool get sapFixed; QuoteOutlet? get outlet; String? get sapError; List<QuoteLine> get lines; QuoteTotals get totals; Map<String, String> get submitErrors; bool get canSubmit; String get approversText; bool get finalOnSubmit; bool get rateFoc;
 /// Create a copy of Quote
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -3286,20 +3616,20 @@ $QuoteCopyWith<Quote> get copyWith => _$QuoteCopyWithImpl<Quote>(this as Quote, 
 @override
 bool operator ==(Object other) {
   final _this = this as Quote;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Quote&&(identical(other.date, _this.date) || other.date == _this.date)&&(identical(other.dateEditable, _this.dateEditable) || other.dateEditable == _this.dateEditable)&&(identical(other.dateError, _this.dateError) || other.dateError == _this.dateError)&&(identical(other.sapFixed, _this.sapFixed) || other.sapFixed == _this.sapFixed)&&(identical(other.outlet, _this.outlet) || other.outlet == _this.outlet)&&(identical(other.sapError, _this.sapError) || other.sapError == _this.sapError)&&const DeepCollectionEquality().equals(other.lines, _this.lines)&&(identical(other.totals, _this.totals) || other.totals == _this.totals)&&const DeepCollectionEquality().equals(other.submitErrors, _this.submitErrors)&&(identical(other.canSubmit, _this.canSubmit) || other.canSubmit == _this.canSubmit)&&(identical(other.approversText, _this.approversText) || other.approversText == _this.approversText)&&(identical(other.finalOnSubmit, _this.finalOnSubmit) || other.finalOnSubmit == _this.finalOnSubmit));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Quote&&(identical(other.date, _this.date) || other.date == _this.date)&&(identical(other.dateEditable, _this.dateEditable) || other.dateEditable == _this.dateEditable)&&(identical(other.dateError, _this.dateError) || other.dateError == _this.dateError)&&(identical(other.sapFixed, _this.sapFixed) || other.sapFixed == _this.sapFixed)&&(identical(other.outlet, _this.outlet) || other.outlet == _this.outlet)&&(identical(other.sapError, _this.sapError) || other.sapError == _this.sapError)&&const DeepCollectionEquality().equals(other.lines, _this.lines)&&(identical(other.totals, _this.totals) || other.totals == _this.totals)&&const DeepCollectionEquality().equals(other.submitErrors, _this.submitErrors)&&(identical(other.canSubmit, _this.canSubmit) || other.canSubmit == _this.canSubmit)&&(identical(other.approversText, _this.approversText) || other.approversText == _this.approversText)&&(identical(other.finalOnSubmit, _this.finalOnSubmit) || other.finalOnSubmit == _this.finalOnSubmit)&&(identical(other.rateFoc, _this.rateFoc) || other.rateFoc == _this.rateFoc));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Quote;
-  return Object.hash(runtimeType,_this.date,_this.dateEditable,_this.dateError,_this.sapFixed,_this.outlet,_this.sapError,const DeepCollectionEquality().hash(_this.lines),_this.totals,const DeepCollectionEquality().hash(_this.submitErrors),_this.canSubmit,_this.approversText,_this.finalOnSubmit);
+  return Object.hash(runtimeType,_this.date,_this.dateEditable,_this.dateError,_this.sapFixed,_this.outlet,_this.sapError,const DeepCollectionEquality().hash(_this.lines),_this.totals,const DeepCollectionEquality().hash(_this.submitErrors),_this.canSubmit,_this.approversText,_this.finalOnSubmit,_this.rateFoc);
 }
 
 @override
 String toString() {
   final _this = this as Quote;
-  return 'Quote(date: ${_this.date}, dateEditable: ${_this.dateEditable}, dateError: ${_this.dateError}, sapFixed: ${_this.sapFixed}, outlet: ${_this.outlet}, sapError: ${_this.sapError}, lines: ${_this.lines}, totals: ${_this.totals}, submitErrors: ${_this.submitErrors}, canSubmit: ${_this.canSubmit}, approversText: ${_this.approversText}, finalOnSubmit: ${_this.finalOnSubmit})';
+  return 'Quote(date: ${_this.date}, dateEditable: ${_this.dateEditable}, dateError: ${_this.dateError}, sapFixed: ${_this.sapFixed}, outlet: ${_this.outlet}, sapError: ${_this.sapError}, lines: ${_this.lines}, totals: ${_this.totals}, submitErrors: ${_this.submitErrors}, canSubmit: ${_this.canSubmit}, approversText: ${_this.approversText}, finalOnSubmit: ${_this.finalOnSubmit}, rateFoc: ${_this.rateFoc})';
 }
 
 
@@ -3310,7 +3640,7 @@ abstract mixin class $QuoteCopyWith<$Res>  {
   factory $QuoteCopyWith(Quote value, $Res Function(Quote) _then) = _$QuoteCopyWithImpl;
 @useResult
 $Res call({
- String date, bool dateEditable, String? dateError, bool sapFixed, QuoteOutlet? outlet, String? sapError, List<QuoteLine> lines, QuoteTotals totals, Map<String, String> submitErrors, bool canSubmit, String approversText, bool finalOnSubmit
+ String date, bool dateEditable, String? dateError, bool sapFixed, QuoteOutlet? outlet, String? sapError, List<QuoteLine> lines, QuoteTotals totals, Map<String, String> submitErrors, bool canSubmit, String approversText, bool finalOnSubmit, bool rateFoc
 });
 
 
@@ -3327,7 +3657,7 @@ class _$QuoteCopyWithImpl<$Res>
 
 /// Create a copy of Quote
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? date = null,Object? dateEditable = null,Object? dateError = freezed,Object? sapFixed = null,Object? outlet = freezed,Object? sapError = freezed,Object? lines = null,Object? totals = null,Object? submitErrors = null,Object? canSubmit = null,Object? approversText = null,Object? finalOnSubmit = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? date = null,Object? dateEditable = null,Object? dateError = freezed,Object? sapFixed = null,Object? outlet = freezed,Object? sapError = freezed,Object? lines = null,Object? totals = null,Object? submitErrors = null,Object? canSubmit = null,Object? approversText = null,Object? finalOnSubmit = null,Object? rateFoc = null,}) {
   return _then(Quote(
 date: null == date ? _self.date : date // ignore: cast_nullable_to_non_nullable
 as String,dateEditable: null == dateEditable ? _self.dateEditable : dateEditable // ignore: cast_nullable_to_non_nullable
@@ -3341,6 +3671,7 @@ as QuoteTotals,submitErrors: null == submitErrors ? _self.submitErrors : submitE
 as Map<String, String>,canSubmit: null == canSubmit ? _self.canSubmit : canSubmit // ignore: cast_nullable_to_non_nullable
 as bool,approversText: null == approversText ? _self.approversText : approversText // ignore: cast_nullable_to_non_nullable
 as String,finalOnSubmit: null == finalOnSubmit ? _self.finalOnSubmit : finalOnSubmit // ignore: cast_nullable_to_non_nullable
+as bool,rateFoc: null == rateFoc ? _self.rateFoc : rateFoc // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -3447,10 +3778,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String date,  bool dateEditable,  String? dateError,  bool sapFixed,  QuoteOutlet? outlet,  String? sapError,  List<QuoteLine> lines,  QuoteTotals totals,  Map<String, String> submitErrors,  bool canSubmit,  String approversText,  bool finalOnSubmit)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String date,  bool dateEditable,  String? dateError,  bool sapFixed,  QuoteOutlet? outlet,  String? sapError,  List<QuoteLine> lines,  QuoteTotals totals,  Map<String, String> submitErrors,  bool canSubmit,  String approversText,  bool finalOnSubmit,  bool rateFoc)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Quote() when $default != null:
-return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_that.outlet,_that.sapError,_that.lines,_that.totals,_that.submitErrors,_that.canSubmit,_that.approversText,_that.finalOnSubmit);case _:
+return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_that.outlet,_that.sapError,_that.lines,_that.totals,_that.submitErrors,_that.canSubmit,_that.approversText,_that.finalOnSubmit,_that.rateFoc);case _:
   return orElse();
 
 }
@@ -3468,10 +3799,10 @@ return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String date,  bool dateEditable,  String? dateError,  bool sapFixed,  QuoteOutlet? outlet,  String? sapError,  List<QuoteLine> lines,  QuoteTotals totals,  Map<String, String> submitErrors,  bool canSubmit,  String approversText,  bool finalOnSubmit)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String date,  bool dateEditable,  String? dateError,  bool sapFixed,  QuoteOutlet? outlet,  String? sapError,  List<QuoteLine> lines,  QuoteTotals totals,  Map<String, String> submitErrors,  bool canSubmit,  String approversText,  bool finalOnSubmit,  bool rateFoc)  $default,) {final _that = this;
 switch (_that) {
 case _Quote():
-return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_that.outlet,_that.sapError,_that.lines,_that.totals,_that.submitErrors,_that.canSubmit,_that.approversText,_that.finalOnSubmit);case _:
+return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_that.outlet,_that.sapError,_that.lines,_that.totals,_that.submitErrors,_that.canSubmit,_that.approversText,_that.finalOnSubmit,_that.rateFoc);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -3488,10 +3819,10 @@ return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_th
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String date,  bool dateEditable,  String? dateError,  bool sapFixed,  QuoteOutlet? outlet,  String? sapError,  List<QuoteLine> lines,  QuoteTotals totals,  Map<String, String> submitErrors,  bool canSubmit,  String approversText,  bool finalOnSubmit)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String date,  bool dateEditable,  String? dateError,  bool sapFixed,  QuoteOutlet? outlet,  String? sapError,  List<QuoteLine> lines,  QuoteTotals totals,  Map<String, String> submitErrors,  bool canSubmit,  String approversText,  bool finalOnSubmit,  bool rateFoc)?  $default,) {final _that = this;
 switch (_that) {
 case _Quote() when $default != null:
-return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_that.outlet,_that.sapError,_that.lines,_that.totals,_that.submitErrors,_that.canSubmit,_that.approversText,_that.finalOnSubmit);case _:
+return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_that.outlet,_that.sapError,_that.lines,_that.totals,_that.submitErrors,_that.canSubmit,_that.approversText,_that.finalOnSubmit,_that.rateFoc);case _:
   return null;
 
 }
@@ -3503,7 +3834,7 @@ return $default(_that.date,_that.dateEditable,_that.dateError,_that.sapFixed,_th
 @JsonSerializable()
 
 class _Quote implements Quote {
-  const _Quote({required this.date, this.dateEditable = false, this.dateError, this.sapFixed = false, this.outlet, this.sapError,  List<QuoteLine> lines = const <QuoteLine>[], required this.totals,  Map<String, String> submitErrors = const <String, String>{}, this.canSubmit = false, this.approversText = '', this.finalOnSubmit = false}): _lines = lines,_submitErrors = submitErrors;
+  const _Quote({required this.date, this.dateEditable = false, this.dateError, this.sapFixed = false, this.outlet, this.sapError,  List<QuoteLine> lines = const <QuoteLine>[], required this.totals,  Map<String, String> submitErrors = const <String, String>{}, this.canSubmit = false, this.approversText = '', this.finalOnSubmit = false, this.rateFoc = false}): _lines = lines,_submitErrors = submitErrors;
   factory _Quote.fromJson(Map<String, dynamic> json) => _$QuoteFromJson(json);
 
 @override final  String date;
@@ -3530,6 +3861,7 @@ class _Quote implements Quote {
 @override@JsonKey() final  bool canSubmit;
 @override@JsonKey() final  String approversText;
 @override@JsonKey() final  bool finalOnSubmit;
+@override@JsonKey() final  bool rateFoc;
 
 /// Create a copy of Quote
 /// with the given fields replaced by the non-null parameter values.
@@ -3544,18 +3876,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Quote&&(identical(other.date, date) || other.date == date)&&(identical(other.dateEditable, dateEditable) || other.dateEditable == dateEditable)&&(identical(other.dateError, dateError) || other.dateError == dateError)&&(identical(other.sapFixed, sapFixed) || other.sapFixed == sapFixed)&&(identical(other.outlet, outlet) || other.outlet == outlet)&&(identical(other.sapError, sapError) || other.sapError == sapError)&&const DeepCollectionEquality().equals(other.lines, _lines)&&(identical(other.totals, totals) || other.totals == totals)&&const DeepCollectionEquality().equals(other.submitErrors, _submitErrors)&&(identical(other.canSubmit, canSubmit) || other.canSubmit == canSubmit)&&(identical(other.approversText, approversText) || other.approversText == approversText)&&(identical(other.finalOnSubmit, finalOnSubmit) || other.finalOnSubmit == finalOnSubmit));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Quote&&(identical(other.date, date) || other.date == date)&&(identical(other.dateEditable, dateEditable) || other.dateEditable == dateEditable)&&(identical(other.dateError, dateError) || other.dateError == dateError)&&(identical(other.sapFixed, sapFixed) || other.sapFixed == sapFixed)&&(identical(other.outlet, outlet) || other.outlet == outlet)&&(identical(other.sapError, sapError) || other.sapError == sapError)&&const DeepCollectionEquality().equals(other.lines, _lines)&&(identical(other.totals, totals) || other.totals == totals)&&const DeepCollectionEquality().equals(other.submitErrors, _submitErrors)&&(identical(other.canSubmit, canSubmit) || other.canSubmit == canSubmit)&&(identical(other.approversText, approversText) || other.approversText == approversText)&&(identical(other.finalOnSubmit, finalOnSubmit) || other.finalOnSubmit == finalOnSubmit)&&(identical(other.rateFoc, rateFoc) || other.rateFoc == rateFoc));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,date,dateEditable,dateError,sapFixed,outlet,sapError,const DeepCollectionEquality().hash(_lines),totals,const DeepCollectionEquality().hash(_submitErrors),canSubmit,approversText,finalOnSubmit);
+    return Object.hash(runtimeType,date,dateEditable,dateError,sapFixed,outlet,sapError,const DeepCollectionEquality().hash(_lines),totals,const DeepCollectionEquality().hash(_submitErrors),canSubmit,approversText,finalOnSubmit,rateFoc);
 }
 
 @override
 String toString() {
-    return 'Quote(date: $date, dateEditable: $dateEditable, dateError: $dateError, sapFixed: $sapFixed, outlet: $outlet, sapError: $sapError, lines: $lines, totals: $totals, submitErrors: $submitErrors, canSubmit: $canSubmit, approversText: $approversText, finalOnSubmit: $finalOnSubmit)';
+    return 'Quote(date: $date, dateEditable: $dateEditable, dateError: $dateError, sapFixed: $sapFixed, outlet: $outlet, sapError: $sapError, lines: $lines, totals: $totals, submitErrors: $submitErrors, canSubmit: $canSubmit, approversText: $approversText, finalOnSubmit: $finalOnSubmit, rateFoc: $rateFoc)';
 }
 
 
@@ -3566,7 +3898,7 @@ abstract mixin class _$QuoteCopyWith<$Res> implements $QuoteCopyWith<$Res> {
   factory _$QuoteCopyWith(_Quote value, $Res Function(_Quote) _then) = __$QuoteCopyWithImpl;
 @override @useResult
 $Res call({
- String date, bool dateEditable, String? dateError, bool sapFixed, QuoteOutlet? outlet, String? sapError, List<QuoteLine> lines, QuoteTotals totals, Map<String, String> submitErrors, bool canSubmit, String approversText, bool finalOnSubmit
+ String date, bool dateEditable, String? dateError, bool sapFixed, QuoteOutlet? outlet, String? sapError, List<QuoteLine> lines, QuoteTotals totals, Map<String, String> submitErrors, bool canSubmit, String approversText, bool finalOnSubmit, bool rateFoc
 });
 
 
@@ -3583,7 +3915,7 @@ class __$QuoteCopyWithImpl<$Res>
 
 /// Create a copy of Quote
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? date = null,Object? dateEditable = null,Object? dateError = freezed,Object? sapFixed = null,Object? outlet = freezed,Object? sapError = freezed,Object? lines = null,Object? totals = null,Object? submitErrors = null,Object? canSubmit = null,Object? approversText = null,Object? finalOnSubmit = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? date = null,Object? dateEditable = null,Object? dateError = freezed,Object? sapFixed = null,Object? outlet = freezed,Object? sapError = freezed,Object? lines = null,Object? totals = null,Object? submitErrors = null,Object? canSubmit = null,Object? approversText = null,Object? finalOnSubmit = null,Object? rateFoc = null,}) {
   return _then(_Quote(
 date: null == date ? _self.date : date // ignore: cast_nullable_to_non_nullable
 as String,dateEditable: null == dateEditable ? _self.dateEditable : dateEditable // ignore: cast_nullable_to_non_nullable
@@ -3597,6 +3929,7 @@ as QuoteTotals,submitErrors: null == submitErrors ? _self._submitErrors : submit
 as Map<String, String>,canSubmit: null == canSubmit ? _self.canSubmit : canSubmit // ignore: cast_nullable_to_non_nullable
 as bool,approversText: null == approversText ? _self.approversText : approversText // ignore: cast_nullable_to_non_nullable
 as String,finalOnSubmit: null == finalOnSubmit ? _self.finalOnSubmit : finalOnSubmit // ignore: cast_nullable_to_non_nullable
+as bool,rateFoc: null == rateFoc ? _self.rateFoc : rateFoc // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -3929,7 +4262,8 @@ as String,
 /// @nodoc
 mixin _$QuoteLine {
 
- String get item; String get unit; int get perCarton; int get litresPerEa; int? get qty; int get paid; int get foc; int get ea; int get vol; double? get dlp; double? get amount; int get min; int? get available; String? get error; String? get minError;
+ String get item; String get unit; int get perCarton; int get litresPerEa; int? get qty; int get paid; int get foc; int get ea; int get vol; double? get dlp; double? get amount; int get min; int? get available; String? get error; String? get minError;/// Rate / FOC typed on the line (users who may: meta.rate_foc). All worked out by the server.
+ bool get focEditable; bool get manualFoc;@JsonKey(name: 'final') String? get finalRate; String? get gst; Map<String, dynamic> get save;
 /// Create a copy of QuoteLine
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -3943,20 +4277,20 @@ $QuoteLineCopyWith<QuoteLine> get copyWith => _$QuoteLineCopyWithImpl<QuoteLine>
 @override
 bool operator ==(Object other) {
   final _this = this as QuoteLine;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is QuoteLine&&(identical(other.item, _this.item) || other.item == _this.item)&&(identical(other.unit, _this.unit) || other.unit == _this.unit)&&(identical(other.perCarton, _this.perCarton) || other.perCarton == _this.perCarton)&&(identical(other.litresPerEa, _this.litresPerEa) || other.litresPerEa == _this.litresPerEa)&&(identical(other.qty, _this.qty) || other.qty == _this.qty)&&(identical(other.paid, _this.paid) || other.paid == _this.paid)&&(identical(other.foc, _this.foc) || other.foc == _this.foc)&&(identical(other.ea, _this.ea) || other.ea == _this.ea)&&(identical(other.vol, _this.vol) || other.vol == _this.vol)&&(identical(other.dlp, _this.dlp) || other.dlp == _this.dlp)&&(identical(other.amount, _this.amount) || other.amount == _this.amount)&&(identical(other.min, _this.min) || other.min == _this.min)&&(identical(other.available, _this.available) || other.available == _this.available)&&(identical(other.error, _this.error) || other.error == _this.error)&&(identical(other.minError, _this.minError) || other.minError == _this.minError));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is QuoteLine&&(identical(other.item, _this.item) || other.item == _this.item)&&(identical(other.unit, _this.unit) || other.unit == _this.unit)&&(identical(other.perCarton, _this.perCarton) || other.perCarton == _this.perCarton)&&(identical(other.litresPerEa, _this.litresPerEa) || other.litresPerEa == _this.litresPerEa)&&(identical(other.qty, _this.qty) || other.qty == _this.qty)&&(identical(other.paid, _this.paid) || other.paid == _this.paid)&&(identical(other.foc, _this.foc) || other.foc == _this.foc)&&(identical(other.ea, _this.ea) || other.ea == _this.ea)&&(identical(other.vol, _this.vol) || other.vol == _this.vol)&&(identical(other.dlp, _this.dlp) || other.dlp == _this.dlp)&&(identical(other.amount, _this.amount) || other.amount == _this.amount)&&(identical(other.min, _this.min) || other.min == _this.min)&&(identical(other.available, _this.available) || other.available == _this.available)&&(identical(other.error, _this.error) || other.error == _this.error)&&(identical(other.minError, _this.minError) || other.minError == _this.minError)&&(identical(other.focEditable, _this.focEditable) || other.focEditable == _this.focEditable)&&(identical(other.manualFoc, _this.manualFoc) || other.manualFoc == _this.manualFoc)&&(identical(other.finalRate, _this.finalRate) || other.finalRate == _this.finalRate)&&(identical(other.gst, _this.gst) || other.gst == _this.gst)&&const DeepCollectionEquality().equals(other.save, _this.save));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as QuoteLine;
-  return Object.hash(runtimeType,_this.item,_this.unit,_this.perCarton,_this.litresPerEa,_this.qty,_this.paid,_this.foc,_this.ea,_this.vol,_this.dlp,_this.amount,_this.min,_this.available,_this.error,_this.minError);
+  return Object.hashAll([runtimeType,_this.item,_this.unit,_this.perCarton,_this.litresPerEa,_this.qty,_this.paid,_this.foc,_this.ea,_this.vol,_this.dlp,_this.amount,_this.min,_this.available,_this.error,_this.minError,_this.focEditable,_this.manualFoc,_this.finalRate,_this.gst,const DeepCollectionEquality().hash(_this.save)]);
 }
 
 @override
 String toString() {
   final _this = this as QuoteLine;
-  return 'QuoteLine(item: ${_this.item}, unit: ${_this.unit}, perCarton: ${_this.perCarton}, litresPerEa: ${_this.litresPerEa}, qty: ${_this.qty}, paid: ${_this.paid}, foc: ${_this.foc}, ea: ${_this.ea}, vol: ${_this.vol}, dlp: ${_this.dlp}, amount: ${_this.amount}, min: ${_this.min}, available: ${_this.available}, error: ${_this.error}, minError: ${_this.minError})';
+  return 'QuoteLine(item: ${_this.item}, unit: ${_this.unit}, perCarton: ${_this.perCarton}, litresPerEa: ${_this.litresPerEa}, qty: ${_this.qty}, paid: ${_this.paid}, foc: ${_this.foc}, ea: ${_this.ea}, vol: ${_this.vol}, dlp: ${_this.dlp}, amount: ${_this.amount}, min: ${_this.min}, available: ${_this.available}, error: ${_this.error}, minError: ${_this.minError}, focEditable: ${_this.focEditable}, manualFoc: ${_this.manualFoc}, finalRate: ${_this.finalRate}, gst: ${_this.gst}, save: ${_this.save})';
 }
 
 
@@ -3967,7 +4301,7 @@ abstract mixin class $QuoteLineCopyWith<$Res>  {
   factory $QuoteLineCopyWith(QuoteLine value, $Res Function(QuoteLine) _then) = _$QuoteLineCopyWithImpl;
 @useResult
 $Res call({
- String item, String unit, int perCarton, int litresPerEa, int? qty, int paid, int foc, int ea, int vol, double? dlp, double? amount, int min, int? available, String? error, String? minError
+ String item, String unit, int perCarton, int litresPerEa, int? qty, int paid, int foc, int ea, int vol, double? dlp, double? amount, int min, int? available, String? error, String? minError, bool focEditable, bool manualFoc,@JsonKey(name: 'final') String? finalRate, String? gst, Map<String, dynamic> save
 });
 
 
@@ -3984,7 +4318,7 @@ class _$QuoteLineCopyWithImpl<$Res>
 
 /// Create a copy of QuoteLine
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? item = null,Object? unit = null,Object? perCarton = null,Object? litresPerEa = null,Object? qty = freezed,Object? paid = null,Object? foc = null,Object? ea = null,Object? vol = null,Object? dlp = freezed,Object? amount = freezed,Object? min = null,Object? available = freezed,Object? error = freezed,Object? minError = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? item = null,Object? unit = null,Object? perCarton = null,Object? litresPerEa = null,Object? qty = freezed,Object? paid = null,Object? foc = null,Object? ea = null,Object? vol = null,Object? dlp = freezed,Object? amount = freezed,Object? min = null,Object? available = freezed,Object? error = freezed,Object? minError = freezed,Object? focEditable = null,Object? manualFoc = null,Object? finalRate = freezed,Object? gst = freezed,Object? save = null,}) {
   return _then(QuoteLine(
 item: null == item ? _self.item : item // ignore: cast_nullable_to_non_nullable
 as String,unit: null == unit ? _self.unit : unit // ignore: cast_nullable_to_non_nullable
@@ -4001,7 +4335,12 @@ as double?,min: null == min ? _self.min : min // ignore: cast_nullable_to_non_nu
 as int,available: freezed == available ? _self.available : available // ignore: cast_nullable_to_non_nullable
 as int?,error: freezed == error ? _self.error : error // ignore: cast_nullable_to_non_nullable
 as String?,minError: freezed == minError ? _self.minError : minError // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,focEditable: null == focEditable ? _self.focEditable : focEditable // ignore: cast_nullable_to_non_nullable
+as bool,manualFoc: null == manualFoc ? _self.manualFoc : manualFoc // ignore: cast_nullable_to_non_nullable
+as bool,finalRate: freezed == finalRate ? _self.finalRate : finalRate // ignore: cast_nullable_to_non_nullable
+as String?,gst: freezed == gst ? _self.gst : gst // ignore: cast_nullable_to_non_nullable
+as String?,save: null == save ? _self.save : save // ignore: cast_nullable_to_non_nullable
+as Map<String, dynamic>,
   ));
 }
 
@@ -4086,10 +4425,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String item,  String unit,  int perCarton,  int litresPerEa,  int? qty,  int paid,  int foc,  int ea,  int vol,  double? dlp,  double? amount,  int min,  int? available,  String? error,  String? minError)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String item,  String unit,  int perCarton,  int litresPerEa,  int? qty,  int paid,  int foc,  int ea,  int vol,  double? dlp,  double? amount,  int min,  int? available,  String? error,  String? minError,  bool focEditable,  bool manualFoc, @JsonKey(name: 'final')  String? finalRate,  String? gst,  Map<String, dynamic> save)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _QuoteLine() when $default != null:
-return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qty,_that.paid,_that.foc,_that.ea,_that.vol,_that.dlp,_that.amount,_that.min,_that.available,_that.error,_that.minError);case _:
+return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qty,_that.paid,_that.foc,_that.ea,_that.vol,_that.dlp,_that.amount,_that.min,_that.available,_that.error,_that.minError,_that.focEditable,_that.manualFoc,_that.finalRate,_that.gst,_that.save);case _:
   return orElse();
 
 }
@@ -4107,10 +4446,10 @@ return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qt
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String item,  String unit,  int perCarton,  int litresPerEa,  int? qty,  int paid,  int foc,  int ea,  int vol,  double? dlp,  double? amount,  int min,  int? available,  String? error,  String? minError)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String item,  String unit,  int perCarton,  int litresPerEa,  int? qty,  int paid,  int foc,  int ea,  int vol,  double? dlp,  double? amount,  int min,  int? available,  String? error,  String? minError,  bool focEditable,  bool manualFoc, @JsonKey(name: 'final')  String? finalRate,  String? gst,  Map<String, dynamic> save)  $default,) {final _that = this;
 switch (_that) {
 case _QuoteLine():
-return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qty,_that.paid,_that.foc,_that.ea,_that.vol,_that.dlp,_that.amount,_that.min,_that.available,_that.error,_that.minError);case _:
+return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qty,_that.paid,_that.foc,_that.ea,_that.vol,_that.dlp,_that.amount,_that.min,_that.available,_that.error,_that.minError,_that.focEditable,_that.manualFoc,_that.finalRate,_that.gst,_that.save);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -4127,10 +4466,10 @@ return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qt
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String item,  String unit,  int perCarton,  int litresPerEa,  int? qty,  int paid,  int foc,  int ea,  int vol,  double? dlp,  double? amount,  int min,  int? available,  String? error,  String? minError)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String item,  String unit,  int perCarton,  int litresPerEa,  int? qty,  int paid,  int foc,  int ea,  int vol,  double? dlp,  double? amount,  int min,  int? available,  String? error,  String? minError,  bool focEditable,  bool manualFoc, @JsonKey(name: 'final')  String? finalRate,  String? gst,  Map<String, dynamic> save)?  $default,) {final _that = this;
 switch (_that) {
 case _QuoteLine() when $default != null:
-return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qty,_that.paid,_that.foc,_that.ea,_that.vol,_that.dlp,_that.amount,_that.min,_that.available,_that.error,_that.minError);case _:
+return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qty,_that.paid,_that.foc,_that.ea,_that.vol,_that.dlp,_that.amount,_that.min,_that.available,_that.error,_that.minError,_that.focEditable,_that.manualFoc,_that.finalRate,_that.gst,_that.save);case _:
   return null;
 
 }
@@ -4142,7 +4481,7 @@ return $default(_that.item,_that.unit,_that.perCarton,_that.litresPerEa,_that.qt
 @JsonSerializable()
 
 class _QuoteLine implements QuoteLine {
-  const _QuoteLine({required this.item, this.unit = 'EA', this.perCarton = 1, this.litresPerEa = 20, this.qty, this.paid = 0, this.foc = 0, this.ea = 0, this.vol = 0, this.dlp, this.amount, this.min = 0, this.available, this.error, this.minError});
+  const _QuoteLine({required this.item, this.unit = 'EA', this.perCarton = 1, this.litresPerEa = 20, this.qty, this.paid = 0, this.foc = 0, this.ea = 0, this.vol = 0, this.dlp, this.amount, this.min = 0, this.available, this.error, this.minError, this.focEditable = false, this.manualFoc = false, @JsonKey(name: 'final') this.finalRate, this.gst,  Map<String, dynamic> save = const <String, dynamic>{}}): _save = save;
   factory _QuoteLine.fromJson(Map<String, dynamic> json) => _$QuoteLineFromJson(json);
 
 @override final  String item;
@@ -4160,6 +4499,18 @@ class _QuoteLine implements QuoteLine {
 @override final  int? available;
 @override final  String? error;
 @override final  String? minError;
+/// Rate / FOC typed on the line (users who may: meta.rate_foc). All worked out by the server.
+@override@JsonKey() final  bool focEditable;
+@override@JsonKey() final  bool manualFoc;
+@override@JsonKey(name: 'final') final  String? finalRate;
+@override final  String? gst;
+ final  Map<String, dynamic> _save;
+@override@JsonKey() Map<String, dynamic> get save {
+  if (_save is EqualUnmodifiableMapView) return _save;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_save);
+}
+
 
 /// Create a copy of QuoteLine
 /// with the given fields replaced by the non-null parameter values.
@@ -4174,18 +4525,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _QuoteLine&&(identical(other.item, item) || other.item == item)&&(identical(other.unit, unit) || other.unit == unit)&&(identical(other.perCarton, perCarton) || other.perCarton == perCarton)&&(identical(other.litresPerEa, litresPerEa) || other.litresPerEa == litresPerEa)&&(identical(other.qty, qty) || other.qty == qty)&&(identical(other.paid, paid) || other.paid == paid)&&(identical(other.foc, foc) || other.foc == foc)&&(identical(other.ea, ea) || other.ea == ea)&&(identical(other.vol, vol) || other.vol == vol)&&(identical(other.dlp, dlp) || other.dlp == dlp)&&(identical(other.amount, amount) || other.amount == amount)&&(identical(other.min, min) || other.min == min)&&(identical(other.available, available) || other.available == available)&&(identical(other.error, error) || other.error == error)&&(identical(other.minError, minError) || other.minError == minError));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _QuoteLine&&(identical(other.item, item) || other.item == item)&&(identical(other.unit, unit) || other.unit == unit)&&(identical(other.perCarton, perCarton) || other.perCarton == perCarton)&&(identical(other.litresPerEa, litresPerEa) || other.litresPerEa == litresPerEa)&&(identical(other.qty, qty) || other.qty == qty)&&(identical(other.paid, paid) || other.paid == paid)&&(identical(other.foc, foc) || other.foc == foc)&&(identical(other.ea, ea) || other.ea == ea)&&(identical(other.vol, vol) || other.vol == vol)&&(identical(other.dlp, dlp) || other.dlp == dlp)&&(identical(other.amount, amount) || other.amount == amount)&&(identical(other.min, min) || other.min == min)&&(identical(other.available, available) || other.available == available)&&(identical(other.error, error) || other.error == error)&&(identical(other.minError, minError) || other.minError == minError)&&(identical(other.focEditable, focEditable) || other.focEditable == focEditable)&&(identical(other.manualFoc, manualFoc) || other.manualFoc == manualFoc)&&(identical(other.finalRate, finalRate) || other.finalRate == finalRate)&&(identical(other.gst, gst) || other.gst == gst)&&const DeepCollectionEquality().equals(other.save, _save));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,item,unit,perCarton,litresPerEa,qty,paid,foc,ea,vol,dlp,amount,min,available,error,minError);
+    return Object.hashAll([runtimeType,item,unit,perCarton,litresPerEa,qty,paid,foc,ea,vol,dlp,amount,min,available,error,minError,focEditable,manualFoc,finalRate,gst,const DeepCollectionEquality().hash(_save)]);
 }
 
 @override
 String toString() {
-    return 'QuoteLine(item: $item, unit: $unit, perCarton: $perCarton, litresPerEa: $litresPerEa, qty: $qty, paid: $paid, foc: $foc, ea: $ea, vol: $vol, dlp: $dlp, amount: $amount, min: $min, available: $available, error: $error, minError: $minError)';
+    return 'QuoteLine(item: $item, unit: $unit, perCarton: $perCarton, litresPerEa: $litresPerEa, qty: $qty, paid: $paid, foc: $foc, ea: $ea, vol: $vol, dlp: $dlp, amount: $amount, min: $min, available: $available, error: $error, minError: $minError, focEditable: $focEditable, manualFoc: $manualFoc, finalRate: $finalRate, gst: $gst, save: $save)';
 }
 
 
@@ -4196,7 +4547,7 @@ abstract mixin class _$QuoteLineCopyWith<$Res> implements $QuoteLineCopyWith<$Re
   factory _$QuoteLineCopyWith(_QuoteLine value, $Res Function(_QuoteLine) _then) = __$QuoteLineCopyWithImpl;
 @override @useResult
 $Res call({
- String item, String unit, int perCarton, int litresPerEa, int? qty, int paid, int foc, int ea, int vol, double? dlp, double? amount, int min, int? available, String? error, String? minError
+ String item, String unit, int perCarton, int litresPerEa, int? qty, int paid, int foc, int ea, int vol, double? dlp, double? amount, int min, int? available, String? error, String? minError, bool focEditable, bool manualFoc,@JsonKey(name: 'final') String? finalRate, String? gst, Map<String, dynamic> save
 });
 
 
@@ -4213,7 +4564,7 @@ class __$QuoteLineCopyWithImpl<$Res>
 
 /// Create a copy of QuoteLine
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? item = null,Object? unit = null,Object? perCarton = null,Object? litresPerEa = null,Object? qty = freezed,Object? paid = null,Object? foc = null,Object? ea = null,Object? vol = null,Object? dlp = freezed,Object? amount = freezed,Object? min = null,Object? available = freezed,Object? error = freezed,Object? minError = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? item = null,Object? unit = null,Object? perCarton = null,Object? litresPerEa = null,Object? qty = freezed,Object? paid = null,Object? foc = null,Object? ea = null,Object? vol = null,Object? dlp = freezed,Object? amount = freezed,Object? min = null,Object? available = freezed,Object? error = freezed,Object? minError = freezed,Object? focEditable = null,Object? manualFoc = null,Object? finalRate = freezed,Object? gst = freezed,Object? save = null,}) {
   return _then(_QuoteLine(
 item: null == item ? _self.item : item // ignore: cast_nullable_to_non_nullable
 as String,unit: null == unit ? _self.unit : unit // ignore: cast_nullable_to_non_nullable
@@ -4230,7 +4581,12 @@ as double?,min: null == min ? _self.min : min // ignore: cast_nullable_to_non_nu
 as int,available: freezed == available ? _self.available : available // ignore: cast_nullable_to_non_nullable
 as int?,error: freezed == error ? _self.error : error // ignore: cast_nullable_to_non_nullable
 as String?,minError: freezed == minError ? _self.minError : minError // ignore: cast_nullable_to_non_nullable
-as String?,
+as String?,focEditable: null == focEditable ? _self.focEditable : focEditable // ignore: cast_nullable_to_non_nullable
+as bool,manualFoc: null == manualFoc ? _self.manualFoc : manualFoc // ignore: cast_nullable_to_non_nullable
+as bool,finalRate: freezed == finalRate ? _self.finalRate : finalRate // ignore: cast_nullable_to_non_nullable
+as String?,gst: freezed == gst ? _self.gst : gst // ignore: cast_nullable_to_non_nullable
+as String?,save: null == save ? _self._save : save // ignore: cast_nullable_to_non_nullable
+as Map<String, dynamic>,
   ));
 }
 
@@ -4523,7 +4879,7 @@ as double,
 /// @nodoc
 mixin _$Order {
 
- int get id; String get ref; String get status; String get docType; String get deliveryStage; String? get orderDate; String? get sapCode; String? get outlet; String? get zone; String? get state; String? get ro; String? get district; String? get salesArea; String? get remarks; int get totalEa; int get totalVol; List<OrderItem> get items; String get createdBy; String? get createdByName; String? get createdAt; String? get submittedAt; String? get decidedByName; String? get decidedAt; String? get reviewComment; String get approversLabel; String? get updatedAt; bool get taxInv; bool get hasReceipt; String? get voucherNo; String? get invoiceNo; OrderPay? get pay; bool get hasInvoiceFile; String get invoiceMode; Map<String, dynamic>? get invoiceEdits; OrderFile? get receipt; OrderFile? get pod; OrderFile? get invoiceFile; OrderReturn? get ret; OrderCaps get can; List<OrderEvent> get events;/// only from "get" with figures=1: the lines as the order page and the review show them (rates, amounts, FOC notes: display texts from the server)
+ int get id; String get ref; String get status; String get docType; String get deliveryStage; String? get orderDate; String? get sapCode; String? get outlet; String? get zone; String? get state; String? get ro; String? get district; String? get salesArea; String? get remarks; int get totalEa; int get totalVol; List<OrderItem> get items; String get createdBy; String? get createdByName; String? get createdAt; String? get submittedAt; String? get decidedByName; String? get decidedAt; String? get reviewComment; String get approversLabel; String? get updatedAt; bool get taxInv; bool get hasReceipt; bool get hasPod; bool get tataFlow; bool get split; String? get voucherNo; String? get invoiceNo; String? get voucherNo2; String? get invoiceNo2; OrderPay? get pay; double? get payTotal; bool get hasInvoiceFile; String get invoiceMode; Map<String, dynamic>? get invoiceEdits; OrderFile? get receipt; OrderFile? get pod; OrderFile? get invoiceFile; OrderReturn? get ret; OrderCaps get can; List<OrderEvent> get events;/// only from "get" with figures=1: the lines as the order page and the review show them (rates, amounts, FOC notes: display texts from the server)
  Map<String, dynamic>? get figures;
 /// Create a copy of Order
 /// with the given fields replaced by the non-null parameter values.
@@ -4538,20 +4894,20 @@ $OrderCopyWith<Order> get copyWith => _$OrderCopyWithImpl<Order>(this as Order, 
 @override
 bool operator ==(Object other) {
   final _this = this as Order;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Order&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.ref, _this.ref) || other.ref == _this.ref)&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.docType, _this.docType) || other.docType == _this.docType)&&(identical(other.deliveryStage, _this.deliveryStage) || other.deliveryStage == _this.deliveryStage)&&(identical(other.orderDate, _this.orderDate) || other.orderDate == _this.orderDate)&&(identical(other.sapCode, _this.sapCode) || other.sapCode == _this.sapCode)&&(identical(other.outlet, _this.outlet) || other.outlet == _this.outlet)&&(identical(other.zone, _this.zone) || other.zone == _this.zone)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.ro, _this.ro) || other.ro == _this.ro)&&(identical(other.district, _this.district) || other.district == _this.district)&&(identical(other.salesArea, _this.salesArea) || other.salesArea == _this.salesArea)&&(identical(other.remarks, _this.remarks) || other.remarks == _this.remarks)&&(identical(other.totalEa, _this.totalEa) || other.totalEa == _this.totalEa)&&(identical(other.totalVol, _this.totalVol) || other.totalVol == _this.totalVol)&&const DeepCollectionEquality().equals(other.items, _this.items)&&(identical(other.createdBy, _this.createdBy) || other.createdBy == _this.createdBy)&&(identical(other.createdByName, _this.createdByName) || other.createdByName == _this.createdByName)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.submittedAt, _this.submittedAt) || other.submittedAt == _this.submittedAt)&&(identical(other.decidedByName, _this.decidedByName) || other.decidedByName == _this.decidedByName)&&(identical(other.decidedAt, _this.decidedAt) || other.decidedAt == _this.decidedAt)&&(identical(other.reviewComment, _this.reviewComment) || other.reviewComment == _this.reviewComment)&&(identical(other.approversLabel, _this.approversLabel) || other.approversLabel == _this.approversLabel)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt)&&(identical(other.taxInv, _this.taxInv) || other.taxInv == _this.taxInv)&&(identical(other.hasReceipt, _this.hasReceipt) || other.hasReceipt == _this.hasReceipt)&&(identical(other.voucherNo, _this.voucherNo) || other.voucherNo == _this.voucherNo)&&(identical(other.invoiceNo, _this.invoiceNo) || other.invoiceNo == _this.invoiceNo)&&(identical(other.pay, _this.pay) || other.pay == _this.pay)&&(identical(other.hasInvoiceFile, _this.hasInvoiceFile) || other.hasInvoiceFile == _this.hasInvoiceFile)&&(identical(other.invoiceMode, _this.invoiceMode) || other.invoiceMode == _this.invoiceMode)&&const DeepCollectionEquality().equals(other.invoiceEdits, _this.invoiceEdits)&&(identical(other.receipt, _this.receipt) || other.receipt == _this.receipt)&&(identical(other.pod, _this.pod) || other.pod == _this.pod)&&(identical(other.invoiceFile, _this.invoiceFile) || other.invoiceFile == _this.invoiceFile)&&(identical(other.ret, _this.ret) || other.ret == _this.ret)&&(identical(other.can, _this.can) || other.can == _this.can)&&const DeepCollectionEquality().equals(other.events, _this.events)&&const DeepCollectionEquality().equals(other.figures, _this.figures));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Order&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.ref, _this.ref) || other.ref == _this.ref)&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.docType, _this.docType) || other.docType == _this.docType)&&(identical(other.deliveryStage, _this.deliveryStage) || other.deliveryStage == _this.deliveryStage)&&(identical(other.orderDate, _this.orderDate) || other.orderDate == _this.orderDate)&&(identical(other.sapCode, _this.sapCode) || other.sapCode == _this.sapCode)&&(identical(other.outlet, _this.outlet) || other.outlet == _this.outlet)&&(identical(other.zone, _this.zone) || other.zone == _this.zone)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.ro, _this.ro) || other.ro == _this.ro)&&(identical(other.district, _this.district) || other.district == _this.district)&&(identical(other.salesArea, _this.salesArea) || other.salesArea == _this.salesArea)&&(identical(other.remarks, _this.remarks) || other.remarks == _this.remarks)&&(identical(other.totalEa, _this.totalEa) || other.totalEa == _this.totalEa)&&(identical(other.totalVol, _this.totalVol) || other.totalVol == _this.totalVol)&&const DeepCollectionEquality().equals(other.items, _this.items)&&(identical(other.createdBy, _this.createdBy) || other.createdBy == _this.createdBy)&&(identical(other.createdByName, _this.createdByName) || other.createdByName == _this.createdByName)&&(identical(other.createdAt, _this.createdAt) || other.createdAt == _this.createdAt)&&(identical(other.submittedAt, _this.submittedAt) || other.submittedAt == _this.submittedAt)&&(identical(other.decidedByName, _this.decidedByName) || other.decidedByName == _this.decidedByName)&&(identical(other.decidedAt, _this.decidedAt) || other.decidedAt == _this.decidedAt)&&(identical(other.reviewComment, _this.reviewComment) || other.reviewComment == _this.reviewComment)&&(identical(other.approversLabel, _this.approversLabel) || other.approversLabel == _this.approversLabel)&&(identical(other.updatedAt, _this.updatedAt) || other.updatedAt == _this.updatedAt)&&(identical(other.taxInv, _this.taxInv) || other.taxInv == _this.taxInv)&&(identical(other.hasReceipt, _this.hasReceipt) || other.hasReceipt == _this.hasReceipt)&&(identical(other.hasPod, _this.hasPod) || other.hasPod == _this.hasPod)&&(identical(other.tataFlow, _this.tataFlow) || other.tataFlow == _this.tataFlow)&&(identical(other.split, _this.split) || other.split == _this.split)&&(identical(other.voucherNo, _this.voucherNo) || other.voucherNo == _this.voucherNo)&&(identical(other.invoiceNo, _this.invoiceNo) || other.invoiceNo == _this.invoiceNo)&&(identical(other.voucherNo2, _this.voucherNo2) || other.voucherNo2 == _this.voucherNo2)&&(identical(other.invoiceNo2, _this.invoiceNo2) || other.invoiceNo2 == _this.invoiceNo2)&&(identical(other.pay, _this.pay) || other.pay == _this.pay)&&(identical(other.payTotal, _this.payTotal) || other.payTotal == _this.payTotal)&&(identical(other.hasInvoiceFile, _this.hasInvoiceFile) || other.hasInvoiceFile == _this.hasInvoiceFile)&&(identical(other.invoiceMode, _this.invoiceMode) || other.invoiceMode == _this.invoiceMode)&&const DeepCollectionEquality().equals(other.invoiceEdits, _this.invoiceEdits)&&(identical(other.receipt, _this.receipt) || other.receipt == _this.receipt)&&(identical(other.pod, _this.pod) || other.pod == _this.pod)&&(identical(other.invoiceFile, _this.invoiceFile) || other.invoiceFile == _this.invoiceFile)&&(identical(other.ret, _this.ret) || other.ret == _this.ret)&&(identical(other.can, _this.can) || other.can == _this.can)&&const DeepCollectionEquality().equals(other.events, _this.events)&&const DeepCollectionEquality().equals(other.figures, _this.figures));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Order;
-  return Object.hashAll([runtimeType,_this.id,_this.ref,_this.status,_this.docType,_this.deliveryStage,_this.orderDate,_this.sapCode,_this.outlet,_this.zone,_this.state,_this.ro,_this.district,_this.salesArea,_this.remarks,_this.totalEa,_this.totalVol,const DeepCollectionEquality().hash(_this.items),_this.createdBy,_this.createdByName,_this.createdAt,_this.submittedAt,_this.decidedByName,_this.decidedAt,_this.reviewComment,_this.approversLabel,_this.updatedAt,_this.taxInv,_this.hasReceipt,_this.voucherNo,_this.invoiceNo,_this.pay,_this.hasInvoiceFile,_this.invoiceMode,const DeepCollectionEquality().hash(_this.invoiceEdits),_this.receipt,_this.pod,_this.invoiceFile,_this.ret,_this.can,const DeepCollectionEquality().hash(_this.events),const DeepCollectionEquality().hash(_this.figures)]);
+  return Object.hashAll([runtimeType,_this.id,_this.ref,_this.status,_this.docType,_this.deliveryStage,_this.orderDate,_this.sapCode,_this.outlet,_this.zone,_this.state,_this.ro,_this.district,_this.salesArea,_this.remarks,_this.totalEa,_this.totalVol,const DeepCollectionEquality().hash(_this.items),_this.createdBy,_this.createdByName,_this.createdAt,_this.submittedAt,_this.decidedByName,_this.decidedAt,_this.reviewComment,_this.approversLabel,_this.updatedAt,_this.taxInv,_this.hasReceipt,_this.hasPod,_this.tataFlow,_this.split,_this.voucherNo,_this.invoiceNo,_this.voucherNo2,_this.invoiceNo2,_this.pay,_this.payTotal,_this.hasInvoiceFile,_this.invoiceMode,const DeepCollectionEquality().hash(_this.invoiceEdits),_this.receipt,_this.pod,_this.invoiceFile,_this.ret,_this.can,const DeepCollectionEquality().hash(_this.events),const DeepCollectionEquality().hash(_this.figures)]);
 }
 
 @override
 String toString() {
   final _this = this as Order;
-  return 'Order(id: ${_this.id}, ref: ${_this.ref}, status: ${_this.status}, docType: ${_this.docType}, deliveryStage: ${_this.deliveryStage}, orderDate: ${_this.orderDate}, sapCode: ${_this.sapCode}, outlet: ${_this.outlet}, zone: ${_this.zone}, state: ${_this.state}, ro: ${_this.ro}, district: ${_this.district}, salesArea: ${_this.salesArea}, remarks: ${_this.remarks}, totalEa: ${_this.totalEa}, totalVol: ${_this.totalVol}, items: ${_this.items}, createdBy: ${_this.createdBy}, createdByName: ${_this.createdByName}, createdAt: ${_this.createdAt}, submittedAt: ${_this.submittedAt}, decidedByName: ${_this.decidedByName}, decidedAt: ${_this.decidedAt}, reviewComment: ${_this.reviewComment}, approversLabel: ${_this.approversLabel}, updatedAt: ${_this.updatedAt}, taxInv: ${_this.taxInv}, hasReceipt: ${_this.hasReceipt}, voucherNo: ${_this.voucherNo}, invoiceNo: ${_this.invoiceNo}, pay: ${_this.pay}, hasInvoiceFile: ${_this.hasInvoiceFile}, invoiceMode: ${_this.invoiceMode}, invoiceEdits: ${_this.invoiceEdits}, receipt: ${_this.receipt}, pod: ${_this.pod}, invoiceFile: ${_this.invoiceFile}, ret: ${_this.ret}, can: ${_this.can}, events: ${_this.events}, figures: ${_this.figures})';
+  return 'Order(id: ${_this.id}, ref: ${_this.ref}, status: ${_this.status}, docType: ${_this.docType}, deliveryStage: ${_this.deliveryStage}, orderDate: ${_this.orderDate}, sapCode: ${_this.sapCode}, outlet: ${_this.outlet}, zone: ${_this.zone}, state: ${_this.state}, ro: ${_this.ro}, district: ${_this.district}, salesArea: ${_this.salesArea}, remarks: ${_this.remarks}, totalEa: ${_this.totalEa}, totalVol: ${_this.totalVol}, items: ${_this.items}, createdBy: ${_this.createdBy}, createdByName: ${_this.createdByName}, createdAt: ${_this.createdAt}, submittedAt: ${_this.submittedAt}, decidedByName: ${_this.decidedByName}, decidedAt: ${_this.decidedAt}, reviewComment: ${_this.reviewComment}, approversLabel: ${_this.approversLabel}, updatedAt: ${_this.updatedAt}, taxInv: ${_this.taxInv}, hasReceipt: ${_this.hasReceipt}, hasPod: ${_this.hasPod}, tataFlow: ${_this.tataFlow}, split: ${_this.split}, voucherNo: ${_this.voucherNo}, invoiceNo: ${_this.invoiceNo}, voucherNo2: ${_this.voucherNo2}, invoiceNo2: ${_this.invoiceNo2}, pay: ${_this.pay}, payTotal: ${_this.payTotal}, hasInvoiceFile: ${_this.hasInvoiceFile}, invoiceMode: ${_this.invoiceMode}, invoiceEdits: ${_this.invoiceEdits}, receipt: ${_this.receipt}, pod: ${_this.pod}, invoiceFile: ${_this.invoiceFile}, ret: ${_this.ret}, can: ${_this.can}, events: ${_this.events}, figures: ${_this.figures})';
 }
 
 
@@ -4562,7 +4918,7 @@ abstract mixin class $OrderCopyWith<$Res>  {
   factory $OrderCopyWith(Order value, $Res Function(Order) _then) = _$OrderCopyWithImpl;
 @useResult
 $Res call({
- int id, String ref, String status, String docType, String deliveryStage, String? orderDate, String? sapCode, String? outlet, String? zone, String? state, String? ro, String? district, String? salesArea, String? remarks, int totalEa, int totalVol, List<OrderItem> items, String createdBy, String? createdByName, String? createdAt, String? submittedAt, String? decidedByName, String? decidedAt, String? reviewComment, String approversLabel, String? updatedAt, bool taxInv, bool hasReceipt, String? voucherNo, String? invoiceNo, OrderPay? pay, bool hasInvoiceFile, String invoiceMode, Map<String, dynamic>? invoiceEdits, OrderFile? receipt, OrderFile? pod, OrderFile? invoiceFile, OrderReturn? ret, OrderCaps can, List<OrderEvent> events, Map<String, dynamic>? figures
+ int id, String ref, String status, String docType, String deliveryStage, String? orderDate, String? sapCode, String? outlet, String? zone, String? state, String? ro, String? district, String? salesArea, String? remarks, int totalEa, int totalVol, List<OrderItem> items, String createdBy, String? createdByName, String? createdAt, String? submittedAt, String? decidedByName, String? decidedAt, String? reviewComment, String approversLabel, String? updatedAt, bool taxInv, bool hasReceipt, bool hasPod, bool tataFlow, bool split, String? voucherNo, String? invoiceNo, String? voucherNo2, String? invoiceNo2, OrderPay? pay, double? payTotal, bool hasInvoiceFile, String invoiceMode, Map<String, dynamic>? invoiceEdits, OrderFile? receipt, OrderFile? pod, OrderFile? invoiceFile, OrderReturn? ret, OrderCaps can, List<OrderEvent> events, Map<String, dynamic>? figures
 });
 
 
@@ -4579,7 +4935,7 @@ class _$OrderCopyWithImpl<$Res>
 
 /// Create a copy of Order
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? ref = null,Object? status = null,Object? docType = null,Object? deliveryStage = null,Object? orderDate = freezed,Object? sapCode = freezed,Object? outlet = freezed,Object? zone = freezed,Object? state = freezed,Object? ro = freezed,Object? district = freezed,Object? salesArea = freezed,Object? remarks = freezed,Object? totalEa = null,Object? totalVol = null,Object? items = null,Object? createdBy = null,Object? createdByName = freezed,Object? createdAt = freezed,Object? submittedAt = freezed,Object? decidedByName = freezed,Object? decidedAt = freezed,Object? reviewComment = freezed,Object? approversLabel = null,Object? updatedAt = freezed,Object? taxInv = null,Object? hasReceipt = null,Object? voucherNo = freezed,Object? invoiceNo = freezed,Object? pay = freezed,Object? hasInvoiceFile = null,Object? invoiceMode = null,Object? invoiceEdits = freezed,Object? receipt = freezed,Object? pod = freezed,Object? invoiceFile = freezed,Object? ret = freezed,Object? can = null,Object? events = null,Object? figures = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? ref = null,Object? status = null,Object? docType = null,Object? deliveryStage = null,Object? orderDate = freezed,Object? sapCode = freezed,Object? outlet = freezed,Object? zone = freezed,Object? state = freezed,Object? ro = freezed,Object? district = freezed,Object? salesArea = freezed,Object? remarks = freezed,Object? totalEa = null,Object? totalVol = null,Object? items = null,Object? createdBy = null,Object? createdByName = freezed,Object? createdAt = freezed,Object? submittedAt = freezed,Object? decidedByName = freezed,Object? decidedAt = freezed,Object? reviewComment = freezed,Object? approversLabel = null,Object? updatedAt = freezed,Object? taxInv = null,Object? hasReceipt = null,Object? hasPod = null,Object? tataFlow = null,Object? split = null,Object? voucherNo = freezed,Object? invoiceNo = freezed,Object? voucherNo2 = freezed,Object? invoiceNo2 = freezed,Object? pay = freezed,Object? payTotal = freezed,Object? hasInvoiceFile = null,Object? invoiceMode = null,Object? invoiceEdits = freezed,Object? receipt = freezed,Object? pod = freezed,Object? invoiceFile = freezed,Object? ret = freezed,Object? can = null,Object? events = null,Object? figures = freezed,}) {
   return _then(Order(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int,ref: null == ref ? _self.ref : ref // ignore: cast_nullable_to_non_nullable
@@ -4609,10 +4965,16 @@ as String?,approversLabel: null == approversLabel ? _self.approversLabel : appro
 as String,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as String?,taxInv: null == taxInv ? _self.taxInv : taxInv // ignore: cast_nullable_to_non_nullable
 as bool,hasReceipt: null == hasReceipt ? _self.hasReceipt : hasReceipt // ignore: cast_nullable_to_non_nullable
+as bool,hasPod: null == hasPod ? _self.hasPod : hasPod // ignore: cast_nullable_to_non_nullable
+as bool,tataFlow: null == tataFlow ? _self.tataFlow : tataFlow // ignore: cast_nullable_to_non_nullable
+as bool,split: null == split ? _self.split : split // ignore: cast_nullable_to_non_nullable
 as bool,voucherNo: freezed == voucherNo ? _self.voucherNo : voucherNo // ignore: cast_nullable_to_non_nullable
 as String?,invoiceNo: freezed == invoiceNo ? _self.invoiceNo : invoiceNo // ignore: cast_nullable_to_non_nullable
+as String?,voucherNo2: freezed == voucherNo2 ? _self.voucherNo2 : voucherNo2 // ignore: cast_nullable_to_non_nullable
+as String?,invoiceNo2: freezed == invoiceNo2 ? _self.invoiceNo2 : invoiceNo2 // ignore: cast_nullable_to_non_nullable
 as String?,pay: freezed == pay ? _self.pay : pay // ignore: cast_nullable_to_non_nullable
-as OrderPay?,hasInvoiceFile: null == hasInvoiceFile ? _self.hasInvoiceFile : hasInvoiceFile // ignore: cast_nullable_to_non_nullable
+as OrderPay?,payTotal: freezed == payTotal ? _self.payTotal : payTotal // ignore: cast_nullable_to_non_nullable
+as double?,hasInvoiceFile: null == hasInvoiceFile ? _self.hasInvoiceFile : hasInvoiceFile // ignore: cast_nullable_to_non_nullable
 as bool,invoiceMode: null == invoiceMode ? _self.invoiceMode : invoiceMode // ignore: cast_nullable_to_non_nullable
 as String,invoiceEdits: freezed == invoiceEdits ? _self.invoiceEdits : invoiceEdits // ignore: cast_nullable_to_non_nullable
 as Map<String, dynamic>?,receipt: freezed == receipt ? _self.receipt : receipt // ignore: cast_nullable_to_non_nullable
@@ -4776,10 +5138,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int id,  String ref,  String status,  String docType,  String deliveryStage,  String? orderDate,  String? sapCode,  String? outlet,  String? zone,  String? state,  String? ro,  String? district,  String? salesArea,  String? remarks,  int totalEa,  int totalVol,  List<OrderItem> items,  String createdBy,  String? createdByName,  String? createdAt,  String? submittedAt,  String? decidedByName,  String? decidedAt,  String? reviewComment,  String approversLabel,  String? updatedAt,  bool taxInv,  bool hasReceipt,  String? voucherNo,  String? invoiceNo,  OrderPay? pay,  bool hasInvoiceFile,  String invoiceMode,  Map<String, dynamic>? invoiceEdits,  OrderFile? receipt,  OrderFile? pod,  OrderFile? invoiceFile,  OrderReturn? ret,  OrderCaps can,  List<OrderEvent> events,  Map<String, dynamic>? figures)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int id,  String ref,  String status,  String docType,  String deliveryStage,  String? orderDate,  String? sapCode,  String? outlet,  String? zone,  String? state,  String? ro,  String? district,  String? salesArea,  String? remarks,  int totalEa,  int totalVol,  List<OrderItem> items,  String createdBy,  String? createdByName,  String? createdAt,  String? submittedAt,  String? decidedByName,  String? decidedAt,  String? reviewComment,  String approversLabel,  String? updatedAt,  bool taxInv,  bool hasReceipt,  bool hasPod,  bool tataFlow,  bool split,  String? voucherNo,  String? invoiceNo,  String? voucherNo2,  String? invoiceNo2,  OrderPay? pay,  double? payTotal,  bool hasInvoiceFile,  String invoiceMode,  Map<String, dynamic>? invoiceEdits,  OrderFile? receipt,  OrderFile? pod,  OrderFile? invoiceFile,  OrderReturn? ret,  OrderCaps can,  List<OrderEvent> events,  Map<String, dynamic>? figures)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Order() when $default != null:
-return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStage,_that.orderDate,_that.sapCode,_that.outlet,_that.zone,_that.state,_that.ro,_that.district,_that.salesArea,_that.remarks,_that.totalEa,_that.totalVol,_that.items,_that.createdBy,_that.createdByName,_that.createdAt,_that.submittedAt,_that.decidedByName,_that.decidedAt,_that.reviewComment,_that.approversLabel,_that.updatedAt,_that.taxInv,_that.hasReceipt,_that.voucherNo,_that.invoiceNo,_that.pay,_that.hasInvoiceFile,_that.invoiceMode,_that.invoiceEdits,_that.receipt,_that.pod,_that.invoiceFile,_that.ret,_that.can,_that.events,_that.figures);case _:
+return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStage,_that.orderDate,_that.sapCode,_that.outlet,_that.zone,_that.state,_that.ro,_that.district,_that.salesArea,_that.remarks,_that.totalEa,_that.totalVol,_that.items,_that.createdBy,_that.createdByName,_that.createdAt,_that.submittedAt,_that.decidedByName,_that.decidedAt,_that.reviewComment,_that.approversLabel,_that.updatedAt,_that.taxInv,_that.hasReceipt,_that.hasPod,_that.tataFlow,_that.split,_that.voucherNo,_that.invoiceNo,_that.voucherNo2,_that.invoiceNo2,_that.pay,_that.payTotal,_that.hasInvoiceFile,_that.invoiceMode,_that.invoiceEdits,_that.receipt,_that.pod,_that.invoiceFile,_that.ret,_that.can,_that.events,_that.figures);case _:
   return orElse();
 
 }
@@ -4797,10 +5159,10 @@ return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStag
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int id,  String ref,  String status,  String docType,  String deliveryStage,  String? orderDate,  String? sapCode,  String? outlet,  String? zone,  String? state,  String? ro,  String? district,  String? salesArea,  String? remarks,  int totalEa,  int totalVol,  List<OrderItem> items,  String createdBy,  String? createdByName,  String? createdAt,  String? submittedAt,  String? decidedByName,  String? decidedAt,  String? reviewComment,  String approversLabel,  String? updatedAt,  bool taxInv,  bool hasReceipt,  String? voucherNo,  String? invoiceNo,  OrderPay? pay,  bool hasInvoiceFile,  String invoiceMode,  Map<String, dynamic>? invoiceEdits,  OrderFile? receipt,  OrderFile? pod,  OrderFile? invoiceFile,  OrderReturn? ret,  OrderCaps can,  List<OrderEvent> events,  Map<String, dynamic>? figures)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int id,  String ref,  String status,  String docType,  String deliveryStage,  String? orderDate,  String? sapCode,  String? outlet,  String? zone,  String? state,  String? ro,  String? district,  String? salesArea,  String? remarks,  int totalEa,  int totalVol,  List<OrderItem> items,  String createdBy,  String? createdByName,  String? createdAt,  String? submittedAt,  String? decidedByName,  String? decidedAt,  String? reviewComment,  String approversLabel,  String? updatedAt,  bool taxInv,  bool hasReceipt,  bool hasPod,  bool tataFlow,  bool split,  String? voucherNo,  String? invoiceNo,  String? voucherNo2,  String? invoiceNo2,  OrderPay? pay,  double? payTotal,  bool hasInvoiceFile,  String invoiceMode,  Map<String, dynamic>? invoiceEdits,  OrderFile? receipt,  OrderFile? pod,  OrderFile? invoiceFile,  OrderReturn? ret,  OrderCaps can,  List<OrderEvent> events,  Map<String, dynamic>? figures)  $default,) {final _that = this;
 switch (_that) {
 case _Order():
-return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStage,_that.orderDate,_that.sapCode,_that.outlet,_that.zone,_that.state,_that.ro,_that.district,_that.salesArea,_that.remarks,_that.totalEa,_that.totalVol,_that.items,_that.createdBy,_that.createdByName,_that.createdAt,_that.submittedAt,_that.decidedByName,_that.decidedAt,_that.reviewComment,_that.approversLabel,_that.updatedAt,_that.taxInv,_that.hasReceipt,_that.voucherNo,_that.invoiceNo,_that.pay,_that.hasInvoiceFile,_that.invoiceMode,_that.invoiceEdits,_that.receipt,_that.pod,_that.invoiceFile,_that.ret,_that.can,_that.events,_that.figures);case _:
+return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStage,_that.orderDate,_that.sapCode,_that.outlet,_that.zone,_that.state,_that.ro,_that.district,_that.salesArea,_that.remarks,_that.totalEa,_that.totalVol,_that.items,_that.createdBy,_that.createdByName,_that.createdAt,_that.submittedAt,_that.decidedByName,_that.decidedAt,_that.reviewComment,_that.approversLabel,_that.updatedAt,_that.taxInv,_that.hasReceipt,_that.hasPod,_that.tataFlow,_that.split,_that.voucherNo,_that.invoiceNo,_that.voucherNo2,_that.invoiceNo2,_that.pay,_that.payTotal,_that.hasInvoiceFile,_that.invoiceMode,_that.invoiceEdits,_that.receipt,_that.pod,_that.invoiceFile,_that.ret,_that.can,_that.events,_that.figures);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -4817,10 +5179,10 @@ return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStag
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int id,  String ref,  String status,  String docType,  String deliveryStage,  String? orderDate,  String? sapCode,  String? outlet,  String? zone,  String? state,  String? ro,  String? district,  String? salesArea,  String? remarks,  int totalEa,  int totalVol,  List<OrderItem> items,  String createdBy,  String? createdByName,  String? createdAt,  String? submittedAt,  String? decidedByName,  String? decidedAt,  String? reviewComment,  String approversLabel,  String? updatedAt,  bool taxInv,  bool hasReceipt,  String? voucherNo,  String? invoiceNo,  OrderPay? pay,  bool hasInvoiceFile,  String invoiceMode,  Map<String, dynamic>? invoiceEdits,  OrderFile? receipt,  OrderFile? pod,  OrderFile? invoiceFile,  OrderReturn? ret,  OrderCaps can,  List<OrderEvent> events,  Map<String, dynamic>? figures)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int id,  String ref,  String status,  String docType,  String deliveryStage,  String? orderDate,  String? sapCode,  String? outlet,  String? zone,  String? state,  String? ro,  String? district,  String? salesArea,  String? remarks,  int totalEa,  int totalVol,  List<OrderItem> items,  String createdBy,  String? createdByName,  String? createdAt,  String? submittedAt,  String? decidedByName,  String? decidedAt,  String? reviewComment,  String approversLabel,  String? updatedAt,  bool taxInv,  bool hasReceipt,  bool hasPod,  bool tataFlow,  bool split,  String? voucherNo,  String? invoiceNo,  String? voucherNo2,  String? invoiceNo2,  OrderPay? pay,  double? payTotal,  bool hasInvoiceFile,  String invoiceMode,  Map<String, dynamic>? invoiceEdits,  OrderFile? receipt,  OrderFile? pod,  OrderFile? invoiceFile,  OrderReturn? ret,  OrderCaps can,  List<OrderEvent> events,  Map<String, dynamic>? figures)?  $default,) {final _that = this;
 switch (_that) {
 case _Order() when $default != null:
-return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStage,_that.orderDate,_that.sapCode,_that.outlet,_that.zone,_that.state,_that.ro,_that.district,_that.salesArea,_that.remarks,_that.totalEa,_that.totalVol,_that.items,_that.createdBy,_that.createdByName,_that.createdAt,_that.submittedAt,_that.decidedByName,_that.decidedAt,_that.reviewComment,_that.approversLabel,_that.updatedAt,_that.taxInv,_that.hasReceipt,_that.voucherNo,_that.invoiceNo,_that.pay,_that.hasInvoiceFile,_that.invoiceMode,_that.invoiceEdits,_that.receipt,_that.pod,_that.invoiceFile,_that.ret,_that.can,_that.events,_that.figures);case _:
+return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStage,_that.orderDate,_that.sapCode,_that.outlet,_that.zone,_that.state,_that.ro,_that.district,_that.salesArea,_that.remarks,_that.totalEa,_that.totalVol,_that.items,_that.createdBy,_that.createdByName,_that.createdAt,_that.submittedAt,_that.decidedByName,_that.decidedAt,_that.reviewComment,_that.approversLabel,_that.updatedAt,_that.taxInv,_that.hasReceipt,_that.hasPod,_that.tataFlow,_that.split,_that.voucherNo,_that.invoiceNo,_that.voucherNo2,_that.invoiceNo2,_that.pay,_that.payTotal,_that.hasInvoiceFile,_that.invoiceMode,_that.invoiceEdits,_that.receipt,_that.pod,_that.invoiceFile,_that.ret,_that.can,_that.events,_that.figures);case _:
   return null;
 
 }
@@ -4832,7 +5194,7 @@ return $default(_that.id,_that.ref,_that.status,_that.docType,_that.deliveryStag
 @JsonSerializable()
 
 class _Order implements Order {
-  const _Order({required this.id, required this.ref, required this.status, this.docType = 'so', this.deliveryStage = '', this.orderDate, this.sapCode, this.outlet, this.zone, this.state, this.ro, this.district, this.salesArea, this.remarks, this.totalEa = 0, this.totalVol = 0,  List<OrderItem> items = const <OrderItem>[], this.createdBy = '', this.createdByName, this.createdAt, this.submittedAt, this.decidedByName, this.decidedAt, this.reviewComment, this.approversLabel = '', this.updatedAt, this.taxInv = false, this.hasReceipt = false, this.voucherNo, this.invoiceNo, this.pay, this.hasInvoiceFile = false, this.invoiceMode = 'auto',  Map<String, dynamic>? invoiceEdits, this.receipt, this.pod, this.invoiceFile, this.ret, this.can = const OrderCaps(),  List<OrderEvent> events = const <OrderEvent>[],  Map<String, dynamic>? figures}): _items = items,_invoiceEdits = invoiceEdits,_events = events,_figures = figures;
+  const _Order({required this.id, required this.ref, required this.status, this.docType = 'so', this.deliveryStage = '', this.orderDate, this.sapCode, this.outlet, this.zone, this.state, this.ro, this.district, this.salesArea, this.remarks, this.totalEa = 0, this.totalVol = 0,  List<OrderItem> items = const <OrderItem>[], this.createdBy = '', this.createdByName, this.createdAt, this.submittedAt, this.decidedByName, this.decidedAt, this.reviewComment, this.approversLabel = '', this.updatedAt, this.taxInv = false, this.hasReceipt = false, this.hasPod = false, this.tataFlow = false, this.split = false, this.voucherNo, this.invoiceNo, this.voucherNo2, this.invoiceNo2, this.pay, this.payTotal, this.hasInvoiceFile = false, this.invoiceMode = 'auto',  Map<String, dynamic>? invoiceEdits, this.receipt, this.pod, this.invoiceFile, this.ret, this.can = const OrderCaps(),  List<OrderEvent> events = const <OrderEvent>[],  Map<String, dynamic>? figures}): _items = items,_invoiceEdits = invoiceEdits,_events = events,_figures = figures;
   factory _Order.fromJson(Map<String, dynamic> json) => _$OrderFromJson(json);
 
 @override final  int id;
@@ -4869,9 +5231,15 @@ class _Order implements Order {
 @override final  String? updatedAt;
 @override@JsonKey() final  bool taxInv;
 @override@JsonKey() final  bool hasReceipt;
+@override@JsonKey() final  bool hasPod;
+@override@JsonKey() final  bool tataFlow;
+@override@JsonKey() final  bool split;
 @override final  String? voucherNo;
 @override final  String? invoiceNo;
+@override final  String? voucherNo2;
+@override final  String? invoiceNo2;
 @override final  OrderPay? pay;
+@override final  double? payTotal;
 @override@JsonKey() final  bool hasInvoiceFile;
 @override@JsonKey() final  String invoiceMode;
  final  Map<String, dynamic>? _invoiceEdits;
@@ -4920,18 +5288,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Order&&(identical(other.id, id) || other.id == id)&&(identical(other.ref, ref) || other.ref == ref)&&(identical(other.status, status) || other.status == status)&&(identical(other.docType, docType) || other.docType == docType)&&(identical(other.deliveryStage, deliveryStage) || other.deliveryStage == deliveryStage)&&(identical(other.orderDate, orderDate) || other.orderDate == orderDate)&&(identical(other.sapCode, sapCode) || other.sapCode == sapCode)&&(identical(other.outlet, outlet) || other.outlet == outlet)&&(identical(other.zone, zone) || other.zone == zone)&&(identical(other.state, state) || other.state == state)&&(identical(other.ro, ro) || other.ro == ro)&&(identical(other.district, district) || other.district == district)&&(identical(other.salesArea, salesArea) || other.salesArea == salesArea)&&(identical(other.remarks, remarks) || other.remarks == remarks)&&(identical(other.totalEa, totalEa) || other.totalEa == totalEa)&&(identical(other.totalVol, totalVol) || other.totalVol == totalVol)&&const DeepCollectionEquality().equals(other.items, _items)&&(identical(other.createdBy, createdBy) || other.createdBy == createdBy)&&(identical(other.createdByName, createdByName) || other.createdByName == createdByName)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.submittedAt, submittedAt) || other.submittedAt == submittedAt)&&(identical(other.decidedByName, decidedByName) || other.decidedByName == decidedByName)&&(identical(other.decidedAt, decidedAt) || other.decidedAt == decidedAt)&&(identical(other.reviewComment, reviewComment) || other.reviewComment == reviewComment)&&(identical(other.approversLabel, approversLabel) || other.approversLabel == approversLabel)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.taxInv, taxInv) || other.taxInv == taxInv)&&(identical(other.hasReceipt, hasReceipt) || other.hasReceipt == hasReceipt)&&(identical(other.voucherNo, voucherNo) || other.voucherNo == voucherNo)&&(identical(other.invoiceNo, invoiceNo) || other.invoiceNo == invoiceNo)&&(identical(other.pay, pay) || other.pay == pay)&&(identical(other.hasInvoiceFile, hasInvoiceFile) || other.hasInvoiceFile == hasInvoiceFile)&&(identical(other.invoiceMode, invoiceMode) || other.invoiceMode == invoiceMode)&&const DeepCollectionEquality().equals(other.invoiceEdits, _invoiceEdits)&&(identical(other.receipt, receipt) || other.receipt == receipt)&&(identical(other.pod, pod) || other.pod == pod)&&(identical(other.invoiceFile, invoiceFile) || other.invoiceFile == invoiceFile)&&(identical(other.ret, ret) || other.ret == ret)&&(identical(other.can, can) || other.can == can)&&const DeepCollectionEquality().equals(other.events, _events)&&const DeepCollectionEquality().equals(other.figures, _figures));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Order&&(identical(other.id, id) || other.id == id)&&(identical(other.ref, ref) || other.ref == ref)&&(identical(other.status, status) || other.status == status)&&(identical(other.docType, docType) || other.docType == docType)&&(identical(other.deliveryStage, deliveryStage) || other.deliveryStage == deliveryStage)&&(identical(other.orderDate, orderDate) || other.orderDate == orderDate)&&(identical(other.sapCode, sapCode) || other.sapCode == sapCode)&&(identical(other.outlet, outlet) || other.outlet == outlet)&&(identical(other.zone, zone) || other.zone == zone)&&(identical(other.state, state) || other.state == state)&&(identical(other.ro, ro) || other.ro == ro)&&(identical(other.district, district) || other.district == district)&&(identical(other.salesArea, salesArea) || other.salesArea == salesArea)&&(identical(other.remarks, remarks) || other.remarks == remarks)&&(identical(other.totalEa, totalEa) || other.totalEa == totalEa)&&(identical(other.totalVol, totalVol) || other.totalVol == totalVol)&&const DeepCollectionEquality().equals(other.items, _items)&&(identical(other.createdBy, createdBy) || other.createdBy == createdBy)&&(identical(other.createdByName, createdByName) || other.createdByName == createdByName)&&(identical(other.createdAt, createdAt) || other.createdAt == createdAt)&&(identical(other.submittedAt, submittedAt) || other.submittedAt == submittedAt)&&(identical(other.decidedByName, decidedByName) || other.decidedByName == decidedByName)&&(identical(other.decidedAt, decidedAt) || other.decidedAt == decidedAt)&&(identical(other.reviewComment, reviewComment) || other.reviewComment == reviewComment)&&(identical(other.approversLabel, approversLabel) || other.approversLabel == approversLabel)&&(identical(other.updatedAt, updatedAt) || other.updatedAt == updatedAt)&&(identical(other.taxInv, taxInv) || other.taxInv == taxInv)&&(identical(other.hasReceipt, hasReceipt) || other.hasReceipt == hasReceipt)&&(identical(other.hasPod, hasPod) || other.hasPod == hasPod)&&(identical(other.tataFlow, tataFlow) || other.tataFlow == tataFlow)&&(identical(other.split, split) || other.split == split)&&(identical(other.voucherNo, voucherNo) || other.voucherNo == voucherNo)&&(identical(other.invoiceNo, invoiceNo) || other.invoiceNo == invoiceNo)&&(identical(other.voucherNo2, voucherNo2) || other.voucherNo2 == voucherNo2)&&(identical(other.invoiceNo2, invoiceNo2) || other.invoiceNo2 == invoiceNo2)&&(identical(other.pay, pay) || other.pay == pay)&&(identical(other.payTotal, payTotal) || other.payTotal == payTotal)&&(identical(other.hasInvoiceFile, hasInvoiceFile) || other.hasInvoiceFile == hasInvoiceFile)&&(identical(other.invoiceMode, invoiceMode) || other.invoiceMode == invoiceMode)&&const DeepCollectionEquality().equals(other.invoiceEdits, _invoiceEdits)&&(identical(other.receipt, receipt) || other.receipt == receipt)&&(identical(other.pod, pod) || other.pod == pod)&&(identical(other.invoiceFile, invoiceFile) || other.invoiceFile == invoiceFile)&&(identical(other.ret, ret) || other.ret == ret)&&(identical(other.can, can) || other.can == can)&&const DeepCollectionEquality().equals(other.events, _events)&&const DeepCollectionEquality().equals(other.figures, _figures));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,id,ref,status,docType,deliveryStage,orderDate,sapCode,outlet,zone,state,ro,district,salesArea,remarks,totalEa,totalVol,const DeepCollectionEquality().hash(_items),createdBy,createdByName,createdAt,submittedAt,decidedByName,decidedAt,reviewComment,approversLabel,updatedAt,taxInv,hasReceipt,voucherNo,invoiceNo,pay,hasInvoiceFile,invoiceMode,const DeepCollectionEquality().hash(_invoiceEdits),receipt,pod,invoiceFile,ret,can,const DeepCollectionEquality().hash(_events),const DeepCollectionEquality().hash(_figures)]);
+    return Object.hashAll([runtimeType,id,ref,status,docType,deliveryStage,orderDate,sapCode,outlet,zone,state,ro,district,salesArea,remarks,totalEa,totalVol,const DeepCollectionEquality().hash(_items),createdBy,createdByName,createdAt,submittedAt,decidedByName,decidedAt,reviewComment,approversLabel,updatedAt,taxInv,hasReceipt,hasPod,tataFlow,split,voucherNo,invoiceNo,voucherNo2,invoiceNo2,pay,payTotal,hasInvoiceFile,invoiceMode,const DeepCollectionEquality().hash(_invoiceEdits),receipt,pod,invoiceFile,ret,can,const DeepCollectionEquality().hash(_events),const DeepCollectionEquality().hash(_figures)]);
 }
 
 @override
 String toString() {
-    return 'Order(id: $id, ref: $ref, status: $status, docType: $docType, deliveryStage: $deliveryStage, orderDate: $orderDate, sapCode: $sapCode, outlet: $outlet, zone: $zone, state: $state, ro: $ro, district: $district, salesArea: $salesArea, remarks: $remarks, totalEa: $totalEa, totalVol: $totalVol, items: $items, createdBy: $createdBy, createdByName: $createdByName, createdAt: $createdAt, submittedAt: $submittedAt, decidedByName: $decidedByName, decidedAt: $decidedAt, reviewComment: $reviewComment, approversLabel: $approversLabel, updatedAt: $updatedAt, taxInv: $taxInv, hasReceipt: $hasReceipt, voucherNo: $voucherNo, invoiceNo: $invoiceNo, pay: $pay, hasInvoiceFile: $hasInvoiceFile, invoiceMode: $invoiceMode, invoiceEdits: $invoiceEdits, receipt: $receipt, pod: $pod, invoiceFile: $invoiceFile, ret: $ret, can: $can, events: $events, figures: $figures)';
+    return 'Order(id: $id, ref: $ref, status: $status, docType: $docType, deliveryStage: $deliveryStage, orderDate: $orderDate, sapCode: $sapCode, outlet: $outlet, zone: $zone, state: $state, ro: $ro, district: $district, salesArea: $salesArea, remarks: $remarks, totalEa: $totalEa, totalVol: $totalVol, items: $items, createdBy: $createdBy, createdByName: $createdByName, createdAt: $createdAt, submittedAt: $submittedAt, decidedByName: $decidedByName, decidedAt: $decidedAt, reviewComment: $reviewComment, approversLabel: $approversLabel, updatedAt: $updatedAt, taxInv: $taxInv, hasReceipt: $hasReceipt, hasPod: $hasPod, tataFlow: $tataFlow, split: $split, voucherNo: $voucherNo, invoiceNo: $invoiceNo, voucherNo2: $voucherNo2, invoiceNo2: $invoiceNo2, pay: $pay, payTotal: $payTotal, hasInvoiceFile: $hasInvoiceFile, invoiceMode: $invoiceMode, invoiceEdits: $invoiceEdits, receipt: $receipt, pod: $pod, invoiceFile: $invoiceFile, ret: $ret, can: $can, events: $events, figures: $figures)';
 }
 
 
@@ -4942,7 +5310,7 @@ abstract mixin class _$OrderCopyWith<$Res> implements $OrderCopyWith<$Res> {
   factory _$OrderCopyWith(_Order value, $Res Function(_Order) _then) = __$OrderCopyWithImpl;
 @override @useResult
 $Res call({
- int id, String ref, String status, String docType, String deliveryStage, String? orderDate, String? sapCode, String? outlet, String? zone, String? state, String? ro, String? district, String? salesArea, String? remarks, int totalEa, int totalVol, List<OrderItem> items, String createdBy, String? createdByName, String? createdAt, String? submittedAt, String? decidedByName, String? decidedAt, String? reviewComment, String approversLabel, String? updatedAt, bool taxInv, bool hasReceipt, String? voucherNo, String? invoiceNo, OrderPay? pay, bool hasInvoiceFile, String invoiceMode, Map<String, dynamic>? invoiceEdits, OrderFile? receipt, OrderFile? pod, OrderFile? invoiceFile, OrderReturn? ret, OrderCaps can, List<OrderEvent> events, Map<String, dynamic>? figures
+ int id, String ref, String status, String docType, String deliveryStage, String? orderDate, String? sapCode, String? outlet, String? zone, String? state, String? ro, String? district, String? salesArea, String? remarks, int totalEa, int totalVol, List<OrderItem> items, String createdBy, String? createdByName, String? createdAt, String? submittedAt, String? decidedByName, String? decidedAt, String? reviewComment, String approversLabel, String? updatedAt, bool taxInv, bool hasReceipt, bool hasPod, bool tataFlow, bool split, String? voucherNo, String? invoiceNo, String? voucherNo2, String? invoiceNo2, OrderPay? pay, double? payTotal, bool hasInvoiceFile, String invoiceMode, Map<String, dynamic>? invoiceEdits, OrderFile? receipt, OrderFile? pod, OrderFile? invoiceFile, OrderReturn? ret, OrderCaps can, List<OrderEvent> events, Map<String, dynamic>? figures
 });
 
 
@@ -4959,7 +5327,7 @@ class __$OrderCopyWithImpl<$Res>
 
 /// Create a copy of Order
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? ref = null,Object? status = null,Object? docType = null,Object? deliveryStage = null,Object? orderDate = freezed,Object? sapCode = freezed,Object? outlet = freezed,Object? zone = freezed,Object? state = freezed,Object? ro = freezed,Object? district = freezed,Object? salesArea = freezed,Object? remarks = freezed,Object? totalEa = null,Object? totalVol = null,Object? items = null,Object? createdBy = null,Object? createdByName = freezed,Object? createdAt = freezed,Object? submittedAt = freezed,Object? decidedByName = freezed,Object? decidedAt = freezed,Object? reviewComment = freezed,Object? approversLabel = null,Object? updatedAt = freezed,Object? taxInv = null,Object? hasReceipt = null,Object? voucherNo = freezed,Object? invoiceNo = freezed,Object? pay = freezed,Object? hasInvoiceFile = null,Object? invoiceMode = null,Object? invoiceEdits = freezed,Object? receipt = freezed,Object? pod = freezed,Object? invoiceFile = freezed,Object? ret = freezed,Object? can = null,Object? events = null,Object? figures = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? ref = null,Object? status = null,Object? docType = null,Object? deliveryStage = null,Object? orderDate = freezed,Object? sapCode = freezed,Object? outlet = freezed,Object? zone = freezed,Object? state = freezed,Object? ro = freezed,Object? district = freezed,Object? salesArea = freezed,Object? remarks = freezed,Object? totalEa = null,Object? totalVol = null,Object? items = null,Object? createdBy = null,Object? createdByName = freezed,Object? createdAt = freezed,Object? submittedAt = freezed,Object? decidedByName = freezed,Object? decidedAt = freezed,Object? reviewComment = freezed,Object? approversLabel = null,Object? updatedAt = freezed,Object? taxInv = null,Object? hasReceipt = null,Object? hasPod = null,Object? tataFlow = null,Object? split = null,Object? voucherNo = freezed,Object? invoiceNo = freezed,Object? voucherNo2 = freezed,Object? invoiceNo2 = freezed,Object? pay = freezed,Object? payTotal = freezed,Object? hasInvoiceFile = null,Object? invoiceMode = null,Object? invoiceEdits = freezed,Object? receipt = freezed,Object? pod = freezed,Object? invoiceFile = freezed,Object? ret = freezed,Object? can = null,Object? events = null,Object? figures = freezed,}) {
   return _then(_Order(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as int,ref: null == ref ? _self.ref : ref // ignore: cast_nullable_to_non_nullable
@@ -4989,10 +5357,16 @@ as String?,approversLabel: null == approversLabel ? _self.approversLabel : appro
 as String,updatedAt: freezed == updatedAt ? _self.updatedAt : updatedAt // ignore: cast_nullable_to_non_nullable
 as String?,taxInv: null == taxInv ? _self.taxInv : taxInv // ignore: cast_nullable_to_non_nullable
 as bool,hasReceipt: null == hasReceipt ? _self.hasReceipt : hasReceipt // ignore: cast_nullable_to_non_nullable
+as bool,hasPod: null == hasPod ? _self.hasPod : hasPod // ignore: cast_nullable_to_non_nullable
+as bool,tataFlow: null == tataFlow ? _self.tataFlow : tataFlow // ignore: cast_nullable_to_non_nullable
+as bool,split: null == split ? _self.split : split // ignore: cast_nullable_to_non_nullable
 as bool,voucherNo: freezed == voucherNo ? _self.voucherNo : voucherNo // ignore: cast_nullable_to_non_nullable
 as String?,invoiceNo: freezed == invoiceNo ? _self.invoiceNo : invoiceNo // ignore: cast_nullable_to_non_nullable
+as String?,voucherNo2: freezed == voucherNo2 ? _self.voucherNo2 : voucherNo2 // ignore: cast_nullable_to_non_nullable
+as String?,invoiceNo2: freezed == invoiceNo2 ? _self.invoiceNo2 : invoiceNo2 // ignore: cast_nullable_to_non_nullable
 as String?,pay: freezed == pay ? _self.pay : pay // ignore: cast_nullable_to_non_nullable
-as OrderPay?,hasInvoiceFile: null == hasInvoiceFile ? _self.hasInvoiceFile : hasInvoiceFile // ignore: cast_nullable_to_non_nullable
+as OrderPay?,payTotal: freezed == payTotal ? _self.payTotal : payTotal // ignore: cast_nullable_to_non_nullable
+as double?,hasInvoiceFile: null == hasInvoiceFile ? _self.hasInvoiceFile : hasInvoiceFile // ignore: cast_nullable_to_non_nullable
 as bool,invoiceMode: null == invoiceMode ? _self.invoiceMode : invoiceMode // ignore: cast_nullable_to_non_nullable
 as String,invoiceEdits: freezed == invoiceEdits ? _self._invoiceEdits : invoiceEdits // ignore: cast_nullable_to_non_nullable
 as Map<String, dynamic>?,receipt: freezed == receipt ? _self.receipt : receipt // ignore: cast_nullable_to_non_nullable
@@ -5082,7 +5456,7 @@ $OrderCapsCopyWith<$Res> get can {
 /// @nodoc
 mixin _$OrderCaps {
 
- bool get edit; bool get correct; bool get submit; bool get delete; bool get decide; bool get payConfirm; bool get payReject; bool get uploadReceipt; bool get uploadPod; bool get uploadInvoice; bool get returnRequest;/// the documents orders.php doc_pdf makes for this user (the web's Sales Order / Tax Invoice buttons)
+ bool get edit; bool get correct; bool get submit; bool get delete; bool get decide; bool get payConfirm; bool get payReject; bool get payProceed; bool get payBalance; bool get uploadReceipt; bool get uploadPod; bool get uploadInvoice; bool get returnRequest;/// the documents orders.php doc_pdf makes for this user (the web's Sales Order / Tax Invoice buttons)
  bool get salesOrder; bool get taxInvoice;/// the generated Tax Invoice may be corrected (the web's "Edit invoice")
  bool get editInvoice;
 /// Create a copy of OrderCaps
@@ -5098,20 +5472,20 @@ $OrderCapsCopyWith<OrderCaps> get copyWith => _$OrderCapsCopyWithImpl<OrderCaps>
 @override
 bool operator ==(Object other) {
   final _this = this as OrderCaps;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OrderCaps&&(identical(other.edit, _this.edit) || other.edit == _this.edit)&&(identical(other.correct, _this.correct) || other.correct == _this.correct)&&(identical(other.submit, _this.submit) || other.submit == _this.submit)&&(identical(other.delete, _this.delete) || other.delete == _this.delete)&&(identical(other.decide, _this.decide) || other.decide == _this.decide)&&(identical(other.payConfirm, _this.payConfirm) || other.payConfirm == _this.payConfirm)&&(identical(other.payReject, _this.payReject) || other.payReject == _this.payReject)&&(identical(other.uploadReceipt, _this.uploadReceipt) || other.uploadReceipt == _this.uploadReceipt)&&(identical(other.uploadPod, _this.uploadPod) || other.uploadPod == _this.uploadPod)&&(identical(other.uploadInvoice, _this.uploadInvoice) || other.uploadInvoice == _this.uploadInvoice)&&(identical(other.returnRequest, _this.returnRequest) || other.returnRequest == _this.returnRequest)&&(identical(other.salesOrder, _this.salesOrder) || other.salesOrder == _this.salesOrder)&&(identical(other.taxInvoice, _this.taxInvoice) || other.taxInvoice == _this.taxInvoice)&&(identical(other.editInvoice, _this.editInvoice) || other.editInvoice == _this.editInvoice));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is OrderCaps&&(identical(other.edit, _this.edit) || other.edit == _this.edit)&&(identical(other.correct, _this.correct) || other.correct == _this.correct)&&(identical(other.submit, _this.submit) || other.submit == _this.submit)&&(identical(other.delete, _this.delete) || other.delete == _this.delete)&&(identical(other.decide, _this.decide) || other.decide == _this.decide)&&(identical(other.payConfirm, _this.payConfirm) || other.payConfirm == _this.payConfirm)&&(identical(other.payReject, _this.payReject) || other.payReject == _this.payReject)&&(identical(other.payProceed, _this.payProceed) || other.payProceed == _this.payProceed)&&(identical(other.payBalance, _this.payBalance) || other.payBalance == _this.payBalance)&&(identical(other.uploadReceipt, _this.uploadReceipt) || other.uploadReceipt == _this.uploadReceipt)&&(identical(other.uploadPod, _this.uploadPod) || other.uploadPod == _this.uploadPod)&&(identical(other.uploadInvoice, _this.uploadInvoice) || other.uploadInvoice == _this.uploadInvoice)&&(identical(other.returnRequest, _this.returnRequest) || other.returnRequest == _this.returnRequest)&&(identical(other.salesOrder, _this.salesOrder) || other.salesOrder == _this.salesOrder)&&(identical(other.taxInvoice, _this.taxInvoice) || other.taxInvoice == _this.taxInvoice)&&(identical(other.editInvoice, _this.editInvoice) || other.editInvoice == _this.editInvoice));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as OrderCaps;
-  return Object.hash(runtimeType,_this.edit,_this.correct,_this.submit,_this.delete,_this.decide,_this.payConfirm,_this.payReject,_this.uploadReceipt,_this.uploadPod,_this.uploadInvoice,_this.returnRequest,_this.salesOrder,_this.taxInvoice,_this.editInvoice);
+  return Object.hash(runtimeType,_this.edit,_this.correct,_this.submit,_this.delete,_this.decide,_this.payConfirm,_this.payReject,_this.payProceed,_this.payBalance,_this.uploadReceipt,_this.uploadPod,_this.uploadInvoice,_this.returnRequest,_this.salesOrder,_this.taxInvoice,_this.editInvoice);
 }
 
 @override
 String toString() {
   final _this = this as OrderCaps;
-  return 'OrderCaps(edit: ${_this.edit}, correct: ${_this.correct}, submit: ${_this.submit}, delete: ${_this.delete}, decide: ${_this.decide}, payConfirm: ${_this.payConfirm}, payReject: ${_this.payReject}, uploadReceipt: ${_this.uploadReceipt}, uploadPod: ${_this.uploadPod}, uploadInvoice: ${_this.uploadInvoice}, returnRequest: ${_this.returnRequest}, salesOrder: ${_this.salesOrder}, taxInvoice: ${_this.taxInvoice}, editInvoice: ${_this.editInvoice})';
+  return 'OrderCaps(edit: ${_this.edit}, correct: ${_this.correct}, submit: ${_this.submit}, delete: ${_this.delete}, decide: ${_this.decide}, payConfirm: ${_this.payConfirm}, payReject: ${_this.payReject}, payProceed: ${_this.payProceed}, payBalance: ${_this.payBalance}, uploadReceipt: ${_this.uploadReceipt}, uploadPod: ${_this.uploadPod}, uploadInvoice: ${_this.uploadInvoice}, returnRequest: ${_this.returnRequest}, salesOrder: ${_this.salesOrder}, taxInvoice: ${_this.taxInvoice}, editInvoice: ${_this.editInvoice})';
 }
 
 
@@ -5122,7 +5496,7 @@ abstract mixin class $OrderCapsCopyWith<$Res>  {
   factory $OrderCapsCopyWith(OrderCaps value, $Res Function(OrderCaps) _then) = _$OrderCapsCopyWithImpl;
 @useResult
 $Res call({
- bool edit, bool correct, bool submit, bool delete, bool decide, bool payConfirm, bool payReject, bool uploadReceipt, bool uploadPod, bool uploadInvoice, bool returnRequest, bool salesOrder, bool taxInvoice, bool editInvoice
+ bool edit, bool correct, bool submit, bool delete, bool decide, bool payConfirm, bool payReject, bool payProceed, bool payBalance, bool uploadReceipt, bool uploadPod, bool uploadInvoice, bool returnRequest, bool salesOrder, bool taxInvoice, bool editInvoice
 });
 
 
@@ -5139,7 +5513,7 @@ class _$OrderCapsCopyWithImpl<$Res>
 
 /// Create a copy of OrderCaps
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? edit = null,Object? correct = null,Object? submit = null,Object? delete = null,Object? decide = null,Object? payConfirm = null,Object? payReject = null,Object? uploadReceipt = null,Object? uploadPod = null,Object? uploadInvoice = null,Object? returnRequest = null,Object? salesOrder = null,Object? taxInvoice = null,Object? editInvoice = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? edit = null,Object? correct = null,Object? submit = null,Object? delete = null,Object? decide = null,Object? payConfirm = null,Object? payReject = null,Object? payProceed = null,Object? payBalance = null,Object? uploadReceipt = null,Object? uploadPod = null,Object? uploadInvoice = null,Object? returnRequest = null,Object? salesOrder = null,Object? taxInvoice = null,Object? editInvoice = null,}) {
   return _then(OrderCaps(
 edit: null == edit ? _self.edit : edit // ignore: cast_nullable_to_non_nullable
 as bool,correct: null == correct ? _self.correct : correct // ignore: cast_nullable_to_non_nullable
@@ -5148,6 +5522,8 @@ as bool,delete: null == delete ? _self.delete : delete // ignore: cast_nullable_
 as bool,decide: null == decide ? _self.decide : decide // ignore: cast_nullable_to_non_nullable
 as bool,payConfirm: null == payConfirm ? _self.payConfirm : payConfirm // ignore: cast_nullable_to_non_nullable
 as bool,payReject: null == payReject ? _self.payReject : payReject // ignore: cast_nullable_to_non_nullable
+as bool,payProceed: null == payProceed ? _self.payProceed : payProceed // ignore: cast_nullable_to_non_nullable
+as bool,payBalance: null == payBalance ? _self.payBalance : payBalance // ignore: cast_nullable_to_non_nullable
 as bool,uploadReceipt: null == uploadReceipt ? _self.uploadReceipt : uploadReceipt // ignore: cast_nullable_to_non_nullable
 as bool,uploadPod: null == uploadPod ? _self.uploadPod : uploadPod // ignore: cast_nullable_to_non_nullable
 as bool,uploadInvoice: null == uploadInvoice ? _self.uploadInvoice : uploadInvoice // ignore: cast_nullable_to_non_nullable
@@ -5240,10 +5616,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool edit,  bool correct,  bool submit,  bool delete,  bool decide,  bool payConfirm,  bool payReject,  bool uploadReceipt,  bool uploadPod,  bool uploadInvoice,  bool returnRequest,  bool salesOrder,  bool taxInvoice,  bool editInvoice)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( bool edit,  bool correct,  bool submit,  bool delete,  bool decide,  bool payConfirm,  bool payReject,  bool payProceed,  bool payBalance,  bool uploadReceipt,  bool uploadPod,  bool uploadInvoice,  bool returnRequest,  bool salesOrder,  bool taxInvoice,  bool editInvoice)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _OrderCaps() when $default != null:
-return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,_that.payConfirm,_that.payReject,_that.uploadReceipt,_that.uploadPod,_that.uploadInvoice,_that.returnRequest,_that.salesOrder,_that.taxInvoice,_that.editInvoice);case _:
+return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,_that.payConfirm,_that.payReject,_that.payProceed,_that.payBalance,_that.uploadReceipt,_that.uploadPod,_that.uploadInvoice,_that.returnRequest,_that.salesOrder,_that.taxInvoice,_that.editInvoice);case _:
   return orElse();
 
 }
@@ -5261,10 +5637,10 @@ return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool edit,  bool correct,  bool submit,  bool delete,  bool decide,  bool payConfirm,  bool payReject,  bool uploadReceipt,  bool uploadPod,  bool uploadInvoice,  bool returnRequest,  bool salesOrder,  bool taxInvoice,  bool editInvoice)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( bool edit,  bool correct,  bool submit,  bool delete,  bool decide,  bool payConfirm,  bool payReject,  bool payProceed,  bool payBalance,  bool uploadReceipt,  bool uploadPod,  bool uploadInvoice,  bool returnRequest,  bool salesOrder,  bool taxInvoice,  bool editInvoice)  $default,) {final _that = this;
 switch (_that) {
 case _OrderCaps():
-return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,_that.payConfirm,_that.payReject,_that.uploadReceipt,_that.uploadPod,_that.uploadInvoice,_that.returnRequest,_that.salesOrder,_that.taxInvoice,_that.editInvoice);case _:
+return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,_that.payConfirm,_that.payReject,_that.payProceed,_that.payBalance,_that.uploadReceipt,_that.uploadPod,_that.uploadInvoice,_that.returnRequest,_that.salesOrder,_that.taxInvoice,_that.editInvoice);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -5281,10 +5657,10 @@ return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool edit,  bool correct,  bool submit,  bool delete,  bool decide,  bool payConfirm,  bool payReject,  bool uploadReceipt,  bool uploadPod,  bool uploadInvoice,  bool returnRequest,  bool salesOrder,  bool taxInvoice,  bool editInvoice)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( bool edit,  bool correct,  bool submit,  bool delete,  bool decide,  bool payConfirm,  bool payReject,  bool payProceed,  bool payBalance,  bool uploadReceipt,  bool uploadPod,  bool uploadInvoice,  bool returnRequest,  bool salesOrder,  bool taxInvoice,  bool editInvoice)?  $default,) {final _that = this;
 switch (_that) {
 case _OrderCaps() when $default != null:
-return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,_that.payConfirm,_that.payReject,_that.uploadReceipt,_that.uploadPod,_that.uploadInvoice,_that.returnRequest,_that.salesOrder,_that.taxInvoice,_that.editInvoice);case _:
+return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,_that.payConfirm,_that.payReject,_that.payProceed,_that.payBalance,_that.uploadReceipt,_that.uploadPod,_that.uploadInvoice,_that.returnRequest,_that.salesOrder,_that.taxInvoice,_that.editInvoice);case _:
   return null;
 
 }
@@ -5296,7 +5672,7 @@ return $default(_that.edit,_that.correct,_that.submit,_that.delete,_that.decide,
 @JsonSerializable()
 
 class _OrderCaps implements OrderCaps {
-  const _OrderCaps({this.edit = false, this.correct = false, this.submit = false, this.delete = false, this.decide = false, this.payConfirm = false, this.payReject = false, this.uploadReceipt = false, this.uploadPod = false, this.uploadInvoice = false, this.returnRequest = false, this.salesOrder = false, this.taxInvoice = false, this.editInvoice = false});
+  const _OrderCaps({this.edit = false, this.correct = false, this.submit = false, this.delete = false, this.decide = false, this.payConfirm = false, this.payReject = false, this.payProceed = false, this.payBalance = false, this.uploadReceipt = false, this.uploadPod = false, this.uploadInvoice = false, this.returnRequest = false, this.salesOrder = false, this.taxInvoice = false, this.editInvoice = false});
   factory _OrderCaps.fromJson(Map<String, dynamic> json) => _$OrderCapsFromJson(json);
 
 @override@JsonKey() final  bool edit;
@@ -5306,6 +5682,8 @@ class _OrderCaps implements OrderCaps {
 @override@JsonKey() final  bool decide;
 @override@JsonKey() final  bool payConfirm;
 @override@JsonKey() final  bool payReject;
+@override@JsonKey() final  bool payProceed;
+@override@JsonKey() final  bool payBalance;
 @override@JsonKey() final  bool uploadReceipt;
 @override@JsonKey() final  bool uploadPod;
 @override@JsonKey() final  bool uploadInvoice;
@@ -5329,18 +5707,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OrderCaps&&(identical(other.edit, edit) || other.edit == edit)&&(identical(other.correct, correct) || other.correct == correct)&&(identical(other.submit, submit) || other.submit == submit)&&(identical(other.delete, delete) || other.delete == delete)&&(identical(other.decide, decide) || other.decide == decide)&&(identical(other.payConfirm, payConfirm) || other.payConfirm == payConfirm)&&(identical(other.payReject, payReject) || other.payReject == payReject)&&(identical(other.uploadReceipt, uploadReceipt) || other.uploadReceipt == uploadReceipt)&&(identical(other.uploadPod, uploadPod) || other.uploadPod == uploadPod)&&(identical(other.uploadInvoice, uploadInvoice) || other.uploadInvoice == uploadInvoice)&&(identical(other.returnRequest, returnRequest) || other.returnRequest == returnRequest)&&(identical(other.salesOrder, salesOrder) || other.salesOrder == salesOrder)&&(identical(other.taxInvoice, taxInvoice) || other.taxInvoice == taxInvoice)&&(identical(other.editInvoice, editInvoice) || other.editInvoice == editInvoice));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OrderCaps&&(identical(other.edit, edit) || other.edit == edit)&&(identical(other.correct, correct) || other.correct == correct)&&(identical(other.submit, submit) || other.submit == submit)&&(identical(other.delete, delete) || other.delete == delete)&&(identical(other.decide, decide) || other.decide == decide)&&(identical(other.payConfirm, payConfirm) || other.payConfirm == payConfirm)&&(identical(other.payReject, payReject) || other.payReject == payReject)&&(identical(other.payProceed, payProceed) || other.payProceed == payProceed)&&(identical(other.payBalance, payBalance) || other.payBalance == payBalance)&&(identical(other.uploadReceipt, uploadReceipt) || other.uploadReceipt == uploadReceipt)&&(identical(other.uploadPod, uploadPod) || other.uploadPod == uploadPod)&&(identical(other.uploadInvoice, uploadInvoice) || other.uploadInvoice == uploadInvoice)&&(identical(other.returnRequest, returnRequest) || other.returnRequest == returnRequest)&&(identical(other.salesOrder, salesOrder) || other.salesOrder == salesOrder)&&(identical(other.taxInvoice, taxInvoice) || other.taxInvoice == taxInvoice)&&(identical(other.editInvoice, editInvoice) || other.editInvoice == editInvoice));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,edit,correct,submit,delete,decide,payConfirm,payReject,uploadReceipt,uploadPod,uploadInvoice,returnRequest,salesOrder,taxInvoice,editInvoice);
+    return Object.hash(runtimeType,edit,correct,submit,delete,decide,payConfirm,payReject,payProceed,payBalance,uploadReceipt,uploadPod,uploadInvoice,returnRequest,salesOrder,taxInvoice,editInvoice);
 }
 
 @override
 String toString() {
-    return 'OrderCaps(edit: $edit, correct: $correct, submit: $submit, delete: $delete, decide: $decide, payConfirm: $payConfirm, payReject: $payReject, uploadReceipt: $uploadReceipt, uploadPod: $uploadPod, uploadInvoice: $uploadInvoice, returnRequest: $returnRequest, salesOrder: $salesOrder, taxInvoice: $taxInvoice, editInvoice: $editInvoice)';
+    return 'OrderCaps(edit: $edit, correct: $correct, submit: $submit, delete: $delete, decide: $decide, payConfirm: $payConfirm, payReject: $payReject, payProceed: $payProceed, payBalance: $payBalance, uploadReceipt: $uploadReceipt, uploadPod: $uploadPod, uploadInvoice: $uploadInvoice, returnRequest: $returnRequest, salesOrder: $salesOrder, taxInvoice: $taxInvoice, editInvoice: $editInvoice)';
 }
 
 
@@ -5351,7 +5729,7 @@ abstract mixin class _$OrderCapsCopyWith<$Res> implements $OrderCapsCopyWith<$Re
   factory _$OrderCapsCopyWith(_OrderCaps value, $Res Function(_OrderCaps) _then) = __$OrderCapsCopyWithImpl;
 @override @useResult
 $Res call({
- bool edit, bool correct, bool submit, bool delete, bool decide, bool payConfirm, bool payReject, bool uploadReceipt, bool uploadPod, bool uploadInvoice, bool returnRequest, bool salesOrder, bool taxInvoice, bool editInvoice
+ bool edit, bool correct, bool submit, bool delete, bool decide, bool payConfirm, bool payReject, bool payProceed, bool payBalance, bool uploadReceipt, bool uploadPod, bool uploadInvoice, bool returnRequest, bool salesOrder, bool taxInvoice, bool editInvoice
 });
 
 
@@ -5368,7 +5746,7 @@ class __$OrderCapsCopyWithImpl<$Res>
 
 /// Create a copy of OrderCaps
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? edit = null,Object? correct = null,Object? submit = null,Object? delete = null,Object? decide = null,Object? payConfirm = null,Object? payReject = null,Object? uploadReceipt = null,Object? uploadPod = null,Object? uploadInvoice = null,Object? returnRequest = null,Object? salesOrder = null,Object? taxInvoice = null,Object? editInvoice = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? edit = null,Object? correct = null,Object? submit = null,Object? delete = null,Object? decide = null,Object? payConfirm = null,Object? payReject = null,Object? payProceed = null,Object? payBalance = null,Object? uploadReceipt = null,Object? uploadPod = null,Object? uploadInvoice = null,Object? returnRequest = null,Object? salesOrder = null,Object? taxInvoice = null,Object? editInvoice = null,}) {
   return _then(_OrderCaps(
 edit: null == edit ? _self.edit : edit // ignore: cast_nullable_to_non_nullable
 as bool,correct: null == correct ? _self.correct : correct // ignore: cast_nullable_to_non_nullable
@@ -5377,6 +5755,8 @@ as bool,delete: null == delete ? _self.delete : delete // ignore: cast_nullable_
 as bool,decide: null == decide ? _self.decide : decide // ignore: cast_nullable_to_non_nullable
 as bool,payConfirm: null == payConfirm ? _self.payConfirm : payConfirm // ignore: cast_nullable_to_non_nullable
 as bool,payReject: null == payReject ? _self.payReject : payReject // ignore: cast_nullable_to_non_nullable
+as bool,payProceed: null == payProceed ? _self.payProceed : payProceed // ignore: cast_nullable_to_non_nullable
+as bool,payBalance: null == payBalance ? _self.payBalance : payBalance // ignore: cast_nullable_to_non_nullable
 as bool,uploadReceipt: null == uploadReceipt ? _self.uploadReceipt : uploadReceipt // ignore: cast_nullable_to_non_nullable
 as bool,uploadPod: null == uploadPod ? _self.uploadPod : uploadPod // ignore: cast_nullable_to_non_nullable
 as bool,uploadInvoice: null == uploadInvoice ? _self.uploadInvoice : uploadInvoice // ignore: cast_nullable_to_non_nullable
@@ -5998,7 +6378,7 @@ as bool,
 /// @nodoc
 mixin _$OrderPay {
 
- String get status; String get utr; String get reason; String get by; String get at;
+ String get status; String get utr; String get reason; String get by; String get at; double? get amount; double? get total; bool get short; String get shortReason; String get shortBy; String get shortAt;
 /// Create a copy of OrderPay
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -6012,20 +6392,20 @@ $OrderPayCopyWith<OrderPay> get copyWith => _$OrderPayCopyWithImpl<OrderPay>(thi
 @override
 bool operator ==(Object other) {
   final _this = this as OrderPay;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OrderPay&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.utr, _this.utr) || other.utr == _this.utr)&&(identical(other.reason, _this.reason) || other.reason == _this.reason)&&(identical(other.by, _this.by) || other.by == _this.by)&&(identical(other.at, _this.at) || other.at == _this.at));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is OrderPay&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.utr, _this.utr) || other.utr == _this.utr)&&(identical(other.reason, _this.reason) || other.reason == _this.reason)&&(identical(other.by, _this.by) || other.by == _this.by)&&(identical(other.at, _this.at) || other.at == _this.at)&&(identical(other.amount, _this.amount) || other.amount == _this.amount)&&(identical(other.total, _this.total) || other.total == _this.total)&&(identical(other.short, _this.short) || other.short == _this.short)&&(identical(other.shortReason, _this.shortReason) || other.shortReason == _this.shortReason)&&(identical(other.shortBy, _this.shortBy) || other.shortBy == _this.shortBy)&&(identical(other.shortAt, _this.shortAt) || other.shortAt == _this.shortAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as OrderPay;
-  return Object.hash(runtimeType,_this.status,_this.utr,_this.reason,_this.by,_this.at);
+  return Object.hash(runtimeType,_this.status,_this.utr,_this.reason,_this.by,_this.at,_this.amount,_this.total,_this.short,_this.shortReason,_this.shortBy,_this.shortAt);
 }
 
 @override
 String toString() {
   final _this = this as OrderPay;
-  return 'OrderPay(status: ${_this.status}, utr: ${_this.utr}, reason: ${_this.reason}, by: ${_this.by}, at: ${_this.at})';
+  return 'OrderPay(status: ${_this.status}, utr: ${_this.utr}, reason: ${_this.reason}, by: ${_this.by}, at: ${_this.at}, amount: ${_this.amount}, total: ${_this.total}, short: ${_this.short}, shortReason: ${_this.shortReason}, shortBy: ${_this.shortBy}, shortAt: ${_this.shortAt})';
 }
 
 
@@ -6036,7 +6416,7 @@ abstract mixin class $OrderPayCopyWith<$Res>  {
   factory $OrderPayCopyWith(OrderPay value, $Res Function(OrderPay) _then) = _$OrderPayCopyWithImpl;
 @useResult
 $Res call({
- String status, String utr, String reason, String by, String at
+ String status, String utr, String reason, String by, String at, double? amount, double? total, bool short, String shortReason, String shortBy, String shortAt
 });
 
 
@@ -6053,13 +6433,19 @@ class _$OrderPayCopyWithImpl<$Res>
 
 /// Create a copy of OrderPay
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? status = null,Object? utr = null,Object? reason = null,Object? by = null,Object? at = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? status = null,Object? utr = null,Object? reason = null,Object? by = null,Object? at = null,Object? amount = freezed,Object? total = freezed,Object? short = null,Object? shortReason = null,Object? shortBy = null,Object? shortAt = null,}) {
   return _then(OrderPay(
 status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as String,utr: null == utr ? _self.utr : utr // ignore: cast_nullable_to_non_nullable
 as String,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
 as String,by: null == by ? _self.by : by // ignore: cast_nullable_to_non_nullable
 as String,at: null == at ? _self.at : at // ignore: cast_nullable_to_non_nullable
+as String,amount: freezed == amount ? _self.amount : amount // ignore: cast_nullable_to_non_nullable
+as double?,total: freezed == total ? _self.total : total // ignore: cast_nullable_to_non_nullable
+as double?,short: null == short ? _self.short : short // ignore: cast_nullable_to_non_nullable
+as bool,shortReason: null == shortReason ? _self.shortReason : shortReason // ignore: cast_nullable_to_non_nullable
+as String,shortBy: null == shortBy ? _self.shortBy : shortBy // ignore: cast_nullable_to_non_nullable
+as String,shortAt: null == shortAt ? _self.shortAt : shortAt // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -6145,10 +6531,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String status,  String utr,  String reason,  String by,  String at)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String status,  String utr,  String reason,  String by,  String at,  double? amount,  double? total,  bool short,  String shortReason,  String shortBy,  String shortAt)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _OrderPay() when $default != null:
-return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at);case _:
+return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at,_that.amount,_that.total,_that.short,_that.shortReason,_that.shortBy,_that.shortAt);case _:
   return orElse();
 
 }
@@ -6166,10 +6552,10 @@ return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String status,  String utr,  String reason,  String by,  String at)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String status,  String utr,  String reason,  String by,  String at,  double? amount,  double? total,  bool short,  String shortReason,  String shortBy,  String shortAt)  $default,) {final _that = this;
 switch (_that) {
 case _OrderPay():
-return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at);case _:
+return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at,_that.amount,_that.total,_that.short,_that.shortReason,_that.shortBy,_that.shortAt);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -6186,10 +6572,10 @@ return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String status,  String utr,  String reason,  String by,  String at)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String status,  String utr,  String reason,  String by,  String at,  double? amount,  double? total,  bool short,  String shortReason,  String shortBy,  String shortAt)?  $default,) {final _that = this;
 switch (_that) {
 case _OrderPay() when $default != null:
-return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at);case _:
+return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at,_that.amount,_that.total,_that.short,_that.shortReason,_that.shortBy,_that.shortAt);case _:
   return null;
 
 }
@@ -6201,7 +6587,7 @@ return $default(_that.status,_that.utr,_that.reason,_that.by,_that.at);case _:
 @JsonSerializable()
 
 class _OrderPay implements OrderPay {
-  const _OrderPay({required this.status, this.utr = '', this.reason = '', this.by = '', this.at = ''});
+  const _OrderPay({required this.status, this.utr = '', this.reason = '', this.by = '', this.at = '', this.amount, this.total, this.short = false, this.shortReason = '', this.shortBy = '', this.shortAt = ''});
   factory _OrderPay.fromJson(Map<String, dynamic> json) => _$OrderPayFromJson(json);
 
 @override final  String status;
@@ -6209,6 +6595,12 @@ class _OrderPay implements OrderPay {
 @override@JsonKey() final  String reason;
 @override@JsonKey() final  String by;
 @override@JsonKey() final  String at;
+@override final  double? amount;
+@override final  double? total;
+@override@JsonKey() final  bool short;
+@override@JsonKey() final  String shortReason;
+@override@JsonKey() final  String shortBy;
+@override@JsonKey() final  String shortAt;
 
 /// Create a copy of OrderPay
 /// with the given fields replaced by the non-null parameter values.
@@ -6223,18 +6615,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OrderPay&&(identical(other.status, status) || other.status == status)&&(identical(other.utr, utr) || other.utr == utr)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.by, by) || other.by == by)&&(identical(other.at, at) || other.at == at));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OrderPay&&(identical(other.status, status) || other.status == status)&&(identical(other.utr, utr) || other.utr == utr)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.by, by) || other.by == by)&&(identical(other.at, at) || other.at == at)&&(identical(other.amount, amount) || other.amount == amount)&&(identical(other.total, total) || other.total == total)&&(identical(other.short, short) || other.short == short)&&(identical(other.shortReason, shortReason) || other.shortReason == shortReason)&&(identical(other.shortBy, shortBy) || other.shortBy == shortBy)&&(identical(other.shortAt, shortAt) || other.shortAt == shortAt));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,status,utr,reason,by,at);
+    return Object.hash(runtimeType,status,utr,reason,by,at,amount,total,short,shortReason,shortBy,shortAt);
 }
 
 @override
 String toString() {
-    return 'OrderPay(status: $status, utr: $utr, reason: $reason, by: $by, at: $at)';
+    return 'OrderPay(status: $status, utr: $utr, reason: $reason, by: $by, at: $at, amount: $amount, total: $total, short: $short, shortReason: $shortReason, shortBy: $shortBy, shortAt: $shortAt)';
 }
 
 
@@ -6245,7 +6637,7 @@ abstract mixin class _$OrderPayCopyWith<$Res> implements $OrderPayCopyWith<$Res>
   factory _$OrderPayCopyWith(_OrderPay value, $Res Function(_OrderPay) _then) = __$OrderPayCopyWithImpl;
 @override @useResult
 $Res call({
- String status, String utr, String reason, String by, String at
+ String status, String utr, String reason, String by, String at, double? amount, double? total, bool short, String shortReason, String shortBy, String shortAt
 });
 
 
@@ -6262,13 +6654,19 @@ class __$OrderPayCopyWithImpl<$Res>
 
 /// Create a copy of OrderPay
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? status = null,Object? utr = null,Object? reason = null,Object? by = null,Object? at = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? status = null,Object? utr = null,Object? reason = null,Object? by = null,Object? at = null,Object? amount = freezed,Object? total = freezed,Object? short = null,Object? shortReason = null,Object? shortBy = null,Object? shortAt = null,}) {
   return _then(_OrderPay(
 status: null == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as String,utr: null == utr ? _self.utr : utr // ignore: cast_nullable_to_non_nullable
 as String,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
 as String,by: null == by ? _self.by : by // ignore: cast_nullable_to_non_nullable
 as String,at: null == at ? _self.at : at // ignore: cast_nullable_to_non_nullable
+as String,amount: freezed == amount ? _self.amount : amount // ignore: cast_nullable_to_non_nullable
+as double?,total: freezed == total ? _self.total : total // ignore: cast_nullable_to_non_nullable
+as double?,short: null == short ? _self.short : short // ignore: cast_nullable_to_non_nullable
+as bool,shortReason: null == shortReason ? _self.shortReason : shortReason // ignore: cast_nullable_to_non_nullable
+as String,shortBy: null == shortBy ? _self.shortBy : shortBy // ignore: cast_nullable_to_non_nullable
+as String,shortAt: null == shortAt ? _self.shortAt : shortAt // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -6571,7 +6969,7 @@ as String,
 /// @nodoc
 mixin _$OrderItem {
 
- String get item; int get ea; int get vol; int get foc; int? get paid; double? get rate; double? get gst;
+ String get item; int get ea; int get vol; int get foc; int? get paid; double? get rate; double? get gst; bool get direct;
 /// Create a copy of OrderItem
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -6585,20 +6983,20 @@ $OrderItemCopyWith<OrderItem> get copyWith => _$OrderItemCopyWithImpl<OrderItem>
 @override
 bool operator ==(Object other) {
   final _this = this as OrderItem;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OrderItem&&(identical(other.item, _this.item) || other.item == _this.item)&&(identical(other.ea, _this.ea) || other.ea == _this.ea)&&(identical(other.vol, _this.vol) || other.vol == _this.vol)&&(identical(other.foc, _this.foc) || other.foc == _this.foc)&&(identical(other.paid, _this.paid) || other.paid == _this.paid)&&(identical(other.rate, _this.rate) || other.rate == _this.rate)&&(identical(other.gst, _this.gst) || other.gst == _this.gst));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is OrderItem&&(identical(other.item, _this.item) || other.item == _this.item)&&(identical(other.ea, _this.ea) || other.ea == _this.ea)&&(identical(other.vol, _this.vol) || other.vol == _this.vol)&&(identical(other.foc, _this.foc) || other.foc == _this.foc)&&(identical(other.paid, _this.paid) || other.paid == _this.paid)&&(identical(other.rate, _this.rate) || other.rate == _this.rate)&&(identical(other.gst, _this.gst) || other.gst == _this.gst)&&(identical(other.direct, _this.direct) || other.direct == _this.direct));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as OrderItem;
-  return Object.hash(runtimeType,_this.item,_this.ea,_this.vol,_this.foc,_this.paid,_this.rate,_this.gst);
+  return Object.hash(runtimeType,_this.item,_this.ea,_this.vol,_this.foc,_this.paid,_this.rate,_this.gst,_this.direct);
 }
 
 @override
 String toString() {
   final _this = this as OrderItem;
-  return 'OrderItem(item: ${_this.item}, ea: ${_this.ea}, vol: ${_this.vol}, foc: ${_this.foc}, paid: ${_this.paid}, rate: ${_this.rate}, gst: ${_this.gst})';
+  return 'OrderItem(item: ${_this.item}, ea: ${_this.ea}, vol: ${_this.vol}, foc: ${_this.foc}, paid: ${_this.paid}, rate: ${_this.rate}, gst: ${_this.gst}, direct: ${_this.direct})';
 }
 
 
@@ -6609,7 +7007,7 @@ abstract mixin class $OrderItemCopyWith<$Res>  {
   factory $OrderItemCopyWith(OrderItem value, $Res Function(OrderItem) _then) = _$OrderItemCopyWithImpl;
 @useResult
 $Res call({
- String item, int ea, int vol, int foc, int? paid, double? rate, double? gst
+ String item, int ea, int vol, int foc, int? paid, double? rate, double? gst, bool direct
 });
 
 
@@ -6626,7 +7024,7 @@ class _$OrderItemCopyWithImpl<$Res>
 
 /// Create a copy of OrderItem
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? item = null,Object? ea = null,Object? vol = null,Object? foc = null,Object? paid = freezed,Object? rate = freezed,Object? gst = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? item = null,Object? ea = null,Object? vol = null,Object? foc = null,Object? paid = freezed,Object? rate = freezed,Object? gst = freezed,Object? direct = null,}) {
   return _then(OrderItem(
 item: null == item ? _self.item : item // ignore: cast_nullable_to_non_nullable
 as String,ea: null == ea ? _self.ea : ea // ignore: cast_nullable_to_non_nullable
@@ -6635,7 +7033,8 @@ as int,foc: null == foc ? _self.foc : foc // ignore: cast_nullable_to_non_nullab
 as int,paid: freezed == paid ? _self.paid : paid // ignore: cast_nullable_to_non_nullable
 as int?,rate: freezed == rate ? _self.rate : rate // ignore: cast_nullable_to_non_nullable
 as double?,gst: freezed == gst ? _self.gst : gst // ignore: cast_nullable_to_non_nullable
-as double?,
+as double?,direct: null == direct ? _self.direct : direct // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 
@@ -6720,10 +7119,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String item,  int ea,  int vol,  int foc,  int? paid,  double? rate,  double? gst)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String item,  int ea,  int vol,  int foc,  int? paid,  double? rate,  double? gst,  bool direct)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _OrderItem() when $default != null:
-return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_that.gst);case _:
+return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_that.gst,_that.direct);case _:
   return orElse();
 
 }
@@ -6741,10 +7140,10 @@ return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String item,  int ea,  int vol,  int foc,  int? paid,  double? rate,  double? gst)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String item,  int ea,  int vol,  int foc,  int? paid,  double? rate,  double? gst,  bool direct)  $default,) {final _that = this;
 switch (_that) {
 case _OrderItem():
-return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_that.gst);case _:
+return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_that.gst,_that.direct);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -6761,10 +7160,10 @@ return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String item,  int ea,  int vol,  int foc,  int? paid,  double? rate,  double? gst)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String item,  int ea,  int vol,  int foc,  int? paid,  double? rate,  double? gst,  bool direct)?  $default,) {final _that = this;
 switch (_that) {
 case _OrderItem() when $default != null:
-return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_that.gst);case _:
+return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_that.gst,_that.direct);case _:
   return null;
 
 }
@@ -6776,7 +7175,7 @@ return $default(_that.item,_that.ea,_that.vol,_that.foc,_that.paid,_that.rate,_t
 @JsonSerializable()
 
 class _OrderItem implements OrderItem {
-  const _OrderItem({required this.item, this.ea = 0, this.vol = 0, this.foc = 0, this.paid, this.rate, this.gst});
+  const _OrderItem({required this.item, this.ea = 0, this.vol = 0, this.foc = 0, this.paid, this.rate, this.gst, this.direct = false});
   factory _OrderItem.fromJson(Map<String, dynamic> json) => _$OrderItemFromJson(json);
 
 @override final  String item;
@@ -6786,6 +7185,7 @@ class _OrderItem implements OrderItem {
 @override final  int? paid;
 @override final  double? rate;
 @override final  double? gst;
+@override@JsonKey() final  bool direct;
 
 /// Create a copy of OrderItem
 /// with the given fields replaced by the non-null parameter values.
@@ -6800,18 +7200,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OrderItem&&(identical(other.item, item) || other.item == item)&&(identical(other.ea, ea) || other.ea == ea)&&(identical(other.vol, vol) || other.vol == vol)&&(identical(other.foc, foc) || other.foc == foc)&&(identical(other.paid, paid) || other.paid == paid)&&(identical(other.rate, rate) || other.rate == rate)&&(identical(other.gst, gst) || other.gst == gst));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OrderItem&&(identical(other.item, item) || other.item == item)&&(identical(other.ea, ea) || other.ea == ea)&&(identical(other.vol, vol) || other.vol == vol)&&(identical(other.foc, foc) || other.foc == foc)&&(identical(other.paid, paid) || other.paid == paid)&&(identical(other.rate, rate) || other.rate == rate)&&(identical(other.gst, gst) || other.gst == gst)&&(identical(other.direct, direct) || other.direct == direct));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,item,ea,vol,foc,paid,rate,gst);
+    return Object.hash(runtimeType,item,ea,vol,foc,paid,rate,gst,direct);
 }
 
 @override
 String toString() {
-    return 'OrderItem(item: $item, ea: $ea, vol: $vol, foc: $foc, paid: $paid, rate: $rate, gst: $gst)';
+    return 'OrderItem(item: $item, ea: $ea, vol: $vol, foc: $foc, paid: $paid, rate: $rate, gst: $gst, direct: $direct)';
 }
 
 
@@ -6822,7 +7222,7 @@ abstract mixin class _$OrderItemCopyWith<$Res> implements $OrderItemCopyWith<$Re
   factory _$OrderItemCopyWith(_OrderItem value, $Res Function(_OrderItem) _then) = __$OrderItemCopyWithImpl;
 @override @useResult
 $Res call({
- String item, int ea, int vol, int foc, int? paid, double? rate, double? gst
+ String item, int ea, int vol, int foc, int? paid, double? rate, double? gst, bool direct
 });
 
 
@@ -6839,7 +7239,7 @@ class __$OrderItemCopyWithImpl<$Res>
 
 /// Create a copy of OrderItem
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? item = null,Object? ea = null,Object? vol = null,Object? foc = null,Object? paid = freezed,Object? rate = freezed,Object? gst = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? item = null,Object? ea = null,Object? vol = null,Object? foc = null,Object? paid = freezed,Object? rate = freezed,Object? gst = freezed,Object? direct = null,}) {
   return _then(_OrderItem(
 item: null == item ? _self.item : item // ignore: cast_nullable_to_non_nullable
 as String,ea: null == ea ? _self.ea : ea // ignore: cast_nullable_to_non_nullable
@@ -6848,7 +7248,8 @@ as int,foc: null == foc ? _self.foc : foc // ignore: cast_nullable_to_non_nullab
 as int,paid: freezed == paid ? _self.paid : paid // ignore: cast_nullable_to_non_nullable
 as int?,rate: freezed == rate ? _self.rate : rate // ignore: cast_nullable_to_non_nullable
 as double?,gst: freezed == gst ? _self.gst : gst // ignore: cast_nullable_to_non_nullable
-as double?,
+as double?,direct: null == direct ? _self.direct : direct // ignore: cast_nullable_to_non_nullable
+as bool,
   ));
 }
 

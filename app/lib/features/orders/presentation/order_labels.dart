@@ -6,6 +6,7 @@ import '../data/order_models.dart';
 const statusLabel = {'draft': 'Draft', 'pending': 'Pending approval', 'approved': 'Approved', 'rejected': 'Rejected'};
 const stageLabel = {'transit': 'In transit', 'delivered': 'Delivered'};
 const _evt = {
+  'payment_short': 'Short payment', 'payment_balance': 'Balance payment received', 'payment_proceeded': 'Proceeded with a short payment',
   'payment_confirmed': 'Payment confirmed', 'payment_rejected': 'Payment rejected', 'foc_edited': 'FOC changed at review', 'created': 'Draft created',
   'edited': 'Edited', 'submitted': 'Submitted for approval', 'approved': 'Approved', 'rejected': 'Rejected', 'so_generated': 'Sales Order Generated',
   'return_requested': 'Return requested', 'return_approved': 'Return approved', 'return_rejected': 'Return rejected', 'transit': 'Transit',
@@ -54,6 +55,7 @@ List<Widget> orderPills(Order o) => [
       if (o.status == 'approved' && stageLabel[o.deliveryStage] != null)
         Pill(stageLabel[o.deliveryStage]!, color: const Color(0xFF1E429F), bg: const Color(0xFFE1EFFE)),
       if (o.pay?.status == 'confirmed') const Pill('Payment confirmed', color: Color(0xFF03543F), bg: Color(0xFFDEF7EC)),
+      if (o.status == 'approved' && (o.pay?.short ?? false)) const Pill('Short payment', color: Color(0xFFC2410C), bg: Color(0xFFFFEDD5)),
       if (o.pay?.status == 'rejected') const Pill('Payment rejected', color: Color(0xFF9B1C1C), bg: Color(0xFFFDE8E8)),
       if (o.ret?.status == 'pending') const Pill('Return requested', color: Color(0xFF92400E), bg: Color(0xFFFEF3C7)),
       if (o.ret?.status == 'approved') const Pill('Returned', color: Color(0xFF5521B5), bg: Color(0xFFEDEBFE)),

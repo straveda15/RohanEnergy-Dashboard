@@ -18,6 +18,7 @@ void main() {
   late MemoryTokenStore store;
   Map<String, Object?> saveAnswer = {};
   int saveStatus = 200;
+  bool rateFoc = false; // a user who may type the rate / GST % and the FOC of a line (meta.rate_foc)
 
   Map<String, Object?> quote(FakeRequest r) {
     final sap = '${r.body['sap_code'] ?? ''}';
@@ -28,11 +29,15 @@ void main() {
       final m = it as Map;
       final per = '${m['item']}'.contains('5L') ? 4 : 1;
       final q = m['qty'] as int? ?? (m['ea'] is int ? (m['ea'] as int) ~/ per : null);
-      final paid = (q ?? 0) * per, f = q != null && q >= 100 ? 7 : 0; // 7: not the real chart
+      final paid = (q ?? 0) * per, f = m['foc'] != null ? int.parse('${m['foc']}') : (q != null && q >= 100 ? 7 : 0); // 7: not the real chart
       lines.add({
         'item': m['item'], 'unit': per > 1 ? 'cartons' : 'EA', 'per_carton': per, 'litres_per_ea': per > 1 ? 5 : 20, 'qty': q, 'paid': paid, 'foc': f,
         'ea': paid + f, 'vol': (paid + f) * 20, 'dlp': 1000.5, 'amount': paid * 1000.5, 'min': 20, 'available': null,
         'error': q == null ? 'Enter a quantity greater than 0.' : null, 'min_error': null,
+        if (rateFoc) ...{
+          'foc_editable': per == 1, 'manual_foc': m['foc'] != null, 'final': m['final'], 'gst': '${m['gst'] ?? '18'}',
+          'save': {if (m['foc'] != null) 'foc': '${m['foc']}', if (m['final'] != null) 'rate': 847.4576, 'gst': '${m['gst'] ?? '18'}'},   // what the server wants Save to send
+        },
       });
       if (q != null) {
         ea += paid + f;
@@ -48,7 +53,7 @@ void main() {
         'outlet': ok ? {'sap_code': sap, 'outlet': 'TEST OUTLET', 'zone': 'Central Zone', 'ro': 'BHOPAL RET RO'} : null,
         'sap_error': ok || sap.isEmpty ? null : 'SAP code not found in the outlet list.',
         'lines': lines, 'totals': {'paid': ea - foc, 'foc': foc, 'ea': ea, 'vol': vol, 'amount': (ea - foc) * 1000.5},
-        'submit_errors': errs, 'can_submit': errs.isEmpty && lines.every((l) => l['error'] == null), 'approvers_text': 'HPCL TEST APPROVER', 'final_on_submit': false,
+        'submit_errors': errs, 'can_submit': errs.isEmpty && lines.every((l) => l['error'] == null), 'approvers_text': 'HPCL TEST APPROVER', 'final_on_submit': false, 'rate_foc': rateFoc,
       },
     };
   }
@@ -65,7 +70,7 @@ void main() {
               {'item': 'HP DEF - 1X20L', 'rate': 1000, 'gst_set': true},
               {'item': 'HP DEF - 1X5L', 'rate': 100, 'gst_set': true},
             ],
-            'stock': [], 'stock_enabled': false,
+            'stock': [], 'stock_enabled': false, 'rate_foc': rateFoc,
           }),
         'quote' => (200, quote(r)),
         'list' => (200, {'ok': true, 'orders': []}),
@@ -77,6 +82,7 @@ void main() {
     store = MemoryTokenStore(const Tokens(access: 'a', refresh: 'r', csrf: 'c'));
     portal = FakePortal(server);
     saveStatus = 200;
+    rateFoc = false;
     saveAnswer = {
       'ok': true, 'submitted': true,
       'order': {'id': 7, 'ref': 'RE-ORD-000007', 'status': 'pending', 'outlet': 'TEST OUTLET', 'total_ea': 107, 'total_vol': 2140, 'created_by': 'rohan_c1',
@@ -122,6 +128,32 @@ void main() {
     expect(find.text('107 EA'), findsOneWidget);
     expect(find.text('₹1,00,050.00'), findsWidgets); // 100 x 1000.50, as the server said
     expect(portal.requests.last.body['items'], [{'item': 'HP DEF - 1X20L', 'qty': 100}]);
+  });
+
+  testWidgets('rate / FOC on the line: a user who may sees the boxes; what is typed goes to the server, and Save sends what the server says', (t) async {
+    rateFoc = true;
+    await pumpPage(t);
+    await fill(t);
+    expect(find.byKey(const Key('foc-in-HP DEF - 1X20L')), findsOneWidget);
+    expect(find.byKey(const Key('final-in-HP DEF - 1X20L')), findsOneWidget);
+    expect(find.byKey(const Key('gst-in-HP DEF - 1X20L')), findsOneWidget);
+    expect(portal.requests.last.body['items'], [{'item': 'HP DEF - 1X20L', 'qty': 100}]); // nothing typed: the lists are used
+    await t.enterText(find.byKey(const Key('foc-in-HP DEF - 1X20L')), '3');
+    await settle(t);
+    await t.enterText(find.byKey(const Key('final-in-HP DEF - 1X20L')), '1000');
+    await settle(t);
+    expect(portal.requests.last.body['items'], [{'item': 'HP DEF - 1X20L', 'qty': 100, 'foc': '3', 'final': '1000'}]);
+    expect(find.text('+ 3 EA FOC (free of cost) = 103 EA'), findsOneWidget);
+    await t.tap(find.byKey(const Key('save-draft')));
+    await t.pumpAndSettle();
+    expect(portal.requests.lastWhere((r) => r.action == 'save').body['items'], [{'item': 'HP DEF - 1X20L', 'ea': 100, 'foc': '3', 'rate': 847.4576, 'gst': '18'}]);
+  });
+
+  testWidgets('without the permission there are no rate / FOC boxes', (t) async {
+    await pumpPage(t);
+    await fill(t);
+    expect(find.byKey(const Key('foc-in-HP DEF - 1X20L')), findsNothing);
+    expect(find.byKey(const Key('final-in-HP DEF - 1X20L')), findsNothing);
   });
 
   testWidgets('the 5 L is typed in cartons and the server turns it into cans', (t) async {

@@ -43,7 +43,7 @@ cd app && flutter run --flavor dev  # integration tests uninstall the app: reins
 Logs: `main/logs/php_errors.log` (PHP fatals show as a blank 500), `main/logs/mysqld.log`.
 
 ## 4. Test accounts (dev only)
-Seed logins (README.txt) all have default passwords -> the app forces a password change (API calls work without it).
+Seed logins (README.txt) all have default passwords. The app does not force a change (removed 21 Dec 2026 at the client's wish; the web never did); `must_change_password` is still sent by the server and ignored.
 Fixtures made by `contract_check --fixtures` (password `Fixture#2026` unless noted; no forced change):
 | Login | Tab | Role | Note |
 |---|---|---|---|
@@ -66,8 +66,15 @@ The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zo
 - Phase 9 (`app-users.php`; see api-contract 6.6f): `users_view`, `user_form`, `officer_read` / `officer_import` / `officer_logins_xlsx`, `outlet_view` / `outlet_hint` / `outlet_read` / `outlet_logins_xlsx`; accounts change through the web's own auth.php actions. `auth.php list_users` loop moved into `listUsersOf()` (same answer). `app-auth.php`: a Rohan Super Admin renaming itself keeps this app sign-in.
 - Phase 10 (`app-dash.php`, `app-mis.php`; see api-contract 6.6g): `api.php` dash_view / dash_sig / raw_view / outlet_dive / dash_csv / dash_report / exec_html (the Dashboard and Raw Data worked out on the server from what `sales` gives the user: `salesPayload()`, which `sales` now also uses, same answer); `orders.php dash_pending_xlsx`; `mis.php read_upload` (the MIS Excel read as mis.js reads it; nothing saved). The rest of MIS uses mis.php as it is.
 - Phase 11 (`app-entry.php`; see api-contract 6.6h): `api.php` entry_form (the form's lists and maps for Data Entry / the Admin tab), entry_dup (the web's duplicate check), entry_read_upload (the Excel / CSV read as the web's entryProcessFile; JSON with base64, as api.php reads the security token from the JSON body), admin_view (in app-dash.php: the Admin tab's table). `app-auth.php`: the "entry" role's pages start with Data Entry, as on the web. Saving uses the web's api.php / auth.php actions as they are.
+- UPDATE 35 port (17 Dec 2026, all additive): `app-auth.php` `appAccount()` signs a Distributor in by token (key `dist:<username>`, `distSession()`), `appPages()` lists the new pages (`purchase`, `dnew`, `dpo`, `dinv`; a Distributor's come from its own record), the `nodelete` flag is in the token session; `app.php token_issue` issues Distributor tokens; `auth.php check` returns a Distributor's pages; `orders.php` `ordCaps()` has `pay_balance`, `ordQuote()` takes typed `foc` / `final` / `rate` / `gst` for users who may (`rate_foc`) and returns `foc_editable`, `manual_foc`, `final`, `gst`, `save` per line; `sap_template` (the SAP sheet format, `appSapTemplate` in `app-orders.php`); the FOC actions of `app-orders.php` follow `ordMayEditFoc` (page viewable by all, `edit` flag); `app-users.php` forms carry `sa_info`; the correction engine rounds the rate like the web's `rate4`.
 - Dev only: `APP_TEST_HOOKS` in dev config.php (short token TTL for tests). Never on live.
 - Tables (auto-created): `portal_app_tokens`, `portal_app_devices`, `portal_order_refs`, `portal_bulk_refs`; SQL also in `main/db/migrations/`.
+
+**Push notifications (21 Dec 2026):** `app-push.php` (new), one `appPushQueue` line each in `ordLogEvent` (orders.php) and `poLog` (distributor.php), and `ordFail` throws instead of exiting while the sender asks what another user may see (`ORD_FAIL_THROWS`). Setup and behaviour: `push-notifications.md`.
+
+**The app's bell is the notification history (21 Dec 2026, user's decision),** not the web's Activity bell (that log is in the app's Admin tab). Table `portal_app_notifications`, `app.php notifications` / `notifications_read`, `app/lib/features/notifications/`.
+
+**App look (21 Dec 2026):** the portal's colours and cards, in `lib/core/theme/app_theme.dart`; shared pieces in `lib/core/widgets/ui.dart` (`FilterPanel`, `ChipWrap`, `StatGrid`, `InfoNote`). Under 700 px wide, tables become cards (Raw Data, Admin entries, MIS reports) and filters wrap: nothing should need sideways scrolling on a phone. Keep new screens to that.
 
 ## 6. Gotchas we hit (do not repeat)
 - **Kit PHP files use CRLF.** Edit them with Python `open(p, newline='')` and `\r\n`, or the diff becomes the whole file. New files may be LF.
@@ -81,7 +88,6 @@ The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zo
 - **app-docs.php must stay a faithful copy of salesorder.js.** JavaScript semantics matter: `toFixed` rounds exact halves up (PHP `sprintf` rounds them to even), `toLocaleString` rounds the shortest digits, the string "0" is truthy, jsPDF writes numbers with 16 decimals, `getTextWidth` uses kerning but `align:'right'` does not. `AppJs` holds these; doc_compare catches any slip.
 - **The copies of browser code (app-docs, app-sheet, app-report) must follow the web.** Their compare tools cut the web's functions out of orders.js at run time, so a web change shows up as a difference.
 - The app's router sends a signed-in user home only from the sign-in-type screens (`_outside` in router.dart); new routes need no allow-listing.
-- Seed accounts (rohan_c1 ...) get a forced password change in the app: integration tests change it and put the seed password back in `finally` (phase7_flow).
 - osascript (JavaScriptCore) runs jsPDF with small stubs (atob/btoa, navigator, document.baseURI): `tools/doc_compare/web_pdf.js`.
 - The app's `LiveUpdates` ticks every 10 s inside every widget / integration test: tests must not count requests across 10 s boundaries; integration taps need the target wholly in view (`ensureVisible` after `scrollUntilVisible`).
 - Test orders accumulate in the dev DB (pending / approved ones cannot be deleted); `reset.sh` clears them. Contract checks must not assume "no files / no orders".
@@ -108,7 +114,7 @@ The user was offered fixtures for Rohan Super Admin, Rohan Zone Officer, HPCL Zo
 
 ## 7. App structure (Flutter)
 - `lib/core`: `config/flavor.dart` (API base per flavor; dev: 10.0.2.2 Android / localhost iOS; `--dart-define=API_BASE=` for a real phone), `network/api_client.dart` (bearer + csrf, single-flight refresh on `token_expired`, any other 401 ends the session; JSON, multipart `upload`, `download`), `storage/token_store.dart` (Keychain / Keystore), `widgets/common.dart`, `util/format.dart` (en-IN display only), `providers.dart`.
-- `lib/features/auth`: sign-in, session controller (update gate -> stored token -> `check`), forced / voluntary password change, splash.
+- `lib/features/auth`: sign-in, session controller (update gate -> stored token -> `check`), voluntary password change, splash.
 - `lib/features/shell`: `page_registry.dart` (every web page, its phase, `built` flag, short label; `menuOf()` = bottom bar of built pages + More), `home_shell.dart` (`pageBody()` maps page id -> screen).
 - `lib/features/orders`: models (freezed), repository, New Order (controller with quote debounce, `prepare` -> confirm -> `commit` with client_ref), lists (paged, filters), order page (actions from `can` only), returns page.
 - `lib/features/files`: upload checks (`upload_prep.dart`), file source (camera / photo / file; fake in tests), Files section (open, upload with retry), `documents_section.dart` (Documents card, `DocumentScreen` route `/order/:id/doc/:doc`, `docActionsProvider` = viewer (printing PdfPreview) / share / save, fake in tests).

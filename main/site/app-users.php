@@ -340,7 +340,7 @@ final class AppUsers {
         if ($kind !== 'ro') denyJson(400, 'Unknown form.');
         $zos = array_values(array_filter($ou, fn($u) => $u['level'] === 'zone'));
         $within = fn(array $rs) => array_values(array_filter($rs, fn($r) => in_array($r, $keys, true)));
-        $out = ['form' => 'ro', 'user' => $user, 'sales_areas' => $sas ?: new stdClass(), 'regions' => null, 'parents' => null, 'orgs' => null, 'parent' => '',
+        $out = ['form' => 'ro', 'user' => $user, 'sales_areas' => $sas ?: new stdClass(), 'sa_info' => $sas ? regionSaInfo(array_keys($sas)) : new stdClass(), 'regions' => null, 'parents' => null, 'orgs' => null, 'parent' => '',
             'pages' => $x === null || $x['username'] === $me ? null : self::pages(false, $x['org'], 'regional', $x['hiddenPages'])];
         if (!$super) {   // a Zone Officer: their own regions
             $out['regions'] = self::regionOpts($keys);

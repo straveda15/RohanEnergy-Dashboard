@@ -6,6 +6,7 @@ import '../../core/network/api_exception.dart';
 import '../../core/util/format.dart';
 import '../../core/util/json.dart';
 import '../../core/widgets/common.dart';
+import '../auth/application/session_controller.dart';
 import 'sap_data.dart';
 import 'sap_page.dart';
 
@@ -52,6 +53,47 @@ class _SapFormScreenState extends ConsumerState<SapFormScreen> {
       if (x != null) regs.add(x);
     }
     return regs;
+  }
+
+  Future<void> _delete() async {
+    final code = widget.row!.s('sap_code');
+    final m = ScaffoldMessenger.of(context);
+    final router = GoRouter.of(context);
+    final repo = ref.read(sapRepositoryProvider);
+    try {
+      final j = await repo.delete(code);
+      if (!mounted) return;
+      final o = j.obj('outlet');
+      final n = j.i('orders_n');
+      final by = j.obj('orders').m.entries.map((e) => '${e.value} ${e.key}').join(', ');
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          key: const Key('sap-delete-dialog'),
+          title: Text('Delete SAP number ${o.s('sap_code')}?'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(o.s('outlet_name'), style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text('${roName(o.s('ro'))} · ${o.s('district')} · ${o.s('sales_area')}', style: const TextStyle(fontSize: 12.5)),
+            const SizedBox(height: 10),
+            const Text('• The outlet is removed from the SAP list. It can no longer be chosen on a new order.'),
+            if (j.i('logins') > 0) const Text('• Its outlet login (SAP No. tab) is deleted too.'),
+            Text(n > 0 ? '• ${fmtN(n)} order${n == 1 ? '' : 's'} already use this number ($by). They are not deleted and keep their details; a draft cannot be submitted until the outlet is added again.' : '• No order uses this number.'),
+            const Text('• MIS rows are not touched. The deletion is written to the SAP change log.'),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(key: const Key('sap-delete-ok'), style: FilledButton.styleFrom(backgroundColor: const Color(0xFFC81E1E)), onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes, delete this SAP number')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+      await repo.delete(code, confirm: true);
+      ref.read(sapPageProvider.notifier).load(quiet: true);
+      m.showSnackBar(SnackBar(content: Text('SAP number $code deleted')));
+      if (router.canPop()) router.pop();
+    } on ApiException catch (e) {
+      m.showSnackBar(SnackBar(content: Text(e.message)));
+    }
   }
 
   Future<void> _save() async {
@@ -104,8 +146,15 @@ class _SapFormScreenState extends ConsumerState<SapFormScreen> {
           ),
         );
     final title = adding ? 'Add SAP number' : (edit ? 'Edit SAP number' : 'SAP number');
+    final me = ref.watch(sessionProvider).value;
+    final u = me is AuthSignedIn ? me.session.user : null;
+    // orders.js canSapDelete: the Rohan Energy Super Admin only, and not an "Admin" account (cannot delete)
+    final mayDelete = !adding && u != null && u.role == 'superadmin' && u.org != 'hpcl' && !u.nodelete;
     return Scaffold(
-      appBar: AppBar(title: Text(adding ? title : '$title ${widget.row!.s('sap_code')}')),
+      appBar: AppBar(
+        title: Text(adding ? title : '$title ${widget.row!.s('sap_code')}'),
+        actions: [if (mayDelete) IconButton(key: const Key('sap-delete'), tooltip: 'Delete this SAP number', icon: const Icon(Icons.delete_outline), onPressed: _delete)],
+      ),
       body: j == null
           ? const EmptyView(message: 'Open this from the SAP Numbers page.')
           : ListView(key: const Key('sap-form'), padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [

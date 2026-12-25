@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/network/api_exception.dart';
 import '../../core/util/json.dart';
+import '../../core/widgets/ui.dart';
 import '../../core/widgets/common.dart';
 import '../admin/admin_widgets.dart' show confirmDialog;
 import '../dash/dash_exports.dart' show runDownload;
@@ -370,10 +371,11 @@ class MisPageState extends ConsumerState<MisPage> {
           ),
         ]),
         const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 8, children: [
-          if (canEdit) OutlinedButton.icon(key: const Key('mis-upload'), onPressed: _upload, icon: const Icon(Icons.upload_file, size: 18), label: const Text('Upload Excel')),
+        Row(children: [
+          Expanded(child: FilledButton.icon(key: const Key('mis-download'), onPressed: _dl ? null : _download, icon: const Icon(Icons.download, size: 18), label: const Text('Download Excel', maxLines: 1, overflow: TextOverflow.ellipsis))),
+          if (canEdit) ...[const SizedBox(width: 8), OutlinedButton.icon(key: const Key('mis-upload'), onPressed: _upload, icon: const Icon(Icons.upload_file, size: 18), label: const Text('Upload'))],
+          const SizedBox(width: 8),
           OutlinedButton.icon(key: const Key('mis-log'), onPressed: () => context.push('/changelog/mis'), icon: const Icon(Icons.schedule, size: 18), label: const Text('Log')),
-          FilledButton.icon(key: const Key('mis-download'), onPressed: _dl ? null : _download, icon: const Icon(Icons.download, size: 18), label: const Text('Download Excel')),
         ]),
         if (d.s('warn').isNotEmpty)
           Container(
@@ -408,37 +410,43 @@ class MisPageState extends ConsumerState<MisPage> {
     final pageAll = list.isNotEmpty && list.every((r) => _sel.contains(r['id']));
     final n = _selCount;
     return [
-      const SizedBox(height: 10),
-      drop('mis-f-month', mq.month, [('', 'All months'), for (final m in d.list('months')) (m.s('m'), '${misMonth(m.s('m'))}  (${m.i('n')} rows)')], (v) => _setQ(mq.copyWith(month: v, page: 1))),
-      const SizedBox(height: 8),
-      Row(children: [
-        Expanded(child: drop('mis-f-zone', mq.zone, [('', 'All zones'), for (final z in d.strings('zones')) (z, z)], (v) => _setQ(mq.copyWith(zone: v, page: 1)))),
-        const SizedBox(width: 8),
-        Expanded(child: drop('mis-f-state', mq.state, [('', 'All states'), for (final z in d.strings('states')) (z, z)], (v) => _setQ(mq.copyWith(state: v, page: 1)))),
-      ]),
-      const SizedBox(height: 8),
-      TextField(
-        key: const Key('mis-search'),
-        controller: _q,
-        decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search outlet, SAP code, sales area…', isDense: true, border: OutlineInputBorder()),
-        onChanged: (x) {
-          _search?.cancel();
-          _search = Timer(const Duration(milliseconds: 350), () => _setQ(q.copyWith(q: x.trim(), page: 1)));
-        },
-      ),
-      const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 6, children: [
-        OutlinedButton(key: const Key('mis-sort'), onPressed: () => _setQ(mq.copyWith(sort: mq.sort == 'desc' ? 'asc' : 'desc', page: 1), clear: false), child: Text(mq.sort == 'desc' ? 'Newest first ↓' : 'Oldest first ↑')),
-        if (canEdit)
-          (_edit ? FilledButton.tonal : OutlinedButton.new)(
-            key: const Key('mis-edit'),
-            onPressed: () => setState(() {
-              _edit = !_edit;
-              _clearSel();
-            }),
-            child: Text(_edit ? '✓ Done editing' : '✎ Edit'),
-          ),
-        if (ed) FilledButton(key: const Key('mis-add'), onPressed: _addRow, child: const Text('+ Add row')),
+      FilterPanel(margin: const EdgeInsets.only(top: 10), children: [
+        drop('mis-f-month', mq.month, [('', 'All months'), for (final m in d.list('months')) (m.s('m'), '${misMonth(m.s('m'))}  (${m.i('n')} rows)')], (v) => _setQ(mq.copyWith(month: v, page: 1))),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: drop('mis-f-zone', mq.zone, [('', 'All zones'), for (final z in d.strings('zones')) (z, z)], (v) => _setQ(mq.copyWith(zone: v, page: 1)))),
+          const SizedBox(width: 8),
+          Expanded(child: drop('mis-f-state', mq.state, [('', 'All states'), for (final z in d.strings('states')) (z, z)], (v) => _setQ(mq.copyWith(state: v, page: 1)))),
+        ]),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('mis-search'),
+          controller: _q,
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Search outlet, SAP code, sales area…', contentPadding: EdgeInsets.symmetric(vertical: 10)),
+          onChanged: (x) {
+            _search?.cancel();
+            _search = Timer(const Duration(milliseconds: 350), () => _setQ(q.copyWith(q: x.trim(), page: 1)));
+          },
+        ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          OutlinedButton.icon(
+              key: const Key('mis-sort'),
+              onPressed: () => _setQ(mq.copyWith(sort: mq.sort == 'desc' ? 'asc' : 'desc', page: 1), clear: false),
+              icon: Icon(mq.sort == 'desc' ? Icons.arrow_downward : Icons.arrow_upward, size: 16),
+              label: Text(mq.sort == 'desc' ? 'Newest first' : 'Oldest first')),
+          if (canEdit)
+            (_edit ? FilledButton.tonalIcon : OutlinedButton.icon)(
+              key: const Key('mis-edit'),
+              onPressed: () => setState(() {
+                _edit = !_edit;
+                _clearSel();
+              }),
+              icon: Icon(_edit ? Icons.check : Icons.edit_outlined, size: 16),
+              label: Text(_edit ? 'Done editing' : 'Edit'),
+            ),
+          if (ed) FilledButton.icon(key: const Key('mis-add'), onPressed: _addRow, icon: const Icon(Icons.add, size: 16), label: const Text('Add row')),
+        ]),
       ]),
       const SizedBox(height: 8),
       Text.rich(
@@ -559,12 +567,13 @@ class MisPageState extends ConsumerState<MisPage> {
   List<Widget> _pivots(J d, int sheet) {
     final pv = d.obj('pivots');
     if (!d.has('pivots')) return const [Padding(padding: EdgeInsets.all(30), child: Center(child: Text('Loading…', style: TextStyle(color: _faint))))];
+    final narrow = MediaQuery.sizeOf(context).width < 700;
     return [
-      if (sheet == 2) ...MisPivot.build(pv.obj('3'), const ['Zone', 'Regional Office'], 2, 'Volume in Litres Total', key: 'a'),
-      if (sheet == 3) ...MisPivot.build(pv.obj('4'), const ['Sales Area Name'], 1, 'Sales Area wise', key: 'b'),
+      if (sheet == 2) ...MisPivot.build(pv.obj('3'), const ['Zone', 'Regional Office'], 2, 'Volume in Litres Total', key: 'a', narrow: narrow),
+      if (sheet == 3) ...MisPivot.build(pv.obj('4'), const ['Sales Area Name'], 1, 'Sales Area wise', key: 'b', narrow: narrow),
       if (sheet == 4) ...[
-        ...MisPivot.build(pv.obj('6'), const ['Zone', 'State'], 2, 'Volume in Litres Zone wise', key: 'c'),
-        ...MisPivot.build(pv.obj('5'), const ['Item', 'State'], 2, 'Sum of Volume in Litres', key: 'd'),
+        ...MisPivot.build(pv.obj('6'), const ['Zone', 'State'], 2, 'Volume in Litres Zone wise', key: 'c', narrow: narrow),
+        ...MisPivot.build(pv.obj('5'), const ['Item', 'State'], 2, 'Sum of Volume in Litres', key: 'd', narrow: narrow),
       ],
       const SizedBox(height: 10),
       Text.rich(TextSpan(children: [
@@ -582,12 +591,54 @@ class MisPageState extends ConsumerState<MisPage> {
 
 /// A pivot report (sheets 2-4): label columns, one column per month, Grand Total; subtotal and grand total rows in bold.
 class MisPivot {
-  static List<Widget> build(J p, List<String> left, int nl, String title, {required String key}) {
+  static List<Widget> _cards(List<J> rows, List<int> months, int nl, String title, String key) => [
+        Padding(padding: const EdgeInsets.only(top: 14, bottom: 8), child: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+        Column(key: Key('mis-pivot-$key'), children: [
+          for (final o in rows)
+            () {
+              final k = o.s('k');
+              final bold = k == 'grand' || k == 'sub';
+              final labels = o.strings('l');
+              final cells = o.obj('c');
+              final name = k == 'grand' ? 'Grand Total' : misText(labels.elementAtOrNull(k == 'sub' ? 0 : nl - 1));
+              final over = !bold && nl > 1 ? misText(labels.firstOrNull) : '';
+              return Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+                decoration: BoxDecoration(
+                    color: k == 'grand' ? const Color(0xFFE1EFFE) : (k == 'sub' ? const Color(0xFFF3F4F6) : Colors.white),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: const Color(0xFFE5E7EB))),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (over.isNotEmpty) Text(over, style: const TextStyle(fontSize: 11, color: _faint)),
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(child: Text(name, style: TextStyle(fontSize: 13, fontWeight: bold ? FontWeight.w700 : FontWeight.w600))),
+                    const SizedBox(width: 8),
+                    Text('${misFmt(o['t'])} L', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                  ]),
+                  const SizedBox(height: 4),
+                  Wrap(spacing: 14, runSpacing: 2, children: [
+                    for (final m in months)
+                      Text.rich(TextSpan(children: [
+                        TextSpan(text: '${misMon[m - 1]} ', style: const TextStyle(color: _faint)),
+                        TextSpan(text: misFmt(cells['$m']), style: const TextStyle(color: Color(0xFF374151))),
+                      ]), style: const TextStyle(fontSize: 11.5)),
+                  ]),
+                ]),
+              );
+            }(),
+        ]),
+      ];
+
+  static List<Widget> build(J p, List<String> left, int nl, String title, {required String key, bool narrow = false}) {
     final rows = p.list('rows');
     final months = [for (final m in (p.m['months'] as List? ?? const [])) (m as num).toInt()];
     if (!p.has('rows') || rows.isEmpty || rows.length == 1 && months.isEmpty) {
       return [const Padding(padding: EdgeInsets.symmetric(vertical: 24), child: Center(child: Text('No data yet.', style: TextStyle(color: _faint))))];
     }
+    // a phone shows each line as a card with its months underneath: nothing to swipe sideways for
+    if (narrow) return _cards(rows, months, nl, title, key);
     const head = TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF374151));
     Widget c(String t, {bool right = false, TextStyle? style}) => Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),

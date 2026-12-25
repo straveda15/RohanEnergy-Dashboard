@@ -7,6 +7,13 @@ final _money = NumberFormat('#,##,##0.00', 'en_IN');
 String fmtN(num n) => _int.format(n);
 String fmtMoney(num n) => '₹${_money.format(n)}';
 
+/// The web's `rs`: rupees with Indian grouping, no decimals when whole (₹1,65,200 or ₹1,65,200.50). Display only.
+String rupees(num? n) {
+  if (n == null) return '—';
+  final whole = n == n.roundToDouble();
+  return '₹${NumberFormat(whole ? '#,##,##0' : '#,##,##0.00', 'en_IN').format(n)}';
+}
+
 const _mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /// "2026-12-02" -> "2 Dec 2026" (as the web).

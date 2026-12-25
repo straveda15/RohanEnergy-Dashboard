@@ -10,7 +10,7 @@ import '../../core/widgets/common.dart';
 import '../admin/admin_widgets.dart' show SectionCard, confirmDialog;
 import '../dash/dash_data.dart';
 import '../dash/dash_page.dart' show DashFilterBar;
-import '../dash/dash_widgets.dart' show StateBadge, rawColWidth;
+import '../dash/dash_widgets.dart' show RecordBody, StateBadge, rawColWidth;
 import '../entry/entry_data.dart';
 import '../entry/entry_form.dart';
 import '../shell/live_updates.dart' show pollIntervalProvider;
@@ -398,6 +398,66 @@ class _AdminTabPageState extends ConsumerState<AdminTabPage> {
     }
 
     final n = rows.length + (more == null ? 0 : 1);
+    // a phone shows each entry as a card with its actions underneath; a wide screen keeps the web's table
+    final narrow = MediaQuery.sizeOf(context).width < 700;
+    Widget entryCard(int i) {
+      if (i == rows.length) return line(i);
+      final r = rows[i];
+      final id = r.m['id'];
+      return Container(
+        key: Key('admin-row-$i'),
+        margin: const EdgeInsets.only(bottom: 8),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(10), border: Border.all(color: const Color(0xFFE5E7EB))),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Checkbox(
+            key: Key('admin-tick-$i'),
+            value: _sel.contains(id),
+            visualDensity: VisualDensity.compact,
+            onChanged: id == null ? null : (on) => setState(() => on == true ? _sel.add(id as Object) : _sel.remove(id)),
+          ),
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 9, 10, 2),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                RecordBody(cols: cols, cells: r.strings('cells'), stateClass: r.s('state_class')),
+                Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                  IconButton(
+                    key: Key('admin-note-$i'),
+                    tooltip: r.s('notes').isNotEmpty ? r.s('notes') : 'Add note',
+                    visualDensity: VisualDensity.compact,
+                    icon: Icon(Icons.description_outlined, size: 19, color: r.s('notes').isNotEmpty ? _blue : _faint),
+                    onPressed: () => _note(r),
+                  ),
+                  IconButton(key: Key('admin-edit-$i'), tooltip: 'Edit', visualDensity: VisualDensity.compact, icon: const Icon(Icons.edit_outlined, size: 19), onPressed: () => _edit(r)),
+                  IconButton(key: Key('admin-delete-$i'), tooltip: 'Delete', visualDensity: VisualDensity.compact, icon: const Icon(Icons.delete_outline, size: 19, color: _red), onPressed: () => _delete(r)),
+                ]),
+              ]),
+            ),
+          ),
+        ]),
+      );
+    }
+
+    final cards = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Row(children: [
+        Checkbox(
+          key: const Key('admin-tick-all'),
+          value: allOn,
+          visualDensity: VisualDensity.compact,
+          onChanged: (on) => setState(() {
+            _sel.clear();
+            if (on == true) _sel.addAll(ids);
+          }),
+        ),
+        const Text('Select all', style: TextStyle(fontSize: 12.5, color: _muted)),
+      ]),
+      SizedBox(
+        height: rows.isEmpty ? 90 : 520,
+        child: rows.isEmpty
+            ? const Center(child: Text('No records for this selection', style: TextStyle(color: _faint)))
+            : ListView.builder(key: const Key('admin-list'), itemCount: n, itemBuilder: (_, i) => entryCard(i)),
+      ),
+    ]);
     final table = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: SizedBox(
@@ -447,7 +507,7 @@ class _AdminTabPageState extends ConsumerState<AdminTabPage> {
         if (_busy) const LinearProgressIndicator(minHeight: 2),
         if (_sel.isNotEmpty) BulkBar(count: _sel.length, bulk: _form!.obj('bulk'), onApply: _bulk, onClear: () => setState(_sel.clear)),
         const SizedBox(height: 6),
-        table,
+        narrow ? cards : table,
       ],
     );
   }

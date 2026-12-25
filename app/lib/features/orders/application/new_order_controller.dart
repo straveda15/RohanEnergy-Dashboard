@@ -10,11 +10,19 @@ import 'order_list_controller.dart';
 
 /// One line of the form: what the user picked and typed. Everything worked out (EA, FOC, litres, amount) comes from the server's quote.
 class FormLine {
-  const FormLine(this.key, this.item, this.qtyText);
+  const FormLine(this.key, this.item, this.qtyText, {this.focText, this.finalText, this.gstText, this.rateText});
   final int key; // stable id for the widget
   final String item;
   final String qtyText; // digits, in the product's unit (EA, or cartons for the 5 L)
-  FormLine withQty(String q) => FormLine(key, item, q);
+
+  /// Typed on the line by a user who may change the rate / FOC while placing (null / empty = follows the FOC list / the price list).
+  final String? focText, finalText, gstText;
+
+  /// A saved draft's rate (before GST) when it is opened again; sent until the final rate is typed.
+  final String? rateText;
+  FormLine withQty(String q) => FormLine(key, item, q, focText: focText, finalText: finalText, gstText: gstText, rateText: rateText);
+  FormLine withRf({String? foc, String? finalRate, String? gst, bool clearRate = false}) => FormLine(key, item, qtyText,
+      focText: foc ?? focText, finalText: finalRate ?? finalText, gstText: gst ?? gstText, rateText: clearRate ? null : rateText);
 }
 
 class OrderFormState {
@@ -106,10 +114,15 @@ class OrderFormState {
 
 /// The outcome of a save, for the screen to show.
 class SaveDone {
-  const SaveDone(this.order, this.submitted);
+  const SaveDone(this.order, this.submitted, {this.order2});
   final Order order;
   final bool submitted;
+  final Order? order2; // a form with HP DEF and TATA goods is placed as two orders: this is the TATA one
 }
+
+/// "Order X submitted for approval" - or, for a form that was split by brand, both orders (the web's wording).
+String submittedText(Order o, Order? o2) =>
+    o2 != null ? 'Orders ${o.ref} (HP DEF) and ${o2.ref} (Tata Motors) submitted for approval' : 'Order ${o.ref} submitted for approval';
 
 final newOrderProvider = NotifierProvider.autoDispose<NewOrderController, OrderFormState>(NewOrderController.new);
 
@@ -193,6 +206,15 @@ class NewOrderController extends Notifier<OrderFormState> {
     _schedule();
   }
 
+  void setFoc(int key, String v) => _setRf(key, foc: v.replaceAll(RegExp(r'\D'), ''));
+  void setFinal(int key, String v) => _setRf(key, finalRate: v.replaceAll(RegExp(r'[^0-9.]'), ''), clearRate: true);
+  void setGst(int key, String v) => _setRf(key, gst: v.replaceAll(RegExp(r'[^0-9.]'), ''));
+
+  void _setRf(int key, {String? foc, String? finalRate, String? gst, bool clearRate = false}) {
+    state = state.copyWith(lines: [for (final l in state.lines) l.key == key ? l.withRf(foc: foc, finalRate: finalRate, gst: gst, clearRate: clearRate) : l], fieldErrors: const {});
+    _schedule();
+  }
+
   void removeLine(int key) {
     state = state.copyWith(lines: state.lines.where((l) => l.key != key).toList(), fieldErrors: const {});
     _schedule(immediately: true);
@@ -201,11 +223,28 @@ class NewOrderController extends Notifier<OrderFormState> {
   /// Opens one of the user's drafts in the form.
   Future<void> openDraft(Order o) async {
     _timer?.cancel();
-    final lines = [for (final i in o.items) FormLine(_nextKey++, i.item, '')];
+    // a draft saved with its own FOC / rate: opened with them again (the server shows them as saved)
+    final rf = state.meta?.rateFoc ?? false;
+    final lines = [
+      for (final i in o.items)
+        FormLine(_nextKey++, i.item, '',
+            focText: rf && i.paid != null && i.foc > 0 ? '${i.foc}' : null,
+            rateText: rf && i.rate != null ? '${i.rate}' : null,
+            gstText: rf && i.rate != null && i.gst != null ? '${i.gst}' : null)
+    ];
     state = OrderFormState(
       meta: state.meta, clientRef: newClientRef(), orderId: o.id, ref: o.ref, editStatus: o.status, sapCode: o.sapCode ?? '', remarks: o.remarks ?? '', lines: lines);
     // the server turns the saved EA back into the unit typed (cartons for the 5 L)
-    final q = await _runQuote(items: [for (final i in o.items) {'item': i.item, 'ea': i.paid ?? i.ea}]);
+    final q = await _runQuote(items: [
+      for (var k = 0; k < o.items.length; k++)
+        {
+          'item': o.items[k].item,
+          'ea': o.items[k].paid ?? o.items[k].ea,
+          if ((lines[k].focText ?? '').isNotEmpty) 'foc': lines[k].focText,
+          if ((lines[k].rateText ?? '').isNotEmpty) 'rate': lines[k].rateText,
+          if ((lines[k].gstText ?? '').isNotEmpty) 'gst': lines[k].gstText,
+        }
+    ]);
     if (q != null && q.lines.length == lines.length) {
       state = state.copyWith(lines: [for (var k = 0; k < lines.length; k++) lines[k].withQty(q.lines[k].qty?.toString() ?? '')]);
     }
@@ -217,7 +256,17 @@ class NewOrderController extends Notifier<OrderFormState> {
     _timer = Timer(immediately ? Duration.zero : quoteDelay, _runQuote);
   }
 
-  List<Map<String, Object?>> _items() => [for (final l in state.lines) {'item': l.item, 'qty': int.tryParse(l.qtyText)}];
+  List<Map<String, Object?>> _items() => [
+        for (final l in state.lines)
+          {
+            'item': l.item,
+            'qty': int.tryParse(l.qtyText),
+            if ((l.focText ?? '').isNotEmpty) 'foc': l.focText,
+            if ((l.finalText ?? '').isNotEmpty) 'final': l.finalText,
+            if ((l.finalText ?? '').isEmpty && (l.rateText ?? '').isNotEmpty) 'rate': l.rateText,
+            if ((l.gstText ?? '').isNotEmpty) 'gst': l.gstText,
+          }
+      ];
 
   /// Asks the server; a slower answer to an older form is dropped.
   Future<Quote?> _runQuote({List<Map<String, Object?>>? items}) async {
@@ -273,7 +322,8 @@ class NewOrderController extends Notifier<OrderFormState> {
     if (state.saving) return null;
     // the lines sent: all of them for a submission, the filled-in ones for a draft; EA = the server's "paid"
     final sent = <int>[for (var k = 0; k < state.lines.length; k++) if (submit || state.lines[k].qtyText.isNotEmpty) k];
-    final items = [for (final k in sent) {'item': q.lines[k].item, 'ea': q.lines[k].paid}];
+    // the server's own Save payload for typed FOC / rate / GST % comes with each line (nothing is worked out here)
+    final items = [for (final k in sent) {'item': q.lines[k].item, 'ea': q.lines[k].paid, ...q.lines[k].save}];
     state = state.copyWith(saving: true, clearMessage: true);
     try {
       final r = await _repo.save(
@@ -286,7 +336,7 @@ class NewOrderController extends Notifier<OrderFormState> {
         clientRef: state.clientRef,
       );
       state = state.copyWith(saving: false, uncertain: false);
-      return SaveDone(r.order, r.submitted);
+      return SaveDone(r.order, r.submitted, order2: r.order2);
     } on ApiException catch (e) {
       if (e.kind == ApiErrorKind.network || e.kind == ApiErrorKind.timeout) {
         state = state.copyWith(

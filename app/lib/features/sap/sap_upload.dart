@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/widgets/ui.dart';
+
 import '../../core/network/api_exception.dart';
 import '../../core/util/format.dart';
 import '../../core/util/json.dart';
@@ -229,14 +231,11 @@ class _SapReviewScreenState extends ConsumerState<SapReviewScreen> {
             ),
             if (s.i('outside') > 0) Text('${fmtN(s.i('outside'))} row${s.i('outside') == 1 ? '' : 's'} of other regions than yours ${s.i('outside') == 1 ? 'was' : 'were'} left out.', style: sub),
             if (none) const Text('No differences: the SAP list already matches this sheet. There is nothing to apply.', style: TextStyle(color: Color(0xFF047857))),
-            SizedBox(
-              height: 48,
-              child: ListView(scrollDirection: Axis.horizontal, children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: ChipWrap(children: [
                 for (final t in [('changed', 'Changed', s.i('changed')), ('new', 'New', s.i('new')), ('problems', 'Problems', s.i('problems')), ('missing', 'Not in sheet', s.i('missing'))])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6, top: 6),
-                    child: ChoiceChip(key: Key('sapu-tab-${t.$1}'), label: Text('${t.$2} ${fmtN(t.$3)}'), selected: _tab == t.$1, onSelected: (_) => setState(() => _tab = t.$1)),
-                  ),
+                  ChoiceChip(key: Key('sapu-tab-${t.$1}'), label: Text('${t.$2} ${fmtN(t.$3)}'), selected: _tab == t.$1, onSelected: (_) => setState(() => _tab = t.$1)),
               ]),
             ),
             TextField(

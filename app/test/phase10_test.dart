@@ -201,7 +201,7 @@ void main() {
     t.view.devicePixelRatio = 2.0;
     addTearDown(t.view.reset);
     final router = GoRouter(routes: [
-      GoRoute(path: '/', builder: (_, _) => Scaffold(appBar: AppBar(actions: const [DashActivityButton(), DashExportButton()]), body: home)),
+      GoRoute(path: '/', builder: (_, _) => Scaffold(appBar: AppBar(actions: const [DashExportButton()]), body: home)),
       GoRoute(path: '/changelog/:area', builder: (_, st) => Text('log ${st.pathParameters['area']}')),
     ]);
     await t.pumpWidget(ProviderScope(retry: noRetry, overrides: overrides(), child: MaterialApp.router(routerConfig: router)));
@@ -228,6 +228,7 @@ void main() {
       expect(t.takeException(), isNull);
 
       await t.scrollUntilVisible(find.byKey(const Key('dash-f-m')), -300, scrollable: find.byType(Scrollable).first);
+      await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('dash-f-m')));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('pick-2026-12')));
@@ -280,12 +281,18 @@ void main() {
     testWidgets('sort by a heading (asc, then desc), show more, one outlet', (t) async {
       await pump(t, const RawDataPage());
       expect(find.text('400 records'), findsOneWidget);
-      await t.tap(find.byKey(const Key('raw-sort-vol')));
+      Future<void> sortByVolume() async {
+        await t.tap(find.byKey(const Key('raw-sort')));
+        await t.pumpAndSettle();
+        await t.tap(find.byKey(const Key('raw-sort-vol')));
+      }
+
+      await sortByVolume();
       await t.pumpAndSettle();
       expect(last('raw_view').query['sort'], 'vol');
       expect(last('raw_view').query['dir'], '1');
-      expect(find.text('Vol (L) ▲'), findsOneWidget);
-      await t.tap(find.byKey(const Key('raw-sort-vol')));
+      expect(find.text('Sorted by Vol (L)'), findsOneWidget);
+      await sortByVolume();
       await t.pumpAndSettle();
       expect(last('raw_view').query['dir'], '-1');
       await t.tap(find.byKey(const Key('raw-more-500')));

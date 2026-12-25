@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/ui.dart';
+
 import '../../../core/util/format.dart';
 import '../../../core/widgets/common.dart';
 import '../application/order_list_controller.dart';
@@ -69,27 +72,23 @@ class _OrderListPageState extends ConsumerState<OrderListPage> {
     final approvals = widget.page == 'approvals';
     final zones = meta?.me.kind == 'admin' ? meta!.zones.keys.toList() : const <String>[];
 
-    Widget chip(String label, bool on, VoidCallback tap, {Key? key}) =>
-        Padding(padding: const EdgeInsets.only(right: 6), child: FilterChip(key: key, label: Text(label), selected: on, onSelected: (_) => tap()));
+    Widget chip(String label, bool on, VoidCallback tap, {Key? key}) => FilterChip(
+        key: key, visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, showCheckmark: false, label: Text(label), selected: on, onSelected: (_) => tap());
 
     return Column(children: [
       if (!approvals)
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
-          child: TextField(
+        FilterPanel(margin: const EdgeInsets.fromLTRB(12, 10, 12, 2), children: [
+          TextField(
             key: Key('list-search-${widget.page}'),
             controller: _q,
-            decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Order no., outlet or SAP code', border: OutlineInputBorder(), isDense: true),
+            decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Order no., outlet or SAP code', contentPadding: EdgeInsets.symmetric(vertical: 10)),
             onChanged: (v) {
               _t?.cancel();
               _t = Timer(const Duration(milliseconds: 400), () => _c.setFilters(f.copyWith(q: v.trim())));
             },
           ),
-        ),
-      if (!approvals)
-        SizedBox(
-          height: 44,
-          child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+          const SizedBox(height: 8),
+          ChipWrap(children: [
             for (final st in ['', 'draft', 'pending', 'approved', 'rejected'])
               chip(st.isEmpty ? 'All' : statusLabel[st]!, f.status == st, () => _c.setFilters(f.copyWith(status: st)), key: Key('status-${st.isEmpty ? 'all' : st}')),
             chip(f.month.isEmpty ? 'Month' : fmtDate('${f.month}-01').substring(2), f.month.isNotEmpty, () => _pickMonth(f)),
@@ -98,7 +97,7 @@ class _OrderListPageState extends ConsumerState<OrderListPage> {
               PopupMenuButton<String>(
                 onSelected: (z) => _c.setFilters(f.copyWith(zone: z)),
                 itemBuilder: (_) => [const PopupMenuItem(value: '', child: Text('All zones')), for (final z in zones) PopupMenuItem(value: z, child: Text(z))],
-                child: Chip(label: Text(f.zone.isEmpty ? 'Zone' : f.zone)),
+                child: Chip(visualDensity: VisualDensity.compact, materialTapTargetSize: MaterialTapTargetSize.shrinkWrap, label: Text(f.zone.isEmpty ? 'Zone' : f.zone)),
               ),
             if (f.any)
               TextButton(
@@ -109,7 +108,7 @@ class _OrderListPageState extends ConsumerState<OrderListPage> {
                 child: const Text('Clear'),
               ),
           ]),
-        ),
+        ]),
       Expanded(child: _body(s)),
     ]);
   }
@@ -133,7 +132,7 @@ class _OrderListPageState extends ConsumerState<OrderListPage> {
               },
               child: ListView.builder(
                 key: Key('order-list-${widget.page}'),
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 24),
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
                 itemCount: s.orders.length + 1,
                 itemBuilder: (_, i) {
                   if (i == s.orders.length) {
@@ -160,22 +159,22 @@ class OrderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sub = TextStyle(color: Theme.of(context).colorScheme.outline, fontSize: 13);
+    const sub = TextStyle(color: AppColors.muted, fontSize: 12.5);
     return Card(
       key: Key('order-${o.ref}'),
       margin: const EdgeInsets.only(bottom: 8),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(appRadius),
         onTap: () => context.push('/order/${o.id}'),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text(o.ref, style: const TextStyle(fontWeight: FontWeight.w700))),
+              Expanded(child: Text(o.ref, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary))),
               Text(fmtDate(o.orderDate), style: sub),
             ]),
             const SizedBox(height: 4),
-            Text(o.outlet ?? '', maxLines: 1, overflow: TextOverflow.ellipsis),
+            Text(o.outlet ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
             Text('SAP ${o.sapCode ?? ''} · ${fmtN(o.totalEa)} EA · ${fmtN(o.totalVol)} L', style: sub),
             const SizedBox(height: 6),
             Wrap(spacing: 6, runSpacing: 4, children: [

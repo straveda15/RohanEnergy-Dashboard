@@ -46,6 +46,11 @@ _OrdersMeta _$OrdersMetaFromJson(Map<String, dynamic> json) => _OrdersMeta(
   appCaps: json['app_caps'] == null
       ? const MetaAppCaps()
       : MetaAppCaps.fromJson(json['app_caps'] as Map<String, dynamic>),
+  focEdit: json['foc_edit'] as bool? ?? false,
+  rateFoc: json['rate_foc'] as bool? ?? false,
+  focAnn: json['foc_ann'] == null
+      ? null
+      : FocAnn.fromJson(json['foc_ann'] as Map<String, dynamic>),
 );
 
 Map<String, dynamic> _$OrdersMetaToJson(_OrdersMeta instance) =>
@@ -63,7 +68,20 @@ Map<String, dynamic> _$OrdersMetaToJson(_OrdersMeta instance) =>
       'receipt': instance.receipt.toJson(),
       'ret': instance.ret.toJson(),
       'app_caps': instance.appCaps.toJson(),
+      'foc_edit': instance.focEdit,
+      'rate_foc': instance.rateFoc,
+      'foc_ann': instance.focAnn?.toJson(),
     };
+
+_FocAnn _$FocAnnFromJson(Map<String, dynamic> json) => _FocAnn(
+  v: (json['v'] as num?)?.toInt() ?? 0,
+  at: json['at'] as String? ?? '',
+);
+
+Map<String, dynamic> _$FocAnnToJson(_FocAnn instance) => <String, dynamic>{
+  'v': instance.v,
+  'at': instance.at,
+};
 
 _MetaPerms _$MetaPermsFromJson(Map<String, dynamic> json) => _MetaPerms(
   paymentStep: json['payment_step'] as bool? ?? true,
@@ -131,6 +149,12 @@ _MetaMe _$MetaMeFromJson(Map<String, dynamic> json) => _MetaMe(
       const <String>[],
   hsuper: json['hsuper'] as bool? ?? false,
   sapCode: json['sap_code'] as String? ?? '',
+  ros:
+      (json['ros'] as List<dynamic>?)?.map((e) => e as String).toList() ??
+      const <String>[],
+  ast:
+      (json['ast'] as List<dynamic>?)?.map((e) => e as String).toList() ??
+      const <String>[],
 );
 
 Map<String, dynamic> _$MetaMeToJson(_MetaMe instance) => <String, dynamic>{
@@ -140,6 +164,8 @@ Map<String, dynamic> _$MetaMeToJson(_MetaMe instance) => <String, dynamic>{
   'zones': instance.zones,
   'hsuper': instance.hsuper,
   'sap_code': instance.sapCode,
+  'ros': instance.ros,
+  'ast': instance.ast,
 };
 
 _ProductInfo _$ProductInfoFromJson(Map<String, dynamic> json) => _ProductInfo(
@@ -201,6 +227,7 @@ _Quote _$QuoteFromJson(Map<String, dynamic> json) => _Quote(
   canSubmit: json['can_submit'] as bool? ?? false,
   approversText: json['approvers_text'] as String? ?? '',
   finalOnSubmit: json['final_on_submit'] as bool? ?? false,
+  rateFoc: json['rate_foc'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$QuoteToJson(_Quote instance) => <String, dynamic>{
@@ -216,6 +243,7 @@ Map<String, dynamic> _$QuoteToJson(_Quote instance) => <String, dynamic>{
   'can_submit': instance.canSubmit,
   'approvers_text': instance.approversText,
   'final_on_submit': instance.finalOnSubmit,
+  'rate_foc': instance.rateFoc,
 };
 
 _QuoteOutlet _$QuoteOutletFromJson(Map<String, dynamic> json) => _QuoteOutlet(
@@ -263,6 +291,11 @@ _QuoteLine _$QuoteLineFromJson(Map<String, dynamic> json) => _QuoteLine(
   available: (json['available'] as num?)?.toInt(),
   error: json['error'] as String?,
   minError: json['min_error'] as String?,
+  focEditable: json['foc_editable'] as bool? ?? false,
+  manualFoc: json['manual_foc'] as bool? ?? false,
+  finalRate: json['final'] as String?,
+  gst: json['gst'] as String?,
+  save: json['save'] as Map<String, dynamic>? ?? const <String, dynamic>{},
 );
 
 Map<String, dynamic> _$QuoteLineToJson(_QuoteLine instance) =>
@@ -282,6 +315,11 @@ Map<String, dynamic> _$QuoteLineToJson(_QuoteLine instance) =>
       'available': instance.available,
       'error': instance.error,
       'min_error': instance.minError,
+      'foc_editable': instance.focEditable,
+      'manual_foc': instance.manualFoc,
+      'final': instance.finalRate,
+      'gst': instance.gst,
+      'save': instance.save,
     };
 
 _QuoteTotals _$QuoteTotalsFromJson(Map<String, dynamic> json) => _QuoteTotals(
@@ -334,11 +372,17 @@ _Order _$OrderFromJson(Map<String, dynamic> json) => _Order(
   updatedAt: json['updated_at'] as String?,
   taxInv: json['tax_inv'] as bool? ?? false,
   hasReceipt: json['has_receipt'] as bool? ?? false,
+  hasPod: json['has_pod'] as bool? ?? false,
+  tataFlow: json['tata_flow'] as bool? ?? false,
+  split: json['split'] as bool? ?? false,
   voucherNo: json['voucher_no'] as String?,
   invoiceNo: json['invoice_no'] as String?,
+  voucherNo2: json['voucher_no2'] as String?,
+  invoiceNo2: json['invoice_no2'] as String?,
   pay: json['pay'] == null
       ? null
       : OrderPay.fromJson(json['pay'] as Map<String, dynamic>),
+  payTotal: (json['pay_total'] as num?)?.toDouble(),
   hasInvoiceFile: json['has_invoice_file'] as bool? ?? false,
   invoiceMode: json['invoice_mode'] as String? ?? 'auto',
   invoiceEdits: json['invoice_edits'] as Map<String, dynamic>?,
@@ -394,9 +438,15 @@ Map<String, dynamic> _$OrderToJson(_Order instance) => <String, dynamic>{
   'updated_at': instance.updatedAt,
   'tax_inv': instance.taxInv,
   'has_receipt': instance.hasReceipt,
+  'has_pod': instance.hasPod,
+  'tata_flow': instance.tataFlow,
+  'split': instance.split,
   'voucher_no': instance.voucherNo,
   'invoice_no': instance.invoiceNo,
+  'voucher_no2': instance.voucherNo2,
+  'invoice_no2': instance.invoiceNo2,
   'pay': instance.pay?.toJson(),
+  'pay_total': instance.payTotal,
   'has_invoice_file': instance.hasInvoiceFile,
   'invoice_mode': instance.invoiceMode,
   'invoice_edits': instance.invoiceEdits,
@@ -417,6 +467,8 @@ _OrderCaps _$OrderCapsFromJson(Map<String, dynamic> json) => _OrderCaps(
   decide: json['decide'] as bool? ?? false,
   payConfirm: json['pay_confirm'] as bool? ?? false,
   payReject: json['pay_reject'] as bool? ?? false,
+  payProceed: json['pay_proceed'] as bool? ?? false,
+  payBalance: json['pay_balance'] as bool? ?? false,
   uploadReceipt: json['upload_receipt'] as bool? ?? false,
   uploadPod: json['upload_pod'] as bool? ?? false,
   uploadInvoice: json['upload_invoice'] as bool? ?? false,
@@ -435,6 +487,8 @@ Map<String, dynamic> _$OrderCapsToJson(_OrderCaps instance) =>
       'decide': instance.decide,
       'pay_confirm': instance.payConfirm,
       'pay_reject': instance.payReject,
+      'pay_proceed': instance.payProceed,
+      'pay_balance': instance.payBalance,
       'upload_receipt': instance.uploadReceipt,
       'upload_pod': instance.uploadPod,
       'upload_invoice': instance.uploadInvoice,
@@ -510,6 +564,12 @@ _OrderPay _$OrderPayFromJson(Map<String, dynamic> json) => _OrderPay(
   reason: json['reason'] as String? ?? '',
   by: json['by'] as String? ?? '',
   at: json['at'] as String? ?? '',
+  amount: (json['amount'] as num?)?.toDouble(),
+  total: (json['total'] as num?)?.toDouble(),
+  short: json['short'] as bool? ?? false,
+  shortReason: json['short_reason'] as String? ?? '',
+  shortBy: json['short_by'] as String? ?? '',
+  shortAt: json['short_at'] as String? ?? '',
 );
 
 Map<String, dynamic> _$OrderPayToJson(_OrderPay instance) => <String, dynamic>{
@@ -518,6 +578,12 @@ Map<String, dynamic> _$OrderPayToJson(_OrderPay instance) => <String, dynamic>{
   'reason': instance.reason,
   'by': instance.by,
   'at': instance.at,
+  'amount': instance.amount,
+  'total': instance.total,
+  'short': instance.short,
+  'short_reason': instance.shortReason,
+  'short_by': instance.shortBy,
+  'short_at': instance.shortAt,
 };
 
 _OrderEvent _$OrderEventFromJson(Map<String, dynamic> json) => _OrderEvent(
@@ -551,6 +617,7 @@ _OrderItem _$OrderItemFromJson(Map<String, dynamic> json) => _OrderItem(
   paid: (json['paid'] as num?)?.toInt(),
   rate: (json['rate'] as num?)?.toDouble(),
   gst: (json['gst'] as num?)?.toDouble(),
+  direct: json['direct'] as bool? ?? false,
 );
 
 Map<String, dynamic> _$OrderItemToJson(_OrderItem instance) =>
@@ -562,4 +629,5 @@ Map<String, dynamic> _$OrderItemToJson(_OrderItem instance) =>
       'paid': instance.paid,
       'rate': instance.rate,
       'gst': instance.gst,
+      'direct': instance.direct,
     };

@@ -21,18 +21,20 @@ String roName(String r) => r
     .replaceAllMapped(RegExp(r'(^|\s)\S'), (m) => m[0]!.toUpperCase());
 
 class SapFilters {
-  const SapFilters({this.q = '', this.sz = '', this.state = '', this.ro = '', this.district = '', this.page = 1});
-  final String q, sz, state, ro, district;
+  const SapFilters({this.q = '', this.sz = '', this.state = '', this.ro = '', this.district = '', this.sa = '', this.page = 1});
+  final String q, sz, state, ro, district, sa;
   final int page;
-  SapFilters copyWith({String? q, String? sz, String? state, String? ro, String? district, int? page}) =>
-      SapFilters(q: q ?? this.q, sz: sz ?? this.sz, state: state ?? this.state, ro: ro ?? this.ro, district: district ?? this.district, page: page ?? this.page);
+  SapFilters copyWith({String? q, String? sz, String? state, String? ro, String? district, String? sa, int? page}) => SapFilters(
+      q: q ?? this.q, sz: sz ?? this.sz, state: state ?? this.state, ro: ro ?? this.ro, district: district ?? this.district, sa: sa ?? this.sa, page: page ?? this.page);
   @override
-  bool operator ==(Object other) => other is SapFilters && other.q == q && other.sz == sz && other.state == state && other.ro == ro && other.district == district && other.page == page;
+  bool operator ==(Object other) =>
+      other is SapFilters && other.q == q && other.sz == sz && other.state == state && other.ro == ro && other.district == district && other.sa == sa && other.page == page;
   @override
-  int get hashCode => Object.hash(q, sz, state, ro, district, page);
+  int get hashCode => Object.hash(q, sz, state, ro, district, sa, page);
   Map<String, Object?> get query => {
         'page': '$page', if (q.isNotEmpty) 'q': q, if (sz.isNotEmpty) 'sheet_zone': sz, if (state.isNotEmpty) 'state': state, if (ro.isNotEmpty) 'ro': ro,
         if (district.isNotEmpty) 'district': district,
+        if (sa.isNotEmpty) 'sales_area': sa,
       };
 }
 
@@ -53,6 +55,10 @@ class SapList {
   final List<J> rows;
   final List<SapRegion> regions, editRegions;
   final Map<String, List<String>> districts;
+
+  /// The sales areas of a region (the FY27 names) with their outlet counts: scope.sales_areas.
+  List<({String name, int count})> salesAreasOf(String ro) => [for (final x in j.obj('scope').obj('sales_areas').list(ro)) (name: x.s('name'), count: x.i('count'))];
+  List<String> get regionKeysWithSa => j.obj('scope').obj('sales_areas').m.keys.toList();
   int get total => j.i('total');
   int get page => j.i('page');
   int get pages => j.i('pages');
@@ -74,6 +80,12 @@ class SapRepository {
 
   /// Adds (orig empty) or changes a SAP number. Field errors come back in ApiException.fields.
   Future<J> save(String orig, Map<String, String> values) async => J(await api.post('orders.php', {'action': 'sap_save', 'orig': orig, ...values}));
+
+  /// The "Sheet format" workbook (the columns the upload expects).
+  Future<Download> template() => api.download('orders.php', {'action': 'sap_template'});
+
+  /// Delete a SAP number (Rohan Super Admin, not an Admin account): without [confirm] nothing is deleted, the answer says what the number is used by.
+  Future<J> delete(String code, {bool confirm = false}) async => J(await api.post('orders.php', {'action': 'sap_delete', 'code': code, if (confirm) 'confirm': 1}));
 
   Future<List<J>> history(String code) async => J(await api.get('orders.php', {'action': 'sap_history', 'code': code})).list('history');
 

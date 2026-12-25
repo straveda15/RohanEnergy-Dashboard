@@ -75,7 +75,8 @@ class SessionController extends AsyncNotifier<AuthState> {
   }
 
   Future<void> changePassword(String current, String next) async {
-    await _repo.changePassword(current, next);
+    final now = state.value;
+    await _repo.changePassword(current, next, distributor: now is AuthSignedIn && now.session.user.distributor);
     await refreshSession();
   }
 

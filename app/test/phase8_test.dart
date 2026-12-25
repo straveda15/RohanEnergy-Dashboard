@@ -202,6 +202,7 @@ void main() {
     ],
     'perms': perms,
     'app_caps': {'set_prices': true, 'bulk': true},
+    'foc_edit': true,
   };
 
   (int, Map<String, Object?>) server(FakeRequest r) {
@@ -624,7 +625,7 @@ void main() {
       await t.tap(find.byKey(const Key('perms-save')));
       await t.pumpAndSettle();
       final p = portal.requests.lastWhere((r) => r.action == 'set_perms').body['perms'] as Map;
-      expect(p.length, 11);
+      expect(p.length, 17);
       expect(p['hpcl_edit_rates'], true);
       expect(p['ret_rohan_admin'], false);
       expect(find.text('Permissions saved'), findsOneWidget);

@@ -14,6 +14,24 @@ final permsProvider = FutureProvider.autoDispose<J>((ref) async => (await ref.wa
 /// orders.js PERM_DEFS: the switches, with what each one does when ticked and when not (the web's words).
 const permDefs = [
   (
+    'hpcl_rf_admin',
+    'Allow the HPCL Super Admin to edit Rate and FOC while placing orders',
+    'The HPCL Super Admin gets editable Rate / GST % and FOC boxes on New Order (a line left as it is follows the price list and the FOC list).',
+    'The HPCL Super Admin places orders with the price list and the FOC list only.',
+  ),
+  (
+    'hpcl_rf_zone',
+    'Allow HPCL Zone Officers to edit Rate and FOC while placing orders',
+    'HPCL Zone Officers get editable Rate / GST % and FOC boxes on New Order (a line left as it is follows the price list and the FOC list).',
+    'HPCL Zone Officers place orders with the price list and the FOC list only.',
+  ),
+  (
+    'hpcl_rf_regional',
+    'Allow HPCL Regional Officers to edit Rate and FOC while placing orders',
+    'HPCL Regional Officers get editable Rate / GST % and FOC boxes on New Order (a line left as it is follows the price list and the FOC list).',
+    'HPCL Regional Officers place orders with the price list and the FOC list only.',
+  ),
+  (
     'hpcl_edit_rates',
     'Allow HPCL officers to edit product rates',
     'HPCL officers get the “₹ Set prices & GST %” button and can change the price and GST % of every product.',
@@ -34,8 +52,8 @@ const permDefs = [
   (
     'payment_step',
     'Keep the “Confirm payment” step in the order flow',
-    'After Transit, a Rohan Energy Super Admin, Zone Officer or Regional Officer must confirm the payment with the UTR / transaction id (or reject it with a reason). The Proof of Delivery can be uploaded only after it.',
-    'The Confirm payment step is skipped: nobody is asked for a UTR and the Proof of Delivery can be uploaded as soon as the payment receipt is there. Payments already confirmed stay in the order history.',
+    'After Transit, a Rohan Energy Super Admin, Zone Officer or Regional Officer must confirm the payment with the UTR / transaction id (or reject it with a reason). HP DEF orders: the Proof of Delivery can be uploaded only after it. Tata Motors orders: it comes after the Proof of Delivery and before the payment receipt.',
+    'The Confirm payment step is skipped: nobody is asked for a UTR. HP DEF orders: the Proof of Delivery can be uploaded as soon as the payment receipt is there. Tata Motors orders: the payment receipt can be uploaded as soon as the Proof of Delivery is there. Payments already confirmed stay in the order history.',
   ),
   (
     'hpcl_tax_invoice',
@@ -43,7 +61,14 @@ const permDefs = [
     'Everybody at HPCL who can see an order (officers, outlets, the HPCL Super Admin) sees its Tax Invoice (number, PDF / uploaded file, download) next to the Sales Order.',
     'The Tax Invoice is hidden from HPCL (officers, outlets and the HPCL Super Admin): they see the Sales Order only - no Tax Invoice button, number or file, in the order lists, the order page and the RO Report. Rohan Energy officers and the Rohan Energy Super Admin still see it.',
   ),
+  (
+    'hpcl_admin_bulk',
+    'Allow the HPCL Super Admin to place bulk orders',
+    'The HPCL Super Admin gets the “⬆ Bulk order (Excel)” button on New Order. The orders are submitted straight away for approval (no drafts), like an HPCL officer’s bulk upload.',
+    'The HPCL Super Admin places orders one at a time on New Order. HPCL officers can still use Bulk order.',
+  ),
 ];
+const focEditLevels = [('zone', 'Zone Officers'), ('regional', 'Regional Officers')];
 const retOrgs = [('rohan', 'Rohan Energy'), ('hpcl', 'HPCL')];
 const retLevels = [('admin', 'Super Admin'), ('zone', 'Zone Officer'), ('regional', 'Regional Officer (RO)')];
 
@@ -61,6 +86,7 @@ class _PermsPageState extends ConsumerState<PermsPage> {
 
   List<String> get _keys => [
     for (final d in permDefs) d.$1,
+    for (final l in focEditLevels) 'foc_rohan_${l.$1}',
     for (final o in retOrgs)
       for (final l in retLevels) 'ret_${o.$1}_${l.$1}',
   ];
@@ -120,6 +146,23 @@ class _PermsPageState extends ConsumerState<PermsPage> {
                 onChanged: (v) => setState(() => on![d.$1] = v ?? false),
                 title: Text(d.$2, style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(on![d.$1] == true ? d.$3 : d.$4, key: Key('perm-hint-${d.$1}')),
+              ),
+          ],
+        ),
+        SectionCard(
+          title: 'FOC page: who may edit',
+          sub: 'Rohan Energy only. Whoever is ticked can change the FOC list and the MRP / DLP / GST % on the FOC page (the DLP is the price new orders use). Everybody else who has the FOC page (Users & Zones → Edit → Page access) can only view it.',
+          children: [
+            const CheckboxListTile(dense: true, contentPadding: EdgeInsets.zero, controlAffinity: ListTileControlAffinity.leading, value: true, onChanged: null, title: Text('Super Admin (always)')),
+            for (final l in focEditLevels)
+              CheckboxListTile(
+                key: Key('perm-foc_rohan_${l.$1}'),
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: on!['foc_rohan_${l.$1}'] ?? false,
+                onChanged: (v) => setState(() => on!['foc_rohan_${l.$1}'] = v ?? false),
+                title: Text(l.$2),
               ),
           ],
         ),

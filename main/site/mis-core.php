@@ -8,6 +8,7 @@ require_once __DIR__ . '/users-store.php';   // reads users.php fresh every time
 require_once __DIR__ . '/mis-xlsx.php';
 require_once __DIR__ . '/change-log.php';   // the change log of the SAP Numbers / MIS / FOC pages
 require_once __DIR__ . '/regions.php';      // zones -> regions (who sees which MIS rows)
+require_once __DIR__ . '/distributor.php';   // a Distributor sees the MIS rows of its own area (distScope)
 date_default_timezone_set('Asia/Kolkata');
 
 const MIS_T       = 'portal_mis_rows';
@@ -48,6 +49,7 @@ function misUser(): array {
     if ($uname === '') misFail(401, 'Not authenticated. Please sign in again.');
     // an outlet profile ("SAP No." login) is an HPCL officer that lives in its own table: like every HPCL officer it may read and download the MIS
     if (!empty($_SESSION['hpcl_user']['outlet'])) return ['username' => $uname, 'label' => (string)($_SESSION['hpcl_user']['label'] ?? $uname), 'admin' => false, 'edit' => false];
+    if (!empty($_SESSION['hpcl_user']['distributor'])) return ['username' => $uname, 'label' => (string)($_SESSION['hpcl_user']['label'] ?? $uname), 'admin' => false, 'edit' => false];   // a Distributor reads and downloads its area
     $users = usersLoad();
     if (!isset($users[$uname])) { session_destroy(); misFail(401, 'This account no longer exists.'); }
     $u = $users[$uname]; $role = $u['role'] ?? ''; $org = $u['org'] ?? null;
@@ -74,6 +76,12 @@ function misScope(): ?array {
     $uname = (string)($s['username'] ?? '');
     if ($uname === '') return $out = $none;
     if (!empty($s['outlet'])) return $out = ['ros' => [], 'sas' => [], 'sap' => (string)($s['sap_code'] ?? $uname)];   // an outlet profile: its own SAP number
+    if (!empty($s['distributor'])) {   // a Distributor: its regions, and the sales areas of the districts it was given
+        try { $pdo = misDB(); $d = distFindId($pdo, (int)($s['dist_id'] ?? 0)); $sc = $d ? distScope($pdo, $d) : null; }
+        catch (Throwable $e) { error_log('mis-core distributor scope: ' . $e->getMessage()); $sc = null; }
+        if (!$sc || !$sc['ros']) return $out = $none;
+        return $out = ['ros' => array_map('misKey', $sc['ros']), 'sas' => array_values(array_unique(array_map('misKey', $sc['sales_areas']))), 'sap' => ''];
+    }
     $users = usersLoad();
     $u = $users[$uname] ?? null;
     if (!is_array($u)) return $out = $none;
@@ -94,7 +102,7 @@ function misScope(): ?array {
     if ($mine && ($pick = array_values(array_intersect($ros, $mine)))) $ros = $pick;   // the regions they were given; none given = the whole zone
     $sas = [];
     if (($u['level'] ?? '') === 'regional') {
-        foreach (portalSaWith(array_map('strval', (array)($u['sales_areas'] ?? []))) as $a) if (trim((string)$a) !== '') $sas[] = misKey((string)$a);   // + the old names the client's data uses (ORD_SA_ALIAS)
+        foreach (array_map('strval', (array)($u['sales_areas'] ?? [])) as $a) if (trim((string)$a) !== '') $sas[] = misKey((string)$a);   // matched with the district too (ORD_SA_REMAP): the FY27 sales area a row counts for
         if (!$sas) return $out = $none;   // a Regional Officer without sales areas sees nothing until they are given some (as on the Orders pages)
     }
     return $out = ['ros' => array_map('misKey', $ros), 'sas' => array_values(array_unique($sas)), 'sap' => ''];
@@ -107,7 +115,7 @@ function misScopeSaps(PDO $pdo, array $sc): array {
     if (isset($cache[$k])) return $cache[$k];
     try {
         $st = $pdo->prepare("SELECT sap_code FROM `" . MIS_OUT . "` WHERE " . misKeySql('ro') . " IN (" . implode(',', array_fill(0, count($sc['ros']), '?')) . ") AND "
-            . misKeySql('sales_area') . " IN (" . implode(',', array_fill(0, count($sc['sas']), '?')) . ")");
+            . portalSaEffSql('sales_area', 'district') . " IN (" . implode(',', array_fill(0, count($sc['sas']), '?')) . ")");
         $st->execute(array_merge($sc['ros'], $sc['sas']));
         return $cache[$k] = array_values(array_unique(array_map('strval', $st->fetchAll(PDO::FETCH_COLUMN))));
     } catch (Throwable $e) { return $cache[$k] = []; }
@@ -123,7 +131,7 @@ function misScopeSql(PDO $pdo, string $a = '', string $sapCol = 'sap'): array {
     $p = $sc['ros'];
     if ($sc['sas']) {
         $saps = misScopeSaps($pdo, $sc);
-        $sql .= ' AND (' . misKeySql($a . 'sales_area') . ' IN (' . implode(',', array_fill(0, count($sc['sas']), '?')) . ')' . ($saps ? " OR {$a}{$sapCol} IN (" . implode(',', array_fill(0, count($saps), '?')) . ')' : '') . ')';
+        $sql .= ' AND (' . portalSaEffSql($a . 'sales_area', $a . 'district') . ' IN (' . implode(',', array_fill(0, count($sc['sas']), '?')) . ')' . ($saps ? " OR {$a}{$sapCol} IN (" . implode(',', array_fill(0, count($saps), '?')) . ')' : '') . ')';
         $p = array_merge($p, $sc['sas'], $saps);
     }
     return [$sql, $p];
@@ -138,7 +146,7 @@ function misRowInScope(PDO $pdo, array $r): bool {
     if ($sc['sap'] !== '') return $sap === $sc['sap'];
     if (!in_array(misKey((string)($r['ro'] ?? '')), $sc['ros'], true)) return false;
     if (!$sc['sas']) return true;
-    return in_array(misKey((string)($r['sales_area'] ?? '')), $sc['sas'], true) || ($sap !== '' && in_array($sap, misScopeSaps($pdo, $sc), true));
+    return in_array(portalSaEff((string)($r['sales_area'] ?? ''), (string)($r['district'] ?? '')), $sc['sas'], true) || ($sap !== '' && in_array($sap, misScopeSaps($pdo, $sc), true));
 }
 const MIS_OUTSIDE = 'This row is outside your zone / regions.';
 function misRequireCsrf(array $body): void {

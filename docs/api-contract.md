@@ -269,6 +269,8 @@ Fallback header for hosts that strip `Authorization`: `X-App-Authorization: Bear
 | `app_version` | GET | none | `?platform=android\|ios` | `{ ok, min_app_version, latest, update_url, message }` (values in `APP_VERSION_INFO`, top of `app.php`) |
 | `device_register` | POST | bearer | `fcm_token`, `platform` (`android`/`ios`), `app_version` | `{ ok: true }`. Same phone again = update; a phone that signs in with another account moves to it. 422 bad platform / no token |
 | `device_unregister` | POST | bearer | `fcm_token` | `{ ok: true }` |
+| `notifications` | GET | bearer | | `{ ok, unread, items: [{ id, title, body, type, ref, age (seconds), read }] }`: the account's newest 50 |
+| `notifications_read` | POST | bearer | `ids: [..]` or `all: true` | `{ ok, unread }`. Only the account's own rows; 422 with neither |
 
 Signing out (`token_revoke`, `auth.php` `logout`) also removes the devices registered with that sign-in.
 
@@ -418,10 +420,20 @@ Additive. The web works these out in the browser (index.html); the app asks the 
 Checked by `main/tools/admin_compare/entry_compare.py` (156 comparisons: the form, 16 upload files, the table with 10 filter sets): the real web page in WebKit against the server, 0 differences; and by the contract check (per role, cookie and token; refused without the security token; anonymous 401).
 
 ### 6.6a Still to come (later phases)
-Push sending (moved to Phase 12 on 4 Dec 2026, the user's decision; `device_register` already stores the phones).
+Nothing from the list of 4 Dec 2026: push sending was added on 21 Dec 2026 (below).
+
+**Push messages** (`app-push.php`, FCM HTTP v1; on when `config.php` defines `FCM_SERVICE_ACCOUNT`). Data: `{title, body, type, id, nid}` (`nid`: the history row(s) it stands for, comma separated); `type` is `order` (with the order's `id`), `approvals`, `orders`, `returns`, `purchase` or `dpo`. Android gets data only (the app draws it), iOS also gets a `notification`. Who is told: `push-notifications.md`.
 
 ### 6.7 Deploying to cPanel (when you decide to)
 Upload: `app-auth.php`, `app.php`, `app-js.php`, `app-docs.php`, `app-docs-fonts.php`, `app-docs-qr.php`, `app-sheet.php`, `app-report.php`, `app-orders.php`, `app-users.php`, `app-dash.php` (new), `app-mis.php` (new), `app-entry.php` (new), `auth.php`, `orders.php`, `api.php`, `mis.php`, `.htaccess` (changed). Nothing else (`tools/` stays on the Mac). The four new tables create themselves on first use (or run the files in `main/db/migrations/` once in phpMyAdmin). **Do not** set `APP_TEST_HOOKS` in the live `config.php`. Then test the web for every role and run the contract check against staging (`--allow-host`).
+
+## 6.7 UPDATE 35 additions (17 Dec 2026, all additive)
+- `orders.php?action=quote`: per line, optional `foc` (EA, digits), `final` (DLP incl. GST), `rate` (a saved draft's rate before GST) and `gst` (%), honoured only for users who may type them (`meta.rate_foc` and `quote.rate_foc` are true). Each answered line carries `foc_editable`, `manual_foc`, `final`, `gst` and `save` ({foc, rate, gst}: what `save` must send for that line, together with `item` and `ea` = `paid`; a line equal to the list price sends no rate / gst). Line errors come back in `errors` / `item_N` as before.
+- `orders.php?action=save` / `submit`: when the form held HP DEF and TATA goods the answer also has `split: true` and `order2` (the TATA order); `order` is the HP DEF one.
+- `orders.php?action=sap_template` (GET): the SAP Numbers "Sheet format" workbook (xlsx), editors only. `sap_list` takes `sales_area` and rows carry `sa_show`; `scope.sales_areas` lists each region's sales areas with counts. `sap_delete` {code} answers what the number is used by; with `confirm: 1` it deletes (Rohan Super Admin only; refused for an Admin account with `NO_DELETE_MSG`).
+- Distributors (`orders.php`, distributor.php): `po_meta`, `po_list`, `po_create`, `po_decide`, `po_pay`, `po_upload`, `po_download`, `po_inventory`, `po_dist_list` / `po_dist_save` / `po_dist_delete`, `po_geo`, `po_profile` / `po_profile_save`, `po_password`. A Distributor's token session: user key `dist:<username>`; `auth.php check` returns `pages` (data pages, then dnew, dpo, dinv).
+- `orders.php?action=meta`: `foc_edit`, `rate_foc`, `foc_ann` ({v, at}); `me.ast`, `me.ros`. `foc_page` answers `edit`; `foc_view` / `foc_template` / `foc_read` need `foc_edit`. `ordCaps().can.pay_balance`. User objects carry `nodelete` (an Admin account).
+- `auth.php?action=list_sales_areas` and the app's `user_form` (ro): `sa_info` = region -> sales area -> {n: SAP numbers, d: up to 3 districts}.
 
 ## 7. Not in the app yet (later phases)
 Nothing of the web's visible pages. Hidden on the web since 16 Nov 2026 and so not in the app: the Admin tab's Pending approvals, Upload Excel data and Working month cards (`list_pending`, `approve`, `reject`, `import` from that tab).
