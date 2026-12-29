@@ -250,23 +250,30 @@ class AuditCardState extends ConsumerState<AuditCard> {
           const Padding(padding: EdgeInsets.all(12), child: Center(child: Text('No log entries', style: TextStyle(color: _faint))))
         else
           ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 300),
+            constraints: const BoxConstraints(maxHeight: 420),
             child: ListView(key: const Key('audit-list'), shrinkWrap: true, children: [
               for (final e in l)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Row(children: [
-                      Text(e.s('created_at'), style: const TextStyle(fontSize: 11, color: _faint)),
-                      const SizedBox(width: 8),
-                      Expanded(child: Text(e.s('username'), overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500))),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: Color(0xFFF3F4F6)))),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    SizedBox(
+                      width: 72,
+                      child: Container(
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(vertical: 3),
                         decoration: BoxDecoration(color: (_colors[e.s('action')] ?? _muted).withValues(alpha: 0.09), borderRadius: BorderRadius.circular(12)),
-                        child: Text(e.s('action').toUpperCase(), style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: _colors[e.s('action')] ?? _muted)),
+                        child: Text(e.s('action').toUpperCase(), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: _colors[e.s('action')] ?? _muted)),
                       ),
-                    ]),
-                    Text(e.s('details').isEmpty ? '—' : e.s('details'), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: _muted)),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(e.s('username'), style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                        Text(e.s('details').isEmpty ? '—' : e.s('details'), style: const TextStyle(fontSize: 12, height: 1.35, color: Color(0xFF374151))),
+                        Text(e.s('created_at'), style: const TextStyle(fontSize: 11, color: _faint)),
+                      ]),
+                    ),
                   ]),
                 ),
             ]),

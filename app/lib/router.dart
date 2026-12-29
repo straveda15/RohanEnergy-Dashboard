@@ -21,6 +21,7 @@ import 'features/outlets/outlet_import.dart';
 import 'features/people/people_screens.dart';
 import 'features/reports/ro_report_page.dart';
 import 'features/sap/sap_form_screen.dart';
+import 'features/settings/settings_screen.dart';
 import 'features/shell/home_shell.dart';
 import 'features/shell/page_registry.dart';
 import 'features/users/officer_import.dart';
@@ -63,6 +64,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         GoRoute(path: 'correct', builder: (_, st) => CorrectOrderScreen(id: int.tryParse(st.pathParameters['id']!) ?? 0)),
         GoRoute(path: 'invoice', builder: (_, st) => InvoiceEditScreen(id: int.tryParse(st.pathParameters['id']!) ?? 0)),
       ]),
+      GoRoute(path: '/settings', builder: (_, _) => const SettingsScreen()),
       GoRoute(path: '/prices', builder: (_, _) => const PricesScreen()),
       GoRoute(path: '/distributors', builder: (_, _) => const DistributorsScreen()),
       GoRoute(path: '/bulk', builder: (_, _) => const BulkScreen()),

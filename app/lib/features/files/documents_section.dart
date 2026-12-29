@@ -1,11 +1,11 @@
 import 'dart:typed_data';
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:printing/printing.dart';
 
+import '../../core/util/downloads.dart';
 import '../../core/network/api_client.dart';
 import '../../core/widgets/common.dart';
 import '../orders/data/order_models.dart';
@@ -17,7 +17,7 @@ class DocActions {
   final Widget Function(Uint8List pdf, String name) viewer;
   final Future<void> Function(Uint8List pdf, String name, Rect? origin) share;
 
-  /// The phone's "save as" dialog; false when the user cancelled it.
+  /// Into the phone's Downloads folder; false when the user cancelled it.
   final Future<bool> Function(Uint8List pdf, String name) save;
 }
 
@@ -35,7 +35,7 @@ final docActionsProvider = Provider<DocActions>(
       onError: (_, e) => ErrorView(message: 'This phone could not show the PDF ($e). Use Share or Save to open it in another app.'),
     ),
     share: (pdf, name, origin) => Printing.sharePdf(bytes: pdf, filename: name, bounds: origin),
-    save: (pdf, name) async => await FilePicker.saveFile(fileName: name, bytes: pdf, mimeType: 'application/pdf', dialogTitle: 'Save $name') != null,
+    save: (pdf, name) => saveToDownloads(pdf, name, 'application/pdf'),
   ),
 );
 
@@ -166,7 +166,7 @@ class _DocumentScreenState extends ConsumerState<DocumentScreen> {
               key: const Key('doc-save'),
               tooltip: 'Save',
               icon: const Icon(Icons.download_outlined),
-              onPressed: _busy ? null : () => _do((pdf, name) async => await actions.save(pdf, name) ? '$name saved' : null, d),
+              onPressed: _busy ? null : () => _do((pdf, name) async => await actions.save(pdf, name) ? savedMessage(name) : null, d),
             ),
           ],
         ],

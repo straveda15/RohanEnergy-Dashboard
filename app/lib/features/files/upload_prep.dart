@@ -23,10 +23,11 @@ class PickedFile {
 
 /// What will be uploaded, after the checks.
 class ReadyFile {
-  const ReadyFile(this.name, this.bytes, {this.note});
+  const ReadyFile(this.name, this.bytes, {this.note, this.photo});
   final String name;
   final Uint8List bytes;
   final String? note; // e.g. "The photo is sent as a PDF"
+  final Uint8List? photo; // the shrunk picture, when a picture was chosen: what the stamp check looks at
 }
 
 class UploadRefused implements Exception {
@@ -38,12 +39,13 @@ class UploadRefused implements Exception {
 
 /// The app's checks before an upload (the server checks everything again). [kind]: payment | pod | invoice.
 /// - photos are shrunk to at most 2000 px on the long side (JPEG), so a 12 MP photo is not sent as 5 MB;
-/// - the Proof of Delivery accepts documents only (server rule): a photo of it is sent as a one-page PDF;
+/// - a photo of the Proof of Delivery is sent as a one-page PDF;
 /// - the type must be one the server accepts, the content must match the name (a renamed file is refused), the size must fit.
 Future<ReadyFile> prepareUpload(String kind, PickedFile f, FileRule rule) async {
   var name = f.name;
   var bytes = f.bytes;
   String? note;
+  Uint8List? photo;
   if (bytes.isEmpty) throw const UploadRefused('The file is empty.');
 
   if (f.isImage) {
@@ -52,6 +54,7 @@ Future<ReadyFile> prepareUpload(String kind, PickedFile f, FileRule rule) async 
       throw UploadRefused('This picture (.${f.ext}) cannot be read. Please take the photo again or choose a JPG or PNG.');
     }
     bytes = shrunk;
+    photo = shrunk;
     name = '${_stem(name)}.jpg';
     if (kind == 'pod') {
       bytes = await photoToPdf(bytes);
@@ -70,7 +73,7 @@ Future<ReadyFile> prepareUpload(String kind, PickedFile f, FileRule rule) async 
   if (bytes.length > rule.maxBytes) {
     throw UploadRefused('The file is too large. The limit is ${(rule.maxBytes / 1048576).toStringAsFixed(1).replaceAll('.0', '')} MB.');
   }
-  return ReadyFile(name, bytes, note: note);
+  return ReadyFile(name, bytes, note: note, photo: photo);
 }
 
 String _stem(String n) => n.contains('.') ? n.substring(0, n.lastIndexOf('.')) : n;

@@ -927,3 +927,10 @@ body.is-dist #sup-btn,body.is-dist .om-logbtn,body.is-dist #mis-log{display:none
 .om-podfile .om-sub{white-space:nowrap}
 .om-pod input[type=file]{min-width:0;flex:1 1 160px;text-overflow:ellipsis}
 .om-tli .m,.om-tli .c{overflow-wrap:anywhere}
+/* Purchase Orders list: the quick buttons stay in view when the table is wider than the screen */
+@media(min-width:601px){#po-table th:last-child,#po-table td:last-child{position:sticky;right:0;background:#fff;box-shadow:-8px 0 8px -8px rgba(0,0,0,.2)}#po-table th:last-child{background:#f9fafb;z-index:3}#po-table td:last-child .om-acts{min-width:140px;max-width:190px}#po-table .om-pill{white-space:normal;text-align:center;display:inline-block}}
+/* Purchase Order page: all seven figures of the items table fit beside the status history */
+@media(min-width:601px){.po-lines th,.po-lines td{padding-left:6px!important;padding-right:6px!important;font-size:12.5px}.po-lines th{white-space:normal!important}}
+/* Purchase Order edit page: the items table scrolls like the order form's, and the product name keeps a readable width */
+#po-ed-items{overflow-x:auto}
+@media(min-width:601px){#po-ed-items .om-items{min-width:1420px}}

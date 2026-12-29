@@ -51,7 +51,7 @@ PHP needs `curl` and `openssl`.
 | A Purchase Order is placed | Rohan Energy Super Admins | Purchase Orders |
 | A Purchase Order is approved or rejected | its Distributor | Purchase Orders |
 
-The person who did the action is not told. Several of a kind in one go (a split order, a bulk upload) make one summary. No amounts in the text. Payment and delivery steps send nothing.
+Since 28 Dec 2026 the person who did the action is told too when it concerns them (e.g. they place an order they may approve themselves); the More > App settings page has a test button (app.php push_test). Several of a kind in one go (a split order, a bulk upload) make one summary. No amounts in the text. Payment and delivery steps send nothing.
 
 ### The bell
 

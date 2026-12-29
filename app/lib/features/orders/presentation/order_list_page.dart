@@ -77,7 +77,7 @@ class _OrderListPageState extends ConsumerState<OrderListPage> {
 
     return Column(children: [
       if (!approvals)
-        FilterPanel(margin: const EdgeInsets.fromLTRB(12, 10, 12, 2), children: [
+        FilterPanel(margin: const EdgeInsets.fromLTRB(12, 10, 12, 2), active: [f.status, f.month, f.from, f.zone].where((x) => x.isNotEmpty).length, children: [
           TextField(
             key: Key('list-search-${widget.page}'),
             controller: _q,
@@ -159,24 +159,39 @@ class OrderCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const sub = TextStyle(color: AppColors.muted, fontSize: 12.5);
+    const sub = TextStyle(color: AppColors.muted, fontSize: 12);
+    final stripe = switch (o.status) { 'approved' => AppColors.green, 'pending' => AppColors.amber, 'rejected' => AppColors.red, _ => AppColors.borderStrong };
     return Card(
       key: Key('order-${o.ref}'),
       margin: const EdgeInsets.only(bottom: 8),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(appRadius),
         onTap: () => context.push('/order/${o.id}'),
-        child: Padding(
-          padding: const EdgeInsets.all(12),
+        child: Container(
+          decoration: BoxDecoration(border: Border(left: BorderSide(color: stripe, width: 3))),
+          padding: const EdgeInsets.fromLTRB(11, 11, 12, 11),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
-              Expanded(child: Text(o.ref, style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.primary))),
-              Text(fmtDate(o.orderDate), style: sub),
+              Text(o.ref, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.primary)),
+              const SizedBox(width: 8),
+              Expanded(child: Text(fmtDate(o.orderDate), style: sub, textAlign: TextAlign.right)),
             ]),
-            const SizedBox(height: 4),
-            Text(o.outlet ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-            Text('SAP ${o.sapCode ?? ''} · ${fmtN(o.totalEa)} EA · ${fmtN(o.totalVol)} L', style: sub),
             const SizedBox(height: 6),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(o.outlet ?? '', maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 14, height: 1.25, fontWeight: FontWeight.w600)),
+                  const SizedBox(height: 2),
+                  Text('SAP ${o.sapCode ?? ''}', style: sub),
+                ]),
+              ),
+              const SizedBox(width: 10),
+              Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Text('${fmtN(o.totalVol)} L', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                Text('${fmtN(o.totalEa)} EA', style: sub),
+              ]),
+            ]),
+            const SizedBox(height: 8),
             Wrap(spacing: 6, runSpacing: 4, children: [
               ...orderPills(o),
               if (o.can.decide) const Pill('Waiting for you', color: Color(0xFF5521B5), bg: Color(0xFFEDEBFE)),

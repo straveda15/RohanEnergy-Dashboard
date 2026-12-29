@@ -117,6 +117,22 @@ class OrdersRepository {
     ];
   }
 
+  /// One page of the same list, with the counts, for the "SAP numbers under you" list below New Order (the web's sap_list&pick=1).
+  Future<({List<SapRow> rows, int page, int pages, int per, int total})> sapPage(String q, int page) async {
+    final j = await api.get('orders.php', {'action': 'sap_list', 'pick': '1', 'page': '$page', 'q': q});
+    int n(String k, int d) => int.tryParse('${j[k] ?? ''}') ?? d;
+    return (
+      rows: [
+        for (final r in (j['rows'] as List? ?? const []))
+          SapRow('${(r as Map)['sap_code']}', '${r['outlet_name'] ?? ''}', '${r['ro'] ?? ''}', '${r['district'] ?? ''}', '${r['sales_area'] ?? ''}'),
+      ],
+      page: n('page', 1),
+      pages: n('pages', 1),
+      per: n('per', 0),
+      total: n('total', 0),
+    );
+  }
+
   static T _parse<T>(Map<String, dynamic> j, T Function(Map<String, dynamic>) f) {
     try {
       return f(j);
@@ -135,6 +151,6 @@ class SaveResult {
 }
 
 class SapRow {
-  const SapRow(this.sapCode, this.outlet, this.ro, this.district);
-  final String sapCode, outlet, ro, district;
+  const SapRow(this.sapCode, this.outlet, this.ro, this.district, [this.salesArea = '']);
+  final String sapCode, outlet, ro, district, salesArea;
 }

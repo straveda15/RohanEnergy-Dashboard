@@ -1555,7 +1555,7 @@ async function openDetail(id){
 
 /* ── status history: oldest at the top, steps still to come greyed out below ── */
 function fmtSize(b){return b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';}
-const POD_RX=/\.(pdf|xlsx?|docx?|csv)$/i,REC_RX=/\.(pdf|xlsx?|docx?|csv|jpe?g|png)$/i;
+const POD_RX=/\.(pdf|xlsx?|docx?|csv|jpe?g|png)$/i,REC_RX=POD_RX;
 const REC_TXT='PDF, Word, Excel, CSV or an image (JPG, JPEG, PNG)';
 /* an uploaded file of an order (kind 'pod' | 'payment') with View / Download links */
 function fileBox(o,kind,f){
@@ -1684,8 +1684,8 @@ function podUpload(o,replace){
   const tata=isTata(o);
   if(!tata&&!payOk(o))return `<div class="m">Confirm the payment first — the Proof of Delivery can be uploaded after it.</div>`;
   if(!tata&&!o.receipt)return `<div class="m">Upload the payment receipt first — the Proof of Delivery can be uploaded after it.</div>`;
-  return `<div class="m">${replace?'Wrong file? Upload the correct delivery proof — it replaces this one until delivery is confirmed.':'Upload the signed delivery proof'} — PDF, Excel, Word or CSV${max?' (max '+fmtSize(max)+')':''}.${tata?(replace?'':' The payment is confirmed after this step.'):' The order is marked <b>Delivery Confirmed</b> as soon as it is uploaded.'}</div>
-    <div class="om-pod"><input type="file" id="om-pod-file" accept=".pdf,.xls,.xlsx,.doc,.docx,.csv"><button class="btn-p" data-act="pod-upload" data-tata="${tata?1:0}" data-replace="${replace?1:0}" data-id="${o.id}">${replace?'Replace':'Upload'}</button></div>
+  return `<div class="m">${replace?'Wrong file? Upload the correct delivery proof — it replaces this one until delivery is confirmed.':'Upload the signed delivery proof'} — ${REC_TXT}${max?' (max '+fmtSize(max)+')':''}.${tata?(replace?'':' The payment is confirmed after this step.'):' The order is marked <b>Delivery Confirmed</b> as soon as it is uploaded.'}</div>
+    <div class="om-pod"><input type="file" id="om-pod-file" accept=".pdf,.xls,.xlsx,.doc,.docx,.csv,.jpg,.jpeg,.png"><button class="btn-p" data-act="pod-upload" data-tata="${tata?1:0}" data-replace="${replace?1:0}" data-id="${o.id}">${replace?'Replace':'Upload'}</button></div>
     <div class="om-field-err" id="om-pod-err"></div>`;
 }
 function timelineHtml(o){
@@ -1740,6 +1740,51 @@ function timelineHtml(o){
   }).join('');
   return h;
 }
+/* ── Stamp and signature check of a Proof of Delivery (orders.php?action=doc_check). It only warns: the file can always be uploaded. ── */
+const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/';   // loaded only when a PDF is chosen
+const CHECK_DOWN='the checking service is not available right now';
+function checkJpeg(src,w,h){   // at most 2000 px on the long side, as the mobile app sends it
+  const s=Math.min(1,2000/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*s);c.height=Math.round(h*s);
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(src,0,0,c.width,c.height);
+  return new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(new Error('picture')),'image/jpeg',0.82));
+}
+async function checkPictures(f){   // the photo itself, or the first two pages of a PDF drawn here
+  if(/\.(jpe?g|png)$/i.test(f.name)){const im=await createImageBitmap(f);return [await checkJpeg(im,im.width,im.height)];}
+  if(!/\.pdf$/i.test(f.name))return [];
+  const lib=await import(PDFJS+'pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.mjs';
+  const pdf=await lib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise,out=[];
+  for(let n=1;n<=Math.min(2,pdf.numPages);n++){
+    const page=await pdf.getPage(n),one=page.getViewport({scale:1}),v=page.getViewport({scale:Math.min(120/72,2000/Math.max(one.width,one.height))});
+    const c=document.createElement('canvas');c.width=Math.ceil(v.width);c.height=Math.ceil(v.height);
+    await page.render({canvasContext:c.getContext('2d'),viewport:v}).promise;
+    out.push(await checkJpeg(c,c.width,c.height));
+  }
+  return out;
+}
+async function docCheck(f){
+  const not=why=>({checked:false,why}),within=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),ms))]);
+  try{
+    const pics=await within(checkPictures(f),20000);
+    if(!pics.length)return not('only photos and PDF files can be checked');
+    let stamp=false,signature=false,note='';
+    for(const p of pics){
+      const fd=new FormData();fd.append('csrf',typeof _csrf==='string'?_csrf:'');fd.append('file',p,'page.jpg');
+      const j=await within(fetch('orders.php?action=doc_check',{method:'POST',credentials:'same-origin',body:fd}).then(parse),45000);
+      if(!j.checked)return not(j.why||CHECK_DOWN);
+      stamp=stamp||j.stamp===true;signature=signature||j.signature===true;note=j.note||'';
+      if(stamp&&signature)break;   // the second page is only needed when something is still missing
+    }
+    return {checked:true,stamp,signature,note};
+  }catch(e){return not(CHECK_DOWN);}
+}
+/* the result, added under the text of the "Upload" window (the next window clears it) */
+function showCheck(box,c){
+  const line=(text,colour,bold)=>{const d=document.createElement('div');d.textContent=text;d.style.cssText=`margin-top:8px;color:${colour};font-weight:${bold?600:400}`;box.appendChild(d);};
+  if(!c.checked)return line('Couldn\'t identify the stamp and signature. Please check them manually.','#92400e');
+  line(c.stamp?'✓ Stamp found':'⚠ No stamp found',c.stamp?'#047857':'#c81e1e',true);
+  line(c.signature?'✓ Signature found':'⚠ No signature found',c.signature?'#047857':'#c81e1e',true);
+  if(!(c.stamp&&c.signature)){if(c.note)line(c.note,'#6b7280');line('Cancel to choose another picture or file.','#6b7280');}
+}
 /* validate + send one file (payment receipt or Proof of Delivery) */
 async function sendFile(id,opt){
   const inp=$(opt.input),err=$(opt.err);if(!inp)return;
@@ -1751,7 +1796,17 @@ async function sendFile(id,opt){
   else if(!f.size)msg='The file is empty.';
   else if(max&&f.size>max)msg='The file is too large. The limit is '+fmtSize(max)+'.';
   if(msg){err.textContent=msg;inp.classList.add('bad');return;}
-  const ok=await showModal({title:opt.title,body:opt.confirm(f.name),confirmText:'Upload',confirmClass:'btn-p'});
+  let check=null;
+  if(opt.check){
+    const b=document.querySelector(`[data-act="${opt.act}"]`);if(b){b.disabled=true;b.textContent='Checking…';}
+    check=await docCheck(f);
+    if(b){b.disabled=false;b.textContent=opt.btn;}
+    if(!inp.isConnected)return;   // the order was closed while it was being checked
+  }
+  const missing=!!check&&check.checked&&!(check.stamp&&check.signature);
+  const asked=showModal({title:opt.title,body:opt.confirm(f.name),confirmText:missing?'Upload anyway':'Upload',confirmClass:'btn-p'});
+  if(check)showCheck($('modal-body'),check);
+  const ok=await asked;
   if(!ok)return;
   const btn=document.querySelector(`[data-act="${opt.act}"]`);if(btn){btn.disabled=true;btn.textContent='Uploading…';}
   try{
@@ -1840,7 +1895,7 @@ function uploadInvoice(id){
 }
 function uploadPod(id){
   const b=document.querySelector('[data-act="pod-upload"]'),tata=!!b&&b.dataset.tata==='1',replace=!!b&&b.dataset.replace==='1';
-  return sendFile(id,{input:'om-pod-file',err:'om-pod-err',meta:'pod',name:'Proof of Delivery',rx:POD_RX,badType:'Only PDF, Excel (xls, xlsx), Word (doc, docx) or CSV files can be uploaded.',
+  return sendFile(id,{input:'om-pod-file',err:'om-pod-err',meta:'pod',name:'Proof of Delivery',rx:POD_RX,badType:'Only '+REC_TXT+' files can be uploaded.',check:true,
     title:tata?(replace?'Replace Proof of Delivery':'Upload Proof of Delivery'):'Upload Proof of Delivery',
     confirm:n=>tata?`“${n}” will be attached to this order as the Proof of Delivery${replace?' and replace the earlier one':''}. The payment is confirmed after this step.`:`“${n}” will be attached to this order and the order will be marked Delivery Confirmed. This cannot be undone.`,
     act:'pod-upload',action:'upload_pod',btn:replace?'Replace':'Upload',done:tata?'Proof of Delivery uploaded':'Proof of Delivery uploaded — delivery confirmed'});

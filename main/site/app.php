@@ -10,6 +10,8 @@
  *   app_version      GET   ?platform=android|ios -> min_app_version, latest, update_url, message (no sign-in needed).
  *   device_register  POST  (bearer) { fcm_token, platform, app_version } -> the phone can receive push notifications for this account.
  *   device_unregister POST (bearer) { fcm_token }
+ *   push_test        POST  (bearer) sends a test notification to this account's phones -> { server_on, registered, phones, sent, why }
+ *   doc_check        POST  (bearer, multipart: kind = pod, file = a picture) -> { checked, stamp, signature, note } or { checked: false, why }
  *   notifications    GET   (bearer) the app's bell: { unread, items: [{id, title, body, type, ref, age, read}] }, newest 50
  *   notifications_read POST (bearer) { ids: [..] } or { all: true } -> { unread }
  *
@@ -51,7 +53,7 @@ function appIssue(PDO $pdo, string $family, string $userKey, bool $isOutlet, str
     $now = time();
     $pdo->prepare("INSERT INTO `" . APP_T_TOKENS . "` (family, user_key, is_outlet, access_hash, refresh_hash, access_expires, refresh_expires, pass_fp, must_change, device, platform, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-        ->execute([$family, $userKey, $isOutlet ? 1 : 0, appHash($access), appHash($refresh), date('Y-m-d H:i:s', $now + $ttl), date('Y-m-d H:i:s', $now + APP_REFRESH_TTL),
+        ->execute([$family, $userKey, $isOutlet ? 1 : 0, appHash($access), appHash($refresh), appDate($now + $ttl), appDate($now + APP_REFRESH_TTL),
                    $passFp, $mustChange ? 1 : 0, mb_substr($device, 0, 150), $platform, appNow()]);
     return [
         'access_token'       => $access,
@@ -128,7 +130,7 @@ switch ($action) {
             if ($t['revoked_reason'] === 'rotated') { $pdo->commit(); appRevokeFamily($pdo, (string)$t['family'], 'reuse_detected'); appFail(401, 'You have been signed out. Please sign in again.', 'token_revoked'); }
             $pdo->rollBack(); appFail(401, 'You have been signed out. Please sign in again.', 'token_revoked');
         }
-        if (strtotime((string)$t['refresh_expires']) <= time()) { $pdo->rollBack(); appFail(401, 'Your session has expired. Please sign in again.', 'refresh_expired'); }
+        if (appTime((string)$t['refresh_expires']) <= time()) { $pdo->rollBack(); appFail(401, 'Your session has expired. Please sign in again.', 'refresh_expired'); }
         $acc = appAccount((string)$t['user_key'], (bool)$t['is_outlet']);
         if (!$acc) { $pdo->commit(); appRevokeFamily($pdo, (string)$t['family'], 'account_gone'); appFail(401, 'This account no longer exists.', 'token_revoked'); }
         [$sess, $fp] = $acc;
@@ -176,13 +178,27 @@ switch ($action) {
         appOut([]);
     }
 
+    case 'push_test': {
+        appPost($method);
+        $t = appNeedToken();
+        require_once __DIR__ . '/app-push.php';
+        appOut(appPushTest($pdo, $t));
+    }
+
+    case 'doc_check': {
+        appPost($method);
+        appNeedToken();
+        require_once __DIR__ . '/app-doccheck.php';
+        appOut(appDocCheck($_FILES['file'] ?? null, (string)($_POST['kind'] ?? '')));
+    }
+
     case 'notifications': {
         $t = appNeedToken();
         $st = $pdo->prepare("SELECT id, title, body, type, ref_id, created_at, read_at FROM `" . APP_T_NOTES . "` WHERE user_key = ? AND is_outlet = ? ORDER BY id DESC LIMIT 50");
         $st->execute([(string)$t['user_key'], (int)$t['is_outlet']]);
         $items = [];
         foreach ($st->fetchAll() as $r) $items[] = ['id' => (int)$r['id'], 'title' => $r['title'], 'body' => $r['body'], 'type' => $r['type'], 'ref' => (int)$r['ref_id'],
-                                                   'age' => max(0, time() - strtotime((string)$r['created_at'])), 'read' => $r['read_at'] !== null];   // age in seconds: the phone's clock zone does not matter
+                                                   'age' => max(0, time() - appTime((string)$r['created_at'])), 'read' => $r['read_at'] !== null];   // age in seconds: the phone's clock zone does not matter
         appOut(['unread' => appUnread($pdo, $t), 'items' => $items]);
     }
 

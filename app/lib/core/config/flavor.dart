@@ -28,7 +28,7 @@ String _defaultBase() {
     case Flavor.staging:
       return 'https://CHANGE-ME-staging.example.com';
     case Flavor.prod:
-      return 'https://CHANGE-ME-prod.example.com';
+      return 'https://rohanenergy.com/HPCL-DEF-DASHBOARD';
   }
 }
 

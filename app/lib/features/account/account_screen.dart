@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/config/flavor.dart';
 import '../../core/providers.dart';
 import '../auth/application/session_controller.dart';
+import '../auth/presentation/sign_out.dart';
 import '../shell/home_shell.dart';
 
 /// The signed-in user, change password, sign out, app version.
@@ -35,9 +36,7 @@ class AccountScreen extends ConsumerWidget {
           key: const Key('account-sign-out'),
           leading: const Icon(Icons.logout),
           title: const Text('Sign out'),
-          onTap: () async {
-            await ref.read(sessionProvider.notifier).signOut();
-          },
+          onTap: () => confirmSignOut(context, ref),
         ),
         const Divider(),
         ListTile(

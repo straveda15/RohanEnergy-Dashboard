@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 import '../../core/storage/token_store.dart';
+import '../../core/util/downloads.dart';
 import 'push_service.dart';
 
 /// Android resources (android/app/src/main/res): the white logo shape for the status bar, the colour logo shown in the notification.
@@ -18,6 +19,9 @@ const _largeIcon = 'rohan_logo_large';
 /// The same id as in AndroidManifest.xml (used when a message is sent from the Firebase console to try things out).
 const _channel = AndroidNotificationChannel('rohan_orders', 'Orders and approvals',
     description: 'Orders, returns and Purchase Orders that need you or were decided', importance: Importance.high);
+
+/// Finished downloads have their own channel, so a user can silence them without losing the order notifications.
+const _downloads = AndroidNotificationChannel('rohan_downloads', 'Downloads', description: 'Files saved to the phone');
 
 /// A notification's number in the tray: its history row, so reading the row in the app can remove it.
 int _trayId(int nid) => nid.remainder(0x7fffffff);
@@ -115,15 +119,38 @@ class FirebasePushService implements PushService {
   void _tapped(String? payload) {
     if (payload == null) return;
     try {
-      final t = PushTap.fromData(jsonDecode(payload) as Map<String, dynamic>);
+      final data = jsonDecode(payload) as Map<String, dynamic>;
+      if (data['type'] == 'download') {
+        openDownload('${data['uri']}', '${data['mime']}');
+        return;
+      }
+      final t = PushTap.fromData(data);
       if (t != null) _taps.add(t);
     } catch (_) {/* not one of ours */}
+  }
+
+  /// "Download complete" for a file the app just saved; tapping it opens the file.
+  Future<void> downloaded(String name, String? uri, String mime) async {
+    if (!Platform.isAndroid || !await start()) return;
+    await _local.show(
+      id: 0x40000000 + DateTime.now().millisecondsSinceEpoch.remainder(0x3fffffff), // clear of the order notifications' numbers
+      title: 'Download complete',
+      body: '$name · saved to Downloads',
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(_downloads.id, _downloads.name,
+            channelDescription: _downloads.description, icon: _smallIcon, color: const Color(0xFF1A56DB)),
+      ),
+      payload: uri == null ? null : jsonEncode({'type': 'download', 'uri': uri, 'mime': mime}),
+    );
   }
 
   @override
   Future<void> askPermission() async {
     await FirebaseMessaging.instance.requestPermission();
   }
+
+  @override
+  Future<bool> allowed() async => (await FirebaseMessaging.instance.getNotificationSettings()).authorizationStatus == AuthorizationStatus.authorized;
 
   @override
   // ignore: deprecated_member_use

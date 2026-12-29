@@ -149,21 +149,32 @@ void main() {
       await settle(t, 8);
     }
 
-    // ordering: no Proof of Delivery before the receipt
+    // ordering: the payment is confirmed first, no receipt and no Proof of Delivery yet
     await show(find.byKey(const Key('file-wait-pod')));
-    expect(find.text('Upload the payment receipt first — the Proof of Delivery comes after it.'), findsOneWidget);
+    expect(find.text('Confirm the payment first (UTR / transaction id) — the Proof of Delivery comes after it.'), findsOneWidget);
     expect(find.byKey(const Key('file-upload-pod')), findsNothing);
+    expect(find.byKey(const Key('step-payment')), findsNothing);
 
-    // 1. the receipt: a 4000 x 3000 photo; the server saves it but the answer is lost -> the app sees the file there: done, no second upload
+    // 1. the payment is confirmed first; only then the receipt step shows
+    await t.scrollUntilVisible(find.byKey(const Key('act-pay-confirm')), -300, scrollable: scroll);
+    await t.ensureVisible(find.byKey(const Key('act-pay-confirm')));   // wholly in view: a button half under the app bar takes no tap
+    await settle(t, 8);
+    await t.tap(find.byKey(const Key('act-pay-confirm')));
+    await pumpUntil(t, find.byKey(const Key('ask-field')));
+    await t.enterText(find.byKey(const Key('ask-field')), 'UTRFILES12345');
+    await t.tap(find.byKey(const Key('ask-ok')));
+    await pumpUntil(t, find.text('Payment confirmed'));
+
+    // 2. the receipt: a 4000 x 3000 photo; the server saves it but the answer is lost -> the app sees the file there: done, no second upload
     final big = photo(4000, 3000);
     source.next = PickedFile('IMG_4032.jpeg', big, fromCamera: true);
     final expected = await prepareUpload('payment', PickedFile('IMG_4032.jpeg', big), const FileRule(types: ['jpg', 'jpeg', 'png', 'pdf']));
     net.cut = 'after';
     final before = net.uploads;
-    await show(find.byKey(const Key('file-upload-payment')));
-    await t.tap(find.byKey(const Key('file-upload-payment')));
-    await pumpUntil(t, find.byKey(const Key('src-camera')));
-    await t.tap(find.byKey(const Key('src-camera')));
+    await t.scrollUntilVisible(find.byKey(const Key('step-camera-payment')), -300, scrollable: scroll);
+    await t.ensureVisible(find.byKey(const Key('step-camera-payment')));
+    await settle(t, 8);
+    await t.tap(find.byKey(const Key('step-camera-payment')));
     await pumpUntil(t, find.byKey(const Key('upload-ok')));
     expect(find.textContaining('IMG_4032.jpg'), findsOneWidget);
     await t.tap(find.byKey(const Key('upload-ok')));
@@ -179,7 +190,7 @@ void main() {
     expect(dl.data, expected.bytes, reason: 'web download = the app\'s upload, byte for byte');
     expect(img.decodeJpg(Uint8List.fromList(dl.data!))!.width, 2000);
 
-    // 2. the web replaces the receipt with a PDF; the app opens exactly that file
+    // 3. the web replaces the receipt with a PDF; the app opens exactly that file
     final webPdf = Uint8List.fromList('%PDF-1.4\n% web receipt $marker\n%%EOF\n'.codeUnits);
     final wu = await web.post<dynamic>('orders.php', queryParameters: {'action': 'upload_receipt'},
         data: FormData.fromMap({'action': 'upload_receipt', 'id': '$id', 'csrf': pt, 'file': MultipartFile.fromBytes(webPdf, filename: 'web-receipt.pdf')}),
@@ -196,23 +207,13 @@ void main() {
     }
     expect(opened, webPdf, reason: 'the app opens the web\'s file, byte for byte');
 
-    // 3. the POD still waits for the payment; confirm it in the app
-    await show(find.byKey(const Key('file-wait-pod')));
-    expect(find.textContaining('Confirm the payment first'), findsOneWidget);
-    await t.scrollUntilVisible(find.byKey(const Key('act-pay-confirm')), -300, scrollable: scroll);
-    await t.ensureVisible(find.byKey(const Key('act-pay-confirm')));   // wholly in view: a button half under the app bar takes no tap
-    await settle(t, 8);
-    await t.tap(find.byKey(const Key('act-pay-confirm')));
-    await pumpUntil(t, find.byKey(const Key('ask-field')));
-    await t.enterText(find.byKey(const Key('ask-field')), 'UTRFILES12345');
-    await t.tap(find.byKey(const Key('ask-ok')));
-    await pumpUntil(t, find.text('Payment confirmed'));
-
     // 4. the POD: a photo, sent as a PDF; the first try never reaches the server -> "Upload failed", Try again -> delivered
     source.next = PickedFile('pod.jpg', photo(1200, 1600));
     net.cut = 'before';
-    await show(find.byKey(const Key('file-upload-pod')));
-    await t.tap(find.byKey(const Key('file-upload-pod')));
+    await t.scrollUntilVisible(find.byKey(const Key('step-upload-pod')), -300, scrollable: scroll);
+    await t.ensureVisible(find.byKey(const Key('step-upload-pod')));
+    await settle(t, 8);
+    await t.tap(find.byKey(const Key('step-upload-pod')));
     await pumpUntil(t, find.byKey(const Key('src-gallery')));
     await t.tap(find.byKey(const Key('src-gallery')));
     await pumpUntil(t, find.byKey(const Key('upload-ok')));

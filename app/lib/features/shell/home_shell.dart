@@ -28,7 +28,10 @@ import '../people/people_screens.dart';
 import '../reports/ro_report_page.dart';
 import '../sap/sap_page.dart';
 import '../users/users_page.dart';
+import 'foc_marquee.dart';
+import 'nav_choice.dart';
 import 'page_registry.dart';
+import '../auth/presentation/sign_out.dart';
 
 /// Who the user is, as the web shows it in the top bar (display only).
 String roleLabel(PortalUser u) {
@@ -55,7 +58,7 @@ class HomeShell extends ConsumerWidget {
     final s = ref.watch(sessionProvider).value;
     if (s is! AuthSignedIn) return const Scaffold(body: LoadingView());
     final pages = visiblePages(s.session.pages);
-    final menu = menuOf(s.session.pages, maxTabs: maxTabs);
+    final menu = menuOf(s.session.pages, maxTabs: maxTabs, chosen: ref.watch(navChoiceProvider).value);
     final tabs = menu.tabs;
     final current = pages.where((p) => p.id == pageId).firstOrNull;
     final tabIndex = current == null ? tabs.length : tabs.indexWhere((p) => p.id == current.id);
@@ -100,23 +103,7 @@ class HomeShell extends ConsumerWidget {
       body: EntryWatch(
         child: Column(children: [
           if (focAnn != null && focAnn.v > 0 && current?.id != 'foc')
-            Material(
-              color: const Color(0xFFFEF3C7),
-              child: InkWell(
-                key: const Key('foc-banner'),
-                onTap: () => context.go('/home/foc'),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  child: Row(children: [
-                    const Icon(Icons.redeem, size: 16, color: Color(0xFFB45309)),
-                    const SizedBox(width: 8),
-                    Expanded(child: Text('New FOC scheme · ${fmtDateTime(focAnn.at)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF92400E)))),
-                    const Text('View', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.primary)),
-                    const Icon(Icons.chevron_right, size: 16, color: AppColors.primary),
-                  ]),
-                ),
-              ),
-            ),
+            FocMarquee(text: 'The FOC scheme has changed — updated on ${fmtDateTime(focAnn.at)}. Tap here to view the new scheme.', onTap: () => context.go('/home/foc')),
           Expanded(child: current != null ? pageBody(current) : MorePage(pages: menu.more, user: s.session.user, badges: badge)),
         ]),
       ),
@@ -196,12 +183,20 @@ class MorePage extends ConsumerWidget {
             ),
         ]),
       group([
+        ListTile(
+          key: const Key('more-settings'),
+          leading: icon(Icons.tune),
+          title: const Text('App settings'),
+          subtitle: const Text('Bottom bar and notifications'),
+          trailing: const Icon(Icons.chevron_right, color: AppColors.faint),
+          onTap: () => context.push('/settings'),
+        ),
         ListTile(leading: icon(Icons.lock_outline), title: const Text('Change password'), trailing: const Icon(Icons.chevron_right, color: AppColors.faint), onTap: () => context.push('/account/password')),
         ListTile(
           key: const Key('more-sign-out'),
           leading: icon(Icons.logout, color: AppColors.red, back: const Color(0xFFFDE8E8)),
           title: const Text('Sign out'),
-          onTap: () => ref.read(sessionProvider.notifier).signOut(),
+          onTap: () => confirmSignOut(context, ref),
         ),
       ]),
     ]);

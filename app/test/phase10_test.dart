@@ -113,6 +113,7 @@ void main() {
   late FakeSource source;
   late bool misEdit;
   String? savedFile;
+  var autoSave = false;
 
   // the Executive Summary as data (made-up figures; every target tone)
   const execParts = {
@@ -180,6 +181,7 @@ void main() {
     source = FakeSource();
     misEdit = true;
     savedFile = null;
+    autoSave = false;
     bytes.files = {
       'dash_report': ([0x50, 0x4B, 3, 4], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'HPCL-DEF_MTD-Volume.xlsx'),
       'dash_pending_xlsx': ([0x50, 0x4B, 3, 4], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Pending.xlsx'),
@@ -190,7 +192,7 @@ void main() {
         tokenStoreProvider.overrideWithValue(store),
         apiClientProvider.overrideWithValue(ApiClient(baseUrl: 'http://test/', store: store, adapter: bytes)),
         fileSourceProvider.overrideWithValue(source),
-        fileActionsProvider.overrideWithValue(FileActions(share: (b, name, mime, _) async {}, save: (b, name, mime) async {
+        fileActionsProvider.overrideWithValue(FileActions(autoSave: autoSave, share: (b, name, mime, _) async {}, save: (b, name, mime) async {
           savedFile = name;
           return true;
         })),
@@ -227,7 +229,9 @@ void main() {
       expect(find.text('Top 2 of 2 outlets'), findsOneWidget);
       expect(t.takeException(), isNull);
 
-      await t.scrollUntilVisible(find.byKey(const Key('dash-f-m')), -300, scrollable: find.byType(Scrollable).first);
+      await t.scrollUntilVisible(find.byKey(const Key('filters-toggle')), -300, scrollable: find.byType(Scrollable).first);
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('filters-toggle')));
       await t.pumpAndSettle();
       await t.tap(find.byKey(const Key('dash-f-m')));
       await t.pumpAndSettle();
@@ -236,6 +240,17 @@ void main() {
       await t.pumpAndSettle();
       expect((jsonDecode('${last('dash_view').query['f']}') as Map)['m'], ['2026-12']);
       expect(find.text('Month: December 2026'), findsOneWidget);
+    });
+
+    testWidgets('on Android a download is saved to Downloads without a second tap', (t) async {
+      autoSave = true;
+      await pump(t, const DashboardPage());
+      await t.tap(find.descendant(of: find.byKey(const Key('metric-hp')), matching: find.byType(IconButton)));
+      await t.pumpAndSettle();
+      expect(savedFile, 'HPCL-DEF_MTD-Volume.xlsx');
+      expect(find.byKey(const Key('file-ready-saved')), findsOneWidget);
+      expect(find.byKey(const Key('file-ready-save')), findsNothing);
+      expect(find.byKey(const Key('file-ready-open')), findsOneWidget);
     });
 
     testWidgets('a tile\'s download: the report with its key and product; "pending" is orders.php\'s list', (t) async {

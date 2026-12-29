@@ -17,6 +17,10 @@ abstract class TokenStore {
   /// The sign-in tab used last time (the web remembers it too): rohan | hpcl | sap.
   Future<String?> readLoginOrg();
   Future<void> writeLoginOrg(String org);
+
+  /// Small choices kept on this phone (e.g. the pages of the bottom bar). null removes one.
+  Future<String?> readPref(String key);
+  Future<void> writePref(String key, String? value);
 }
 
 class SecureTokenStore implements TokenStore {
@@ -61,6 +65,12 @@ class SecureTokenStore implements TokenStore {
 
   @override
   Future<void> writeLoginOrg(String org) => _s.write(key: _kOrg, value: org);
+
+  @override
+  Future<String?> readPref(String key) => _s.read(key: 'pref_$key');
+
+  @override
+  Future<void> writePref(String key, String? value) => value == null ? _s.delete(key: 'pref_$key') : _s.write(key: 'pref_$key', value: value);
 }
 
 /// For tests.
@@ -78,4 +88,9 @@ class MemoryTokenStore implements TokenStore {
   Future<String?> readLoginOrg() async => org;
   @override
   Future<void> writeLoginOrg(String o) async => org = o;
+  final prefs = <String, String>{};
+  @override
+  Future<String?> readPref(String key) async => prefs[key];
+  @override
+  Future<void> writePref(String key, String? value) async => value == null ? prefs.remove(key) : prefs[key] = value;
 }

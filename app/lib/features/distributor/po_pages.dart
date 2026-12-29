@@ -10,9 +10,10 @@ import '../../core/util/format.dart';
 import '../../core/util/json.dart';
 import '../../core/widgets/common.dart';
 import '../admin/admin_widgets.dart';
-import '../files/files_section.dart';
 import '../orders/data/order_models.dart' show FileRule;
 import 'distributor_data.dart';
+import 'po_actions.dart';
+import 'po_edit.dart';
 
 Color _pillColor(String s) => switch (s) {
       'completed' => const Color(0xFF047857),
@@ -22,16 +23,16 @@ Color _pillColor(String s) => switch (s) {
     };
 
 class PoPill extends StatelessWidget {
-  const PoPill(this.status, {super.key, required this.admin});
+  const PoPill(this.status, {super.key, required this.admin, this.tata = false});
   final String status;
-  final bool admin;
+  final bool admin, tata;
   @override
   Widget build(BuildContext context) {
     final c = _pillColor(status);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(color: c.withValues(alpha: .12), borderRadius: BorderRadius.circular(20)),
-      child: Text(poStatusLabel(status, admin: admin), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600)),
+      child: Text(poStatusLabel(status, admin: admin, tata: tata), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w600)),
     );
   }
 }
@@ -63,6 +64,41 @@ class _PoListPageState extends ConsumerState<PoListPage> {
     super.dispose();
   }
 
+  /// The quick buttons of a card: the step that is due and the uploaded documents, without opening the Purchase Order.
+  List<Widget> _quick(J p, FileRule rule) {
+    final adm = widget.admin, id = p.i('id'), step = poStep(p, admin: adm);
+    Widget go(String key, String label, IconData icon, VoidCallback f) =>
+        FilledButton.icon(key: Key(key), style: FilledButton.styleFrom(visualDensity: VisualDensity.compact), onPressed: f, icon: Icon(icon, size: 16), label: Text(label));
+    Widget doc(String kind, String label) => OutlinedButton.icon(
+          key: Key('po-q-doc-$kind-$id'),
+          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+          onPressed: () => poOpenFile(context, ref, p, kind),
+          icon: const Icon(Icons.attach_file, size: 16),
+          label: Text(label),
+        );
+    return [
+      // approving is done on the Review page, never straight from the list
+      if (step == 'decide') ...[
+        go('po-q-review-$id', 'Review', Icons.fact_check_outlined, () => _open(id)),
+        OutlinedButton.icon(
+          key: Key('po-q-edit-$id'),
+          style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PoEditPage(po: p))),
+          icon: const Icon(Icons.edit_note, size: 16),
+          label: const Text('Edit'),
+        ),
+      ],
+      if (step == 'invoice') go('po-q-upload-$id', 'Upload invoice', Icons.upload_file, () => poUpload(context, ref, p, 'pod', rule)),
+      if (step == 'delivery') go('po-q-upload-$id', 'Upload POD', Icons.upload_file, () => poUpload(context, ref, p, 'pod', rule)),
+      if (step == 'receipt') go('po-q-upload-$id', 'Upload receipt', Icons.upload_file, () => poUpload(context, ref, p, 'payment', rule)),
+      if (step == 'pay') go('po-q-pay-$id', 'Confirm payment', Icons.check, () => poAskPay(context, ref, p)),
+      if (p.obj('files').has('pod')) doc('pod', poIsTata(p) ? 'POD' : 'Invoice'),
+      if (p.obj('files').has('payment')) doc('payment', 'Receipt'),
+    ];
+  }
+
+  void _open(int id) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PoDetailPage(id: id, admin: widget.admin)));
+
   bool _match(J p) {
     final st = p.s('status');
     if (filter.isNotEmpty && !(filter == 'open' ? const {'approved', 'pod', 'paid'}.contains(st) : st == filter)) return false;
@@ -77,6 +113,7 @@ class _PoListPageState extends ConsumerState<PoListPage> {
     if (v == null) return a.hasError ? ErrorView(message: ErrorView.messageOf(a.error!), onRetry: () => ref.invalidate(poListProvider)) : const LoadingView();
     final all = v.list('pos');
     final rows = all.where(_match).toList();
+    final rule = poFileRule(ref.watch(poMetaProvider).value);
     num sum(Iterable<J> l) => l.fold<num>(0, (t, p) => t + p.n('amount'));
     List<J> of(Set<String> s) => all.where((p) => s.contains(p.s('status'))).toList();
     final pend = of({'pending'}), prog = of({'approved', 'pod', 'paid'}), done = of({'completed'}), rej = of({'rejected'});
@@ -130,7 +167,7 @@ class _PoListPageState extends ConsumerState<PoListPage> {
           Card(
             key: Key('po-${p.i('id')}'),
             child: InkWell(
-              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PoDetailPage(id: p.i('id'), admin: widget.admin))),
+              onTap: () => _open(p.i('id')),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -139,14 +176,15 @@ class _PoListPageState extends ConsumerState<PoListPage> {
                     const SizedBox(width: 8),
                     Text(fmtDate(p.s('created_at')), style: const TextStyle(fontSize: 12.5, color: Color(0xFF6B7280))),
                     const SizedBox(width: 8),
-                    Flexible(child: Align(alignment: Alignment.centerRight, child: PoPill(p.s('status'), admin: widget.admin))),
+                    Flexible(child: Align(alignment: Alignment.centerRight, child: PoPill(p.s('status'), admin: widget.admin, tata: poIsTata(p)))),
                   ]),
                   if (widget.admin) Padding(padding: const EdgeInsets.only(top: 4), child: Text('${p.s('dist')} · ${p.s('dist_user')}', style: const TextStyle(fontWeight: FontWeight.w600))),
                   Padding(padding: const EdgeInsets.only(top: 4), child: Text(poItemsText(p), style: const TextStyle(fontSize: 13))),
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text('${fmtN(p.n('ea'))} EA · ${fmtN(p.n('litres'))} L · ${rupees(p.n('amount'))}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                    child: Text('${p.s('brand_name').isEmpty ? '' : '${p.s('brand_name')} · '}${fmtN(p.n('ea'))} EA · ${fmtN(p.n('litres'))} L · ${rupees(p.n('amount'))}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
                   ),
+                  if (_quick(p, rule) case final buttons when buttons.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Wrap(spacing: 8, runSpacing: 4, children: buttons)),
                 ]),
               ),
             ),
@@ -156,14 +194,14 @@ class _PoListPageState extends ConsumerState<PoListPage> {
   }
 }
 
-String _size(int b) => b >= 1048576 ? '${(b / 1048576).toStringAsFixed(1)} MB' : '${fmtN((b / 1024).ceil().clamp(1, 1 << 30))} KB';
-
 const _evLabels = {
   'placed': 'Purchase Order placed',
   'approved': 'Approved',
   'rejected': 'Rejected',
   'invoice': 'Invoice uploaded',
+  'edited': 'Purchase Order edited',
   'pod': 'Invoice uploaded',
+  'delivery': 'Proof of Delivery uploaded',
   'payment': 'Payment confirmed',
   'receipt': 'Payment receipt uploaded',
   'completed': 'Completed',
@@ -179,17 +217,10 @@ class PoDetailPage extends ConsumerStatefulWidget {
 }
 
 class _PoDetailPageState extends ConsumerState<PoDetailPage> {
-  final rates = <String, TextEditingController>{};
-  final comment = TextEditingController();
-  String? commentErr;
   bool busy = false;
 
   @override
   void dispose() {
-    for (final c in rates.values) {
-      c.dispose();
-    }
-    comment.dispose();
     super.dispose();
   }
 
@@ -208,114 +239,109 @@ class _PoDetailPageState extends ConsumerState<PoDetailPage> {
     }
   }
 
+  /// Approve / Reject as on a normal order: a sheet with what is being decided and the comment (required when rejecting).
   Future<void> _decide(J p, bool approve) async {
-    if (!approve && comment.text.trim().isEmpty) {
-      setState(() => commentErr = 'Write the reason for rejecting.');
-      return;
-    }
-    setState(() => commentErr = null);
+    final why = await showModalBottomSheet<String>(context: context, isScrollControlled: true, useSafeArea: true, builder: (_) => _DecideSheet(po: p, approve: approve));
+    if (why == null || !mounted) return;
     final m = ScaffoldMessenger.of(context);
     await _run(() async {
-      await ref.read(distRepositoryProvider).decide(p.i('id'), approve: approve, comment: comment.text.trim(), rates: {for (final e in rates.entries) e.key: e.value.text.trim()});
+      await ref.read(distRepositoryProvider).decide(p.i('id'), approve: approve, comment: why);
       m.showSnackBar(SnackBar(content: Text(approve ? 'Purchase Order approved' : 'Purchase Order rejected')));
     });
   }
 
-  Future<void> _open(J p, String kind) async {
-    await _run(() async {
-      final d = await ref.read(distRepositoryProvider).download(p.i('id'), kind);
-      await ref.read(openFileProvider)(d.name, d.bytes);
-    });
-  }
-
-  Future<void> _upload(J p, String kind, FileRule rule) async {
-    final what = kind == 'payment' ? 'payment receipt' : 'invoice';
-    final ready = await pickAndPrepare(context, ref, kind, rule);
-    if (ready == null || !mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Upload $what'),
-        content: Text('${ready.name} · ${_size(ready.bytes.length)}${ready.note != null ? '\n\n${ready.note}' : ''}'
-            '${kind == 'payment' ? '\n\nThe Purchase Order is completed with it and the units are added to your inventory.' : ''}'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(key: const Key('po-upload-ok'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Upload')),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    final m = ScaffoldMessenger.of(context);
-    final progress = ValueNotifier<double>(0);
-    final nav = Navigator.of(context, rootNavigator: true);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => PopScope(
-        canPop: false,
-        child: AlertDialog(title: const Text('Uploading…'), content: ValueListenableBuilder<double>(valueListenable: progress, builder: (_, v, _) => LinearProgressIndicator(value: v > 0 ? v : null))),
-      ),
-    );
-    try {
-      await ref.read(distRepositoryProvider).upload(p.i('id'), kind, ready.name, ready.bytes, onProgress: (s, t) => progress.value = t > 0 ? s / t : 0);
-      m.showSnackBar(SnackBar(content: Text(kind == 'payment' ? 'Payment receipt uploaded: Purchase Order completed' : 'Invoice uploaded')));
-    } catch (e) {
-      m.showSnackBar(SnackBar(content: Text(ErrorView.messageOf(e))));
-    } finally {
-      nav.pop();
-      progress.dispose();
-      _reload();
-    }
-  }
-
-  Future<void> _pay(J p) async {
-    final utr = TextEditingController();
-    String? err;
-    final done = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: const Text('Confirm payment'),
-          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Enter the UTR id or transaction id of the payment. It is recorded in the Purchase Order history.'),
-            const SizedBox(height: 10),
-            Text('Total amount', style: Theme.of(ctx).textTheme.bodySmall),
-            Text(rupees(p.n('amount')), style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            TextField(
-              key: const Key('po-utr'),
-              controller: utr,
-              maxLength: 40,
-              autocorrect: false,
-              textCapitalization: TextCapitalization.characters,
-              decoration: InputDecoration(labelText: 'UTR id or transaction id (required)', errorText: err, border: const OutlineInputBorder()),
-            ),
-          ]),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-            FilledButton(
-              key: const Key('po-pay-ok'),
-              onPressed: () async {
-                if (utr.text.trim().isEmpty) {
-                  set(() => err = 'Enter the UTR id or transaction id.');
-                  return;
-                }
-                try {
-                  await ref.read(distRepositoryProvider).pay(p.i('id'), utr.text.trim());
-                  if (ctx.mounted) Navigator.pop(ctx, true);
-                } catch (e) {
-                  set(() => err = ErrorView.messageOf(e));
-                }
-              },
-              child: const Text('✓ Confirm payment'),
-            ),
-          ],
+  /// Approve / Reject, always in reach at the bottom of the screen.
+  Widget _decideBar(J p) => Material(
+        color: Colors.white,
+        shape: const Border(top: BorderSide(color: Color(0xFFE5E7EB))),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const Key('po-reject'),
+                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFC81E1E)),
+                  onPressed: busy ? null : () => _decide(p, false),
+                  icon: const Icon(Icons.close),
+                  label: const Text('Reject'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton.icon(
+                  key: const Key('po-approve'),
+                  style: FilledButton.styleFrom(backgroundColor: const Color(0xFF057A55)),
+                  onPressed: busy ? null : () => _decide(p, true),
+                  icon: const Icon(Icons.check),
+                  label: const Text('Approve'),
+                ),
+              ),
+            ]),
+          ),
         ),
+      );
+
+  /// A pending Purchase Order for Rohan: the same cards as a normal order waiting for approval (order_detail_page.dart).
+  Widget _review(BuildContext context, J p, List<Widget> timeline) {
+    final d = p.obj('dist_info');
+    const green = TextStyle(color: Color(0xFF047857), fontSize: 13);
+    Widget kv(String k, String v, {bool bold = false}) => Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Row(children: [
+            Expanded(child: Text(k, style: const TextStyle(color: Color(0xFF6B7280), fontSize: 13))),
+            Text(v, style: TextStyle(fontSize: 13.5, fontWeight: bold ? FontWeight.w700 : FontWeight.normal)),
+          ]),
+        );
+    return ListView(key: const Key('po-detail'), padding: const EdgeInsets.fromLTRB(12, 8, 12, 32), children: [
+      Row(children: [Expanded(child: Text(p.s('po_no'), style: Theme.of(context).textTheme.titleLarge)), PoPill(p.s('status'), admin: true, tata: poIsTata(p))]),
+      const SizedBox(height: 8),
+      const Note('This Purchase Order is waiting for approval by Rohan Energy. Approving uses up the stock of these items.'),
+      OutlinedButton.icon(
+        key: const Key('po-edit'),
+        onPressed: busy ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PoEditPage(po: p))),
+        icon: const Icon(Icons.edit_note),
+        label: const Text('Edit order & rates'),
       ),
-    );
-    utr.dispose();
-    _reload();
-    if (done == true && mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Payment confirmed: now upload the payment receipt')));
+      SectionCard(title: 'Distributor', children: [
+        KV('Distributor', p.s('dist')),
+        KV('Username', p.s('dist_user')),
+        for (final f in const [('contact', 'Contact'), ('phone', 'Phone'), ('state', 'State'), ('gstin', 'GSTIN'), ('address', 'Address')])
+          if (d.s(f.$1).isNotEmpty) KV(f.$2, d.s(f.$1)),
+      ]),
+      SectionCard(title: 'Order', children: [
+        KV('PO date', fmtDate(p.s('created_at'))),
+        KV('Placed by', '${p.s('dist')} (Distributor)'),
+        const KV('Order to', 'Rohan Energy'),
+        KV('Product', p.s('brand_name')),
+        if (p.s('remarks').isNotEmpty) KV('Remarks', p.s('remarks')),
+      ]),
+      SectionCard(title: 'Review', children: [
+        for (final i in p.list('items'))
+          Padding(
+            key: Key('review-${i.i('pid')}'),
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(i.s('item'), style: const TextStyle(fontWeight: FontWeight.w600)),
+              if (i.s('calc_note').isNotEmpty) Text(i.s('calc_note'), style: green),
+              kv('Ordered (EA)', fmtN(i.n('paid'))),
+              kv('FOC (EA)', fmtN(i.n('foc'))),
+              kv('Total qty (EA)', fmtN(i.n('ea'))),
+              kv('Volume (L)', fmtN(i.n('litres'))),
+              kv('Rate after FOC (₹/EA, incl. GST)', rupees(i.n('rate_after_foc'))),
+              kv('GST', '${fmtN(i.n('gst'))}%'),
+              kv('Amount (₹, incl. GST)', rupees(i.n('amount')), bold: true),
+            ]),
+          ),
+        const Divider(),
+        kv('Total qty (EA)', fmtN(p.n('ea')), bold: true),
+        kv('Volume (L)', fmtN(p.n('litres'))),
+        kv('Amount (₹, incl. GST)', rupees(p.n('amount')), bold: true),
+        const Padding(padding: EdgeInsets.only(top: 6), child: Hint('To change the FOC of a line, use Edit order & rates — it has a FOC column.')),
+      ]),
+      SectionCard(title: 'Status history', sub: 'Every step is recorded with user and time. Greyed steps are still to come.', children: timeline),
+    ]);
   }
 
   Widget _file(J p, String kind) {
@@ -325,22 +351,23 @@ class _PoDetailPageState extends ConsumerState<PoDetailPage> {
       padding: const EdgeInsets.only(top: 4),
       child: Row(children: [
         const Icon(Icons.attach_file, size: 16),
-        Expanded(child: Text('${f.s('name')} · ${_size(f.i('size'))}', style: const TextStyle(fontSize: 13))),
-        TextButton(key: Key('po-open-$kind'), onPressed: busy ? null : () => _open(p, kind == 'pod' ? 'invoice' : 'payment'), child: const Text('Open')),
+        Expanded(child: Text('${f.s('name')} · ${poSize(f.i('size'))}', style: const TextStyle(fontSize: 13))),
+        TextButton(key: Key('po-open-$kind'), onPressed: busy ? null : () => poOpenFile(context, ref, p, kind), child: const Text('Open')),
+        IconButton(key: Key('po-download-$kind'), tooltip: 'Download', onPressed: busy ? null : () => poSaveFile(context, ref, p, kind), icon: const Icon(Icons.download_outlined, size: 20)),
       ]),
     );
   }
 
   Widget _uploadBox(J p, String kind, bool replace, FileRule rule) {
-    final lbl = kind == 'pod' ? 'invoice' : 'payment receipt';
+    final lbl = poDocName(p, kind);
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Hint('${replace ? 'Wrong file? Upload the correct $lbl: it replaces this one until the payment is confirmed.' : 'Upload the $lbl'} (PDF, Word, Excel, CSV or an image, max ${_size(rule.maxBytes)}).'
-          '${kind == 'payment' ? ' The Purchase Order is completed with it and the units are added to your inventory.' : ''}'),
+      Hint('${replace ? 'Wrong file? Upload the correct $lbl: it replaces this one until the payment is confirmed.' : 'Upload the $lbl'} (PDF, Word, Excel, CSV or an image, max ${poSize(rule.maxBytes)}).'
+          '${kind == 'payment' || poIsTata(p) ? ' The Purchase Order is completed with it and the units are added to the Distributor inventory.' : ''}'),
       Padding(
         padding: const EdgeInsets.only(top: 6),
         child: FilledButton.icon(
           key: Key('po-upload-$kind'),
-          onPressed: busy ? null : () => _upload(p, kind == 'pod' ? 'invoice' : 'payment', rule),
+          onPressed: busy ? null : () => poUpload(context, ref, p, kind, rule),
           icon: const Icon(Icons.upload_file, size: 18),
           label: Text(replace ? 'Replace' : 'Upload $lbl'),
         ),
@@ -367,13 +394,11 @@ class _PoDetailPageState extends ConsumerState<PoDetailPage> {
   @override
   Widget build(BuildContext context) {
     final list = ref.watch(poListProvider);
-    final meta = ref.watch(poMetaProvider).value;
     final p = list.value?.list('pos').where((x) => x.i('id') == widget.id).firstOrNull;
-    final types = meta?.obj('receipt').strings('types') ?? const <String>[];
-    final max = meta?.obj('receipt').i('max_bytes') ?? 0;
-    final rule = FileRule(maxBytes: max > 0 ? max : 10485760, types: types.isEmpty ? const ['pdf', 'xls', 'xlsx', 'doc', 'docx', 'csv', 'jpg', 'jpeg', 'png'] : types);
+    final rule = poFileRule(ref.watch(poMetaProvider).value);
     return Scaffold(
       appBar: AppBar(title: Text(p == null ? 'Purchase Order' : 'Purchase Order ${p.s('po_no')}')),
+      bottomNavigationBar: p != null && widget.admin && p.s('status') == 'pending' ? _decideBar(p) : null,
       body: p == null
           ? (list.hasError ? ErrorView(message: ErrorView.messageOf(list.error!), onRetry: _reload) : (list.isLoading ? const LoadingView() : const EmptyView(message: 'This Purchase Order was not found.')))
           : _body(context, p, rule),
@@ -381,14 +406,9 @@ class _PoDetailPageState extends ConsumerState<PoDetailPage> {
   }
 
   Widget _body(BuildContext context, J p, FileRule rule) {
-    final adm = widget.admin, st = p.s('status');
-    final canRate = adm && st == 'pending';
+    final adm = widget.admin, st = p.s('status'), tata = poIsTata(p);
+    final canDecide = adm && st == 'pending';
     final items = p.list('items');
-    if (canRate) {
-      for (final i in items) {
-        rates.putIfAbsent('${i.i('pid')}', () => TextEditingController(text: i.s('rate_incl')));
-      }
-    }
     final log = p.list('log');
     final acts = log.map((e) => e.s('action')).toList();
     final lastInv = [acts.lastIndexOf('invoice'), acts.lastIndexOf('pod')].reduce((a, b) => a > b ? a : b);
@@ -399,11 +419,12 @@ class _PoDetailPageState extends ConsumerState<PoDetailPage> {
       final isLast = i == log.length - 1;
       final body = Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Hint('${e.s('by')} · ${fmtDateTime(e.s('at'))}'),
-        if ((a == 'invoice' || a == 'pod') && i == lastInv) ...[_file(p, 'pod'), if (!adm && st == 'pod') ...[const SizedBox(height: 6), _uploadBox(p, 'pod', true, rule)]],
+        if ((a == 'invoice' || a == 'pod') && i == lastInv) ...[_file(p, 'pod'), if (st == 'pod') ...[const SizedBox(height: 6), _uploadBox(p, 'pod', true, rule)]],
+        if (a == 'delivery') _file(p, 'pod'),
         if ((a == 'invoice' || a == 'pod') && i != lastInv) Hint('${e.s('note')} (replaced by a newer invoice)'),
         if (a == 'receipt') _file(p, 'payment'),
         if (a == 'payment') Text('UTR / transaction id ${p.s('utr')} · ${fmtDate(p.s('pay_date'))} · amount paid ${rupees(p.nn('pay_amount'))}', style: const TextStyle(fontSize: 13)),
-        if (e.s('note').isNotEmpty && !const {'invoice', 'pod', 'receipt', 'payment'}.contains(a)) Text(e.s('note'), style: const TextStyle(fontSize: 13)),
+        if (e.s('note').isNotEmpty && !const {'invoice', 'pod', 'delivery', 'receipt', 'payment'}.contains(a)) Text(e.s('note'), style: const TextStyle(fontSize: 13)),
       ]);
       timeline.add(_step(_evLabels[a] ?? a,
           color: bad ? const Color(0xFFC81E1E) : (isLast && st == 'pending' ? const Color(0xFFB45309) : const Color(0xFF047857)),
@@ -412,36 +433,43 @@ class _PoDetailPageState extends ConsumerState<PoDetailPage> {
     }
     final up = <(String, Widget?)>[];
     if (st == 'pending') up.add(('Approved / Rejected by Rohan Energy', null));
-    if (st == 'pending' || st == 'approved') up.add(('Invoice (uploaded by the Distributor)', st == 'approved' ? (adm ? const Hint('Waiting for the Distributor to upload the invoice.') : _uploadBox(p, 'pod', false, rule)) : null));
-    if (st == 'pending' || st == 'approved' || st == 'pod') {
-      up.add((
-        'Confirm payment',
-        st == 'pod'
-            ? (adm
-                ? const Hint('Waiting for the Distributor to confirm the payment.')
-                : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Hint('Confirm the payment you made to Rohan Energy with its UTR / transaction id.'),
-                    Padding(padding: const EdgeInsets.only(top: 6), child: FilledButton.icon(key: const Key('po-pay'), onPressed: busy ? null : () => _pay(p), icon: const Icon(Icons.check, size: 18), label: const Text('Confirm payment'))),
-                  ]))
-            : null
-      ));
+    if (tata) {
+      if (st == 'pending' || st == 'approved') up.add(('Proof of Delivery', st == 'approved' ? _uploadBox(p, 'pod', false, rule) : null));
+    } else {
+      if (st == 'pending' || st == 'approved') up.add(('Invoice', st == 'approved' ? _uploadBox(p, 'pod', false, rule) : null));
+      if (st == 'pending' || st == 'approved' || st == 'pod') {
+        up.add((
+          'Confirm payment',
+          st == 'pod'
+              ? (adm
+                  ? const Hint('Waiting for the Distributor to confirm the payment.')
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Hint('Confirm the payment you made to Rohan Energy with its UTR / transaction id.'),
+                      Padding(padding: const EdgeInsets.only(top: 6), child: FilledButton.icon(key: const Key('po-pay'), onPressed: busy ? null : () => poAskPay(context, ref, p), icon: const Icon(Icons.check, size: 18), label: const Text('Confirm payment'))),
+                    ]))
+              : null
+        ));
+      }
+      if (st != 'completed' && st != 'rejected') up.add(('Payment receipt', st == 'paid' ? _uploadBox(p, 'payment', false, rule) : null));
     }
-    if (st != 'completed' && st != 'rejected') up.add(('Payment receipt', st == 'paid' ? (adm ? const Hint('Waiting for the Distributor to upload the payment receipt.') : _uploadBox(p, 'payment', false, rule)) : null));
     if (st != 'completed' && st != 'rejected') up.add(('Completed: units added to the Distributor inventory', null));
     for (final u in up) {
       timeline.add(_step(u.$1, body: u.$2));
     }
 
+    if (canDecide) return _review(context, p, timeline);
+
     return ListView(key: const Key('po-detail'), padding: const EdgeInsets.fromLTRB(12, 8, 12, 32), children: [
-      Row(children: [Expanded(child: Text(p.s('po_no'), style: Theme.of(context).textTheme.titleLarge)), PoPill(st, admin: adm)]),
+      Row(children: [Expanded(child: Text(p.s('po_no'), style: Theme.of(context).textTheme.titleLarge)), PoPill(st, admin: adm, tata: tata)]),
       SectionCard(title: 'Purchase Order details', sub: '${adm ? 'Placed by the Distributor ${p.s('dist')}.' : 'Placed by you.'} It is decided by Rohan Energy.', children: [
         if (st == 'rejected') Note('Rejected by ${p.s('decided_by').isEmpty ? 'Rohan Energy' : p.s('decided_by')}${p.s('review_comment').isEmpty ? '' : ': “${p.s('review_comment')}”'}', color: kErr),
         if (st == 'pending')
-          Note('This Purchase Order is waiting for approval by Rohan Energy. ${adm ? 'Approving it uses up the stock of these items; the rate (incl. GST per EA) can be changed before approving.' : 'When it is approved you upload the invoice, confirm the payment (UTR number) and upload the payment receipt.'}'),
+          Note('This Purchase Order is waiting for approval by Rohan Energy. ${adm ? 'Approving uses up the stock of these items.' : (tata ? 'When it is approved, upload the Proof of Delivery: that completes it.' : 'When it is approved you upload the invoice, confirm the payment (UTR number) and upload the payment receipt.')}'),
         KV('PO date', fmtDate(p.s('created_at'))),
         KV('Distributor', p.s('dist')),
         const KV('Order to', 'Rohan Energy'),
-        KV('Total quantity', '${fmtN(p.n('ea'))} EA · ${fmtN(p.n('litres'))} L'),
+        if (p.s('brand_name').isNotEmpty) KV('Product', p.s('brand_name')),
+        KV('Total quantity', '${fmtN(p.n('ea'))} EA${p.i('foc') > 0 ? ' (incl. ${fmtN(p.i('foc'))} FOC)' : ''} · ${fmtN(p.n('litres'))} L'),
         KV('Total amount', '${rupees(p.n('amount'))} incl. GST', bold: true),
         KV(st == 'rejected' ? 'Rejected by' : 'Approved by', p.s('decided_by').isEmpty ? '—' : '${p.s('decided_by')}${p.s('decided_at').isEmpty ? '' : ' · ${fmtDateTime(p.s('decided_at'))}'}'),
         if (p.s('utr').isNotEmpty) KV('Payment', 'UTR ${p.s('utr')} · ${fmtDate(p.s('pay_date'))} · ${rupees(p.nn('pay_amount'))}'),
@@ -451,51 +479,19 @@ class _PoDetailPageState extends ConsumerState<PoDetailPage> {
             padding: const EdgeInsets.only(top: 4, bottom: 6),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(i.s('item'), style: const TextStyle(fontWeight: FontWeight.w600)),
-              if (canRate)
-                Padding(
-                  padding: const EdgeInsets.only(top: 6),
-                  child: Row(children: [
-                    Expanded(child: Text('${fmtN(i.n('ea'))} EA · ${fmtN(i.n('litres'))} L', style: const TextStyle(fontSize: 13))),
-                    SizedBox(
-                      width: 150,
-                      child: TextField(
-                        key: Key('po-rate-${i.i('pid')}'),
-                        controller: rates['${i.i('pid')}'],
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                        decoration: const InputDecoration(labelText: 'Rate incl. GST / EA', isDense: true, border: OutlineInputBorder()),
-                      ),
-                    ),
-                  ]),
-                )
-              else
-                Text('${fmtN(i.n('ea'))} EA · ${fmtN(i.n('litres'))} L · ${rupees(i.n('rate_incl'))} per EA · ${rupees(i.n('amount'))}', style: const TextStyle(fontSize: 13)),
+              if (i.i('foc') > 0) Hint('Ordered ${fmtN(i.n('paid'))} EA + ${fmtN(i.i('foc'))} EA FOC'),
+              Text('${fmtN(i.n('ea'))} EA · ${fmtN(i.n('litres'))} L · ${rupees(i.n('rate_incl'))} per EA · ${rupees(i.n('amount'))}', style: const TextStyle(fontSize: 13)),
             ]),
           ),
         if (p.s('remarks').isNotEmpty) ...[const SizedBox(height: 10), const Text('Remarks', style: TextStyle(color: Color(0xFF6B7280), fontSize: 13)), Text('“${p.s('remarks')}”')],
-        if (canRate) ...[
-          const SizedBox(height: 14),
-          TextField(
-            key: const Key('po-comment'),
-            controller: comment,
-            maxLength: 500,
-            minLines: 1,
-            maxLines: 3,
-            decoration: InputDecoration(labelText: 'Your comment (optional when approving, required when rejecting)', errorText: commentErr, border: const OutlineInputBorder()),
-          ),
-          Row(children: [
-            Expanded(child: OutlinedButton(key: const Key('po-reject'), style: OutlinedButton.styleFrom(foregroundColor: kRed), onPressed: busy ? null : () => _decide(p, false), child: const Text('✕ Reject'))),
-            const SizedBox(width: 10),
-            Expanded(child: FilledButton(key: const Key('po-approve'), onPressed: busy ? null : () => _decide(p, true), child: const Text('✓ Approve'))),
-          ]),
-        ],
       ]),
       SectionCard(title: 'Status history', sub: 'Every step is recorded with user and time. Greyed steps are still to come.', children: timeline),
     ]);
   }
 }
 
-/// New Purchase (distributor.js newPage): the quantity of each HP DEF product; the server prices it and the Purchase Order goes to Rohan Energy.
+/// New Purchase (distributor.js newPage): the quantity of each product the Distributor may order. The FOC, the totals and the amount are the server's
+/// (po_quote); HP DEF and TATA Motors on one form become two Purchase Orders.
 class NewPurchasePage extends ConsumerStatefulWidget {
   const NewPurchasePage({super.key});
   @override
@@ -508,9 +504,13 @@ class _NewPurchasePageState extends ConsumerState<NewPurchasePage> {
   Map<String, String> fieldErr = {};
   String err = '';
   bool busy = false;
+  J? quote; // the server's figures for what is typed now
+  Timer? _later;
+  int _asked = 0;
 
   @override
   void dispose() {
+    _later?.cancel();
     for (final c in qty.values) {
       c.dispose();
     }
@@ -518,40 +518,68 @@ class _NewPurchasePageState extends ConsumerState<NewPurchasePage> {
     super.dispose();
   }
 
-  int _n(int pid) => int.tryParse(qty[pid]?.text ?? '') ?? 0;
+  List<({int pid, String ea})> _typed() => [
+        for (final e in qty.entries)
+          if ((int.tryParse(e.value.text) ?? 0) > 0) (pid: e.key, ea: '${int.parse(e.value.text)}')
+      ];
 
-  Future<void> _place(List<J> prods) async {
-    final lines = [
-      for (final p in prods)
-        if (_n(p.i('pid')) > 0) p
-    ];
+  /// The figures are asked shortly after the typing stops.
+  void _changed() {
+    _later?.cancel();
+    setState(() {
+      quote = null;
+      err = '';
+    });
+    final n = ++_asked;
+    if (_typed().isEmpty) return;
+    _later = Timer(const Duration(milliseconds: 300), () async {
+      try {
+        final q = await ref.read(distRepositoryProvider).quote(_typed());
+        if (mounted && n == _asked) setState(() => quote = q);
+      } catch (e) {
+        if (mounted && n == _asked) setState(() => err = ErrorView.messageOf(e));
+      }
+    });
+  }
+
+  Future<void> _place() async {
+    final items = _typed();
     setState(() => err = '');
-    if (lines.isEmpty) {
+    if (items.isEmpty) {
       setState(() => err = 'Enter the quantity of at least one product.');
       return;
     }
-    num ea = 0, l = 0, amt = 0;
-    for (final p in lines) {
-      final n = _n(p.i('pid'));
-      ea += n;
-      l += n * p.n('litres');
-      amt += n * p.n('rate_incl');
+    setState(() => busy = true);
+    J q;
+    try {
+      q = await ref.read(distRepositoryProvider).quote(items);
+    } catch (e) {
+      if (mounted) setState(() => err = ErrorView.messageOf(e));
+      return;
+    } finally {
+      if (mounted) setState(() => busy = false);
     }
+    if (!mounted) return;
+    final lines = q.list('lines'), t = q.obj('totals');
+    final two = lines.map((l) => l.s('brand')).toSet().length > 1;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Place this Purchase Order?'),
-        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('It is sent to Rohan Energy for approval. Please check the items and the total.'),
-          const SizedBox(height: 8),
-          for (final p in lines) Text('${p.s('name')} × ${fmtN(_n(p.i('pid')))} = ${rupees(_n(p.i('pid')) * p.n('rate_incl'))}'),
-          const Divider(),
-          Text('${fmtN(ea)} EA · ${fmtN(l)} L · ${rupees(amt)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-          if (remarks.text.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Remarks: “${remarks.text.trim()}”')),
-        ]),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('It is sent to Rohan Energy for approval. Please check the items and the total.'),
+            if (two) const Padding(padding: EdgeInsets.only(top: 6), child: Text('HP DEF and TATA Motors are placed as two separate Purchase Orders.', style: TextStyle(fontWeight: FontWeight.w600))),
+            const SizedBox(height: 8),
+            for (final l in lines) Text('${l.s('item')}: ${fmtN(l.n('paid'))} EA${l.i('foc') > 0 ? ' + ${fmtN(l.i('foc'))} FOC = ${fmtN(l.n('ea'))} EA' : ''} · ${rupees(l.n('amount'))}'),
+            const Divider(),
+            Text('${fmtN(t.n('ea'))} EA · ${fmtN(t.n('litres'))} L · ${rupees(t.n('amount'))}', style: const TextStyle(fontWeight: FontWeight.w700)),
+            if (remarks.text.trim().isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text('Remarks: “${remarks.text.trim()}”')),
+          ]),
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(key: const Key('np-confirm'), onPressed: () => Navigator.pop(ctx, true), child: const Text('Yes, place Purchase Order')),
+          FilledButton(key: const Key('np-confirm'), onPressed: () => Navigator.pop(ctx, true), child: Text(two ? 'Yes, place both' : 'Yes, place Purchase Order')),
         ],
       ),
     );
@@ -563,13 +591,15 @@ class _NewPurchasePageState extends ConsumerState<NewPurchasePage> {
       fieldErr = {};
     });
     try {
-      final po = await ref.read(distRepositoryProvider).create([for (final p in lines) (pid: p.i('pid'), ea: '${_n(p.i('pid'))}')], remarks.text.trim());
+      final r = await ref.read(distRepositoryProvider).create(items, remarks.text.trim());
       ref.invalidate(poListProvider);
       for (final c in qty.values) {
         c.clear();
       }
       remarks.clear();
-      m.showSnackBar(SnackBar(content: Text('Purchase Order ${po.s('po_no')} placed')));
+      quote = null;
+      final first = r.obj('po').s('po_no');
+      m.showSnackBar(SnackBar(content: Text(r.has('po2') ? 'Purchase Orders $first and ${r.obj('po2').s('po_no')} placed' : 'Purchase Order $first placed')));
       router.go('/home/dpo');
     } on ApiException catch (e) {
       if (mounted) {
@@ -592,17 +622,18 @@ class _NewPurchasePageState extends ConsumerState<NewPurchasePage> {
     if (m == null) return a.hasError ? ErrorView(message: ErrorView.messageOf(a.error!), onRetry: () => ref.invalidate(poMetaProvider)) : const LoadingView();
     final prods = m.list('products');
     final noPrice = prods.where((p) => !p.has('rate_incl')).map((p) => p.s('name')).toList();
-    num ea = 0, l = 0, amt = 0;
-    for (final p in prods) {
-      final n = _n(p.i('pid'));
-      ea += n;
-      l += n * p.n('litres');
-      amt += n * p.n('rate_incl');
-    }
+    final brands = m.obj('me').strings('brands');
+    final hp = brands.isEmpty || brands.contains('hp'), tata = brands.contains('tata');
+    final lines = {for (final l in quote?.list('lines') ?? const <J>[]) l.i('pid'): l};
+    final t = quote?.obj('totals');
     return ListView(key: const Key('new-purchase'), padding: const EdgeInsets.fromLTRB(14, 8, 14, 32), children: [
-      const Note('Your Purchase Order is sent to Rohan Energy for approval. Once approved, you upload the invoice, confirm the payment (UTR number) and upload the payment receipt. The units are added to your inventory when the whole flow is completed.'),
+      Note('Your Purchase Order is sent to Rohan Energy for approval.'
+          '${hp ? ' HP DEF: once approved, upload the invoice, confirm the payment (UTR number) and upload the payment receipt.' : ''}'
+          '${tata ? ' TATA Motors: once approved, upload the Proof of Delivery.' : ''}'
+          '${hp && tata ? ' Both on one form are placed as two Purchase Orders.' : ''}'
+          ' The units are added to your inventory when it is completed.'),
       if (noPrice.isNotEmpty) Note('The price of ${noPrice.join(', ')} has not been set yet, so it cannot be ordered. Please contact Rohan Energy.', color: kWarn),
-      SectionCard(title: 'Create Purchase Order · HP DEF', sub: 'The Purchase Order number is generated on save.', children: [
+      SectionCard(title: 'Create Purchase Order · ${poBrandNames(brands)}', sub: 'The Purchase Order number is generated on save. FOC (free of cost) comes on top of the quantity you order and is not billed.', children: [
         KV('Distributor', m.obj('me').s('label')),
         const KV('Order to', 'Rohan Energy'),
         const Divider(height: 24),
@@ -614,7 +645,8 @@ class _NewPurchasePageState extends ConsumerState<NewPurchasePage> {
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text(p.s('name'), style: const TextStyle(fontWeight: FontWeight.w600)),
                   Hint(p.has('rate_incl') ? '${rupees(p.n('rate_incl'))} per EA incl. GST' : 'Price not set'),
-                  if (_n(p.i('pid')) > 0) Hint('${fmtN(_n(p.i('pid')) * p.n('litres'))} L · ${rupees(_n(p.i('pid')) * p.n('rate_incl'))}'),
+                  if (lines[p.i('pid')] case final l?)
+                    Hint('${l.i('foc') > 0 ? '+ ${fmtN(l.i('foc'))} EA FOC = ${fmtN(l.n('ea'))} EA · ' : ''}${fmtN(l.n('litres'))} L · ${rupees(l.n('amount'))}', key: Key('np-line-${p.i('pid')}')),
                 ]),
               ),
               SizedBox(
@@ -625,20 +657,81 @@ class _NewPurchasePageState extends ConsumerState<NewPurchasePage> {
                   enabled: p.has('rate_incl') && !busy,
                   keyboardType: TextInputType.number,
                   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  onChanged: (_) => setState(() {}),
+                  onChanged: (_) => _changed(),
                   decoration: InputDecoration(labelText: 'Qty (EA)', isDense: true, border: const OutlineInputBorder(), errorText: fieldErr['ea_${p.i('pid')}'], errorMaxLines: 3),
                 ),
               ),
             ]),
           ),
         const Divider(),
-        Text('Total: ${fmtN(ea)} EA · ${fmtN(l)} L · ${rupees(amt)}', key: const Key('np-total'), style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(t == null ? 'Total: —' : 'Total: ${fmtN(t.n('ea'))} EA${t.n('foc') > 0 ? ' (incl. ${fmtN(t.n('foc'))} FOC)' : ''} · ${fmtN(t.n('litres'))} L · ${rupees(t.n('amount'))}',
+            key: const Key('np-total'), style: const TextStyle(fontWeight: FontWeight.w700)),
         const SizedBox(height: 10),
         TextField(controller: remarks, maxLength: 500, minLines: 1, maxLines: 3, decoration: const InputDecoration(labelText: 'Remarks (optional)', hintText: 'Delivery address, urgency, notes for Rohan Energy…', border: OutlineInputBorder())),
         ErrText(fieldErr['items'] ?? err),
         const SizedBox(height: 8),
-        BusyButton(key: const Key('np-place'), label: 'Place Purchase Order →', busy: busy, onPressed: () => _place(prods)),
+        BusyButton(key: const Key('np-place'), label: 'Place Purchase Order →', busy: busy, onPressed: _place),
       ]),
     ]);
+  }
+}
+
+class _DecideSheet extends StatefulWidget {
+  const _DecideSheet({required this.po, required this.approve});
+  final J po;
+  final bool approve;
+  @override
+  State<_DecideSheet> createState() => _DecideSheetState();
+}
+
+class _DecideSheetState extends State<_DecideSheet> {
+  final c = TextEditingController();
+  String? err;
+
+  @override
+  void dispose() {
+    c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = widget.po, ok = widget.approve;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('${ok ? 'Approve' : 'Reject'} Purchase Order ${p.s('po_no')}', style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 10),
+          Text('${p.s('dist')} · ${p.s('brand_name')}', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+          Hint('${fmtN(p.n('ea'))} EA · ${fmtN(p.n('litres'))} L · ${rupees(p.n('amount'))}'),
+          const SizedBox(height: 14),
+          TextField(
+            key: const Key('po-comment'),
+            controller: c,
+            autofocus: !ok,
+            maxLength: 500,
+            maxLines: ok ? 2 : 3,
+            decoration: InputDecoration(labelText: ok ? 'Comment (optional)' : 'Reason (required)', hintText: ok ? null : 'A comment for the Distributor…', errorText: err, errorMaxLines: 3, border: const OutlineInputBorder()),
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            key: const Key('po-decide-ok'),
+            style: FilledButton.styleFrom(backgroundColor: ok ? const Color(0xFF057A55) : kRed, minimumSize: const Size.fromHeight(46)),
+            onPressed: () {
+              final v = c.text.trim();
+              if (!ok && v.isEmpty) {
+                setState(() => err = 'Please enter a reason for rejecting this Purchase Order.');
+                return;
+              }
+              Navigator.pop(context, v);
+            },
+            child: Text(ok ? 'Approve' : 'Reject'),
+          ),
+          const SizedBox(height: 4),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        ]),
+      ),
+    );
   }
 }

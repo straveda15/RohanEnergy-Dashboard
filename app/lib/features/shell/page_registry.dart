@@ -54,11 +54,20 @@ List<AppPage> visiblePages(List<AppPage> serverPages, {bool? includePlanned}) {
   ];
 }
 
-/// The bottom bar and "More": the bar holds the first [maxTabs] BUILT pages in the server's order; "More" holds the rest of the built
-/// pages, then (dev builds) the planned ones. The app opens on the first built page.
-({List<AppPage> tabs, List<AppPage> more}) menuOf(List<AppPage> serverPages, {int maxTabs = 4, bool? includePlanned}) {
+/// The bottom bar and "More". Without a choice the bar holds the first [maxTabs] BUILT pages in the server's order. With [chosen] (the
+/// user's own pages, App settings) it holds those, in that order; a chosen page the user no longer has is replaced, in its place, by the
+/// first page of "More" (and comes back when the access does). "More" holds the rest of the built pages, then (dev builds) the planned ones.
+({List<AppPage> tabs, List<AppPage> more}) menuOf(List<AppPage> serverPages, {int maxTabs = 4, bool? includePlanned, List<String>? chosen}) {
   final all = visiblePages(serverPages, includePlanned: includePlanned);
   final built = all.where((p) => pageRegistry[p.id]!.built).toList();
   final planned = all.where((p) => !pageRegistry[p.id]!.built).toList();
-  return (tabs: built.take(maxTabs).toList(), more: [...built.skip(maxTabs), ...planned]);
+  if (chosen == null || chosen.isEmpty) return (tabs: built.take(maxTabs).toList(), more: [...built.skip(maxTabs), ...planned]);
+  final byId = {for (final p in built) p.id: p};
+  final ids = chosen.toSet().take(maxTabs).toList();
+  final spare = built.where((p) => !ids.contains(p.id)).toList();
+  final tabs = <AppPage>[
+    for (final id in ids)
+      if (byId[id] case final p?) p else if (spare.isNotEmpty) spare.removeAt(0),
+  ];
+  return (tabs: tabs, more: [...built.where((p) => !tabs.contains(p)), ...planned]);
 }

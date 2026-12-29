@@ -18,19 +18,36 @@ class DistRepository {
   /// Every Purchase Order the user may see ({pos: [...], pending}).
   Future<J> list() async => J(await api.get('orders.php', {'action': 'po_list'}));
 
-  Future<J> create(List<({int pid, String ea})> items, String remarks) async => J.of((await api.post('orders.php', {
+  /// The server's figures for a form that is being filled in: {lines: [{pid, item, brand, paid, foc, ea, litres, amount}], totals}. Nothing is saved.
+  Future<J> quote(List<({int pid, String ea})> items) async => J.of(await api.post('orders.php', {
+        'action': 'po_quote',
+        'items': [for (final i in items) {'pid': i.pid, 'ea': i.ea}],
+      }));
+
+  /// The whole answer: {po, po2?}. HP DEF and TATA Motors items of one form become two Purchase Orders.
+  Future<J> create(List<({int pid, String ea})> items, String remarks) async => J.of(await api.post('orders.php', {
         'action': 'po_create',
         'items': [for (final i in items) {'pid': i.pid, 'ea': i.ea}],
         'remarks': remarks,
-      }))['po']);
+      }));
 
-  /// The Super Admin's decision; [rates] = {pid: rate incl. GST per EA} as typed (only sent when approving).
-  Future<J> decide(int id, {required bool approve, String comment = '', Map<String, String> rates = const {}}) async =>
-      J.of((await api.post('orders.php', {'action': 'po_decide', 'id': id, 'approve': approve, 'comment': comment, 'rates': approve ? rates : <String, String>{}}))['po']);
+  /// The Super Admin's decision; [rates] = {pid: rate incl. GST per EA} and [focs] = {pid: FOC EA} as typed (only sent when approving).
+  /// Rohan changes a pending Purchase Order; with [preview] only the server's figures come back ({lines, totals}) and nothing is saved.
+  Future<J> edit(int id, List<({int pid, String ea, String foc, String rate, String gst})> items, {bool preview = false}) async => J.of(await api.post('orders.php', {
+        'action': 'po_edit',
+        'id': id,
+        if (preview) 'preview': 1,
+        'items': [for (final i in items) {'pid': i.pid, 'ea': i.ea, 'foc': i.foc, 'rate': i.rate, 'gst': i.gst}],
+      }));
+
+  Future<J> decide(int id, {required bool approve, String comment = ''}) async =>
+      J.of((await api.post('orders.php', {
+        'action': 'po_decide', 'id': id, 'approve': approve, 'comment': comment,
+      }))['po']);
 
   Future<J> pay(int id, String utr) async => J.of((await api.post('orders.php', {'action': 'po_pay', 'id': id, 'utr': utr}))['po']);
 
-  /// [kind]: invoice | payment.
+  /// [kind]: invoice | pod (TATA Motors Proof of Delivery) | payment.
   Future<J> upload(int id, String kind, String name, List<int> bytes, {void Function(int, int)? onProgress}) async =>
       J.of((await api.upload('orders.php', {'action': 'po_upload', 'id': '$id', 'kind': kind}, name, bytes, onProgress: onProgress))['po']);
 
@@ -40,7 +57,8 @@ class DistRepository {
 
   // ── the Super Admin's Distributors ──
   Future<List<J>> distributors() async => J(await api.get('orders.php', {'action': 'po_dist_list'})).list('distributors');
-  Future<J> geo() async => J.of((await api.get('orders.php', {'action': 'po_geo'}))['geo']);
+  /// The areas a Distributor can be given: {zones: [{zone, regions: [{ro, name}]}], sas: {region: {sales area: SAP numbers}}}.
+  Future<J> areas() async => J(await api.get('orders.php', {'action': 'po_geo'}));
   Future<List<J>> saveDistributor(Map<String, Object?> body) async => J(await api.post('orders.php', {'action': 'po_dist_save', ...body})).list('distributors');
 
   /// Without [confirm] nothing is deleted: the answer lists what would go with the Distributor.
@@ -58,11 +76,30 @@ final poInventoryProvider = FutureProvider.autoDispose<J>((ref) => ref.watch(dis
 final distributorsProvider = FutureProvider.autoDispose<List<J>>((ref) => ref.watch(distRepositoryProvider).distributors());
 final poProfileProvider = FutureProvider.autoDispose<J>((ref) => ref.watch(distRepositoryProvider).profile());
 
-/// "HP DEF - 1X20L × 10, HP DEF - 1X5L × 4" (the web's itemsText).
-String poItemsText(J p) => p.list('items').map((i) => '${i.s('item')} × ${i.s('ea')}').join(', ');
+/// "HP DEF - 1X20L × 106 (incl. 6 FOC), HP DEF - 1X5L × 4" (the web's itemsText).
+String poItemsText(J p) => p.list('items').map((i) => '${i.s('item')} × ${i.s('ea')}${i.i('foc') > 0 ? ' (incl. ${i.s('foc')} FOC)' : ''}').join(', ');
+
+/// A TATA Motors Purchase Order: after approval only the Proof of Delivery, which completes it.
+bool poIsTata(J p) => p.s('brand') == 'tata';
+
+/// The one thing this user can do with a Purchase Order now (distributor.js stepOf): decide | invoice | pay | receipt | delivery | null.
+String? poStep(J p, {required bool admin}) => switch (p.s('status')) {
+      'pending' => admin ? 'decide' : null,
+      'approved' => poIsTata(p) ? 'delivery' : 'invoice',
+      'pod' => admin ? null : 'pay',
+      'paid' => 'receipt',
+      _ => null,
+    };
+
+/// The document of a file kind ('pod' | 'payment') of this Purchase Order.
+String poDocName(J p, String kind) => kind == 'payment' ? 'payment receipt' : (poIsTata(p) ? 'Proof of Delivery' : 'invoice');
+
+/// "HP DEF + TATA Motors"
+String poBrandNames(List<String> brands) => (brands.isEmpty ? const ['hp'] : brands).map((b) => b == 'tata' ? 'TATA Motors' : 'HP DEF').join(' + ');
 
 /// The web's PO_LBL (the Distributor's wording) and PO_ADM (Rohan Energy's).
-String poStatusLabel(String status, {required bool admin}) {
+String poStatusLabel(String status, {required bool admin, bool tata = false}) {
+  if (tata && status == 'approved') return admin ? 'Approved: waiting for POD' : 'Approved: upload POD';
   const dist = {'pending': 'Pending approval', 'approved': 'Approved: upload invoice', 'pod': 'Invoice uploaded: confirm payment', 'paid': 'Paid: upload receipt', 'completed': 'Completed', 'rejected': 'Rejected'};
   const adm = {'pending': 'Pending approval', 'approved': 'Approved: waiting for invoice', 'pod': 'Invoice uploaded: waiting for payment', 'paid': 'Paid: waiting for receipt', 'completed': 'Completed', 'rejected': 'Rejected'};
   return (admin ? adm : dist)[status] ?? status;

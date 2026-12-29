@@ -92,6 +92,24 @@ void main() {
     expect(store.tokens, isNotNull, reason: 'being offline does not sign the user out');
   });
 
+  test('a dropped connection: a read is sent again, something that changes data is not', () async {
+    var drops = 1;
+    portal.handler = (r) {
+      if (drops > 0) {
+        drops--;
+        throw StateError('connection closed'); // dio reports it as a failed connection
+      }
+      return (200, {'ok': true});
+    };
+    expect((await api.get('orders.php', {'action': 'meta'}))['ok'], true);
+    expect(portal.requests, hasLength(2));
+
+    drops = 1;
+    portal.requests.clear();
+    await expectLater(api.post('orders.php', {'action': 'save'}), throwsA(isA<ApiException>().having((e) => e.kind, 'kind', ApiErrorKind.network)));
+    expect(portal.requests, hasLength(1));
+  });
+
   test('api.php success without ok is a success', () async {
     portal.handler = (r) => (200, {'zones': {}});
     expect(await api.get('api.php', {'action': 'ref_lists'}), {'zones': {}});

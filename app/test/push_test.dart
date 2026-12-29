@@ -14,6 +14,8 @@ import 'package:portal/router.dart';
 import 'support/fake_portal.dart';
 
 class FakePush implements PushService {
+  @override
+  Future<bool> allowed() async => true;
   FakePush({this.available = true});
   final bool available;
   int asked = 0;

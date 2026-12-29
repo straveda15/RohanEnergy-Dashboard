@@ -31,7 +31,12 @@ const APP_DEFAULT_PASSWORDS = ['Rohan@123', 'Admin#12345', 'Legacy#12345', 'Roha
 /** The token row of this request (token mode), or null (web / no token). */
 $GLOBALS['APP_TOKEN'] = null;
 
-function appNow(): string { return date('Y-m-d H:i:s'); }
+// The app's times are always written and read as India time. Without this they follow PHP's default zone, which is not the same in every script
+// (mis-core.php, used by api.php and mis.php, switches to India): on a server set to UTC or US time a new token then looked already expired.
+const APP_TZ = 'Asia/Kolkata';
+function appDate(int $ts): string { return (new DateTime('@' . $ts))->setTimezone(new DateTimeZone(APP_TZ))->format('Y-m-d H:i:s'); }
+function appTime(string $stored): int { return (new DateTime($stored, new DateTimeZone(APP_TZ)))->getTimestamp(); }
+function appNow(): string { return appDate(time()); }
 function appHash(string $token): string { return hash('sha256', $token); }
 function appNewToken(): string { return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '='); }
 
@@ -272,14 +277,14 @@ function appTokenBoot(): void {
     }
     if (!$t)                                         appFail(401, 'Your session is not valid. Please sign in again.', 'token_invalid');
     if ($t['revoked_at'] !== null)                   appFail(401, 'You have been signed out. Please sign in again.', 'token_revoked');
-    if (strtotime((string)$t['access_expires']) <= time()) appFail(401, 'Your session has expired.', 'token_expired');
+    if (appTime((string)$t['access_expires']) <= time()) appFail(401, 'Your session has expired.', 'token_expired');
 
     $acc = appAccount((string)$t['user_key'], (bool)$t['is_outlet']);
     if (!$acc) { appRevokeFamily($pdo, (string)$t['family'], 'account_gone'); appFail(401, 'This account no longer exists.', 'token_revoked'); }
     [$sess, $fp] = $acc;
     if (!hash_equals((string)$t['pass_fp'], $fp)) { appRevokeFamily($pdo, (string)$t['family'], 'password_changed'); appFail(401, 'Your password was changed. Please sign in again.', 'token_revoked'); }
 
-    if ($t['last_used_at'] === null || strtotime((string)$t['last_used_at']) < time() - 300) {   // at most one write every 5 minutes
+    if ($t['last_used_at'] === null || appTime((string)$t['last_used_at']) < time() - 300) {   // at most one write every 5 minutes
         $pdo->prepare("UPDATE `" . APP_T_TOKENS . "` SET last_used_at = ? WHERE id = ?")->execute([appNow(), $t['id']]);
     }
     $GLOBALS['APP_TOKEN'] = $t;

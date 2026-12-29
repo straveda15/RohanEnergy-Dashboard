@@ -134,6 +134,9 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('more-sign-out')));
     await t.pumpAndSettle();
+    expect(find.text('Are you sure you want to sign out?'), findsOneWidget);
+    await t.tap(find.byKey(const Key('confirm-sign-out')));
+    await t.pumpAndSettle();
     expect(find.text('Sign in'), findsOneWidget);
     expect(store.tokens, isNull);
     expect(portal.count('token_revoke'), 1);

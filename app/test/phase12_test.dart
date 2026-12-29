@@ -64,20 +64,25 @@ void main() {
     expect(find.byKey(const Key('po-2')), findsNothing);
   });
 
-  testWidgets('a pending Purchase Order: the Super Admin approves with the rate typed; rejecting needs a reason first', (t) async {
+  testWidgets('a pending Purchase Order: the Super Admin approves from the bottom bar; rejecting needs a reason first', (t) async {
     await pump(t, const PoDetailPage(id: 1, admin: true));
     expect(find.byKey(const Key('po-approve')), findsOneWidget);
     await t.tap(find.byKey(const Key('po-reject')));
     await t.pumpAndSettle();
-    expect(find.text('Write the reason for rejecting.'), findsOneWidget);
+    await t.tap(find.byKey(const Key('po-decide-ok')));
+    await t.pumpAndSettle();
+    expect(find.text('Please enter a reason for rejecting this Purchase Order.'), findsOneWidget);
     expect(portal.count('po_decide'), 0);
-    await t.enterText(find.byKey(const Key('po-rate-0')), '1600');
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
     await t.tap(find.byKey(const Key('po-approve')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('po-decide-ok')));
     await t.pumpAndSettle();
     final d = portal.requests.lastWhere((r) => r.action == 'po_decide').body;
     expect(d['id'], 1);
     expect(d['approve'], true);
-    expect(d['rates'], {'0': '1600'});
+    expect(d.containsKey('rates'), isFalse); // the figures are changed with Edit order, not while approving
   });
 
   testWidgets('a Distributor sees the rate the server gave and no approve / reject', (t) async {
