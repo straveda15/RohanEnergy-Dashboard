@@ -108,7 +108,7 @@ class _DashFilterBarState extends ConsumerState<DashFilterBar> {
             onSelected: (_) => _pick(k, name, f.list(opt)),
           ),
     ];
-    return FilterPanel(children: [
+    return FilterPanel(active: chips.whereType<FilterChip>().where((c) => c.selected).length, children: [
       Row(children: [
         Expanded(
           child: TextField(

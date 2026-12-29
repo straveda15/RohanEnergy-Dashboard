@@ -117,6 +117,8 @@ void main() {
       await t.ensureVisible(find.byKey(const Key('more-sign-out')));
       await t.pump(const Duration(milliseconds: 500));
       await t.tap(find.byKey(const Key('more-sign-out')));
+      await pumpUntil(t, find.byKey(const Key('confirm-sign-out')));
+      await t.tap(find.byKey(const Key('confirm-sign-out')));
       await pumpUntil(t, loginButton, gone: find.byKey(const Key('tab-more')));
       expect(await SecureTokenStore().read(), isNull, reason: 'signing out forgets the tokens');
       await close(t);
@@ -169,6 +171,8 @@ void main() {
     await pumpUntil(t, find.byKey(const Key('account-sign-out')), gone: find.byKey(const Key('pw-submit')));
     expect(container.read(sessionProvider).value, isA<AuthSignedIn>(), reason: 'this device stays signed in after its own password change');
     await t.tap(find.byKey(const Key('account-sign-out')));
+    await pumpUntil(t, find.byKey(const Key('confirm-sign-out')));
+    await t.tap(find.byKey(const Key('confirm-sign-out')));
     await pumpUntil(t, loginButton, gone: find.byKey(const Key('account-sign-out')));
     await close(t);
   });

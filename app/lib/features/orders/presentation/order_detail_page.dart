@@ -4,12 +4,14 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/util/format.dart';
 import '../../../core/util/json.dart';
 import '../../admin/correct_order_screen.dart';
 import '../../../core/widgets/common.dart';
 import '../application/new_order_controller.dart';
 import '../application/order_list_controller.dart';
+import '../data/order_detail_provider.dart';
 import '../data/order_models.dart';
 import '../data/orders_repository.dart';
 import '../../files/documents_section.dart';
@@ -18,7 +20,7 @@ import '../../shell/live_updates.dart';
 import 'order_labels.dart';
 import 'returns_page.dart';
 
-final orderDetailProvider = FutureProvider.autoDispose.family<Order, int>((ref, id) => ref.watch(ordersRepositoryProvider).get(id, figures: true));
+export '../data/order_detail_provider.dart';
 
 /// One order: details, lines, history and the actions this user may take (the server's "can" flags only).
 class OrderDetailPage extends ConsumerStatefulWidget {
@@ -41,6 +43,8 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
     final router = GoRouter.maybeOf(context);
     try {
       final r = await f();
+      final changed = r is Order ? r : (r is SaveResult ? r.order : null);
+      if (changed != null && mounted) ref.read(orderDetailProvider(widget.id).notifier).show(changed);
       m.showSnackBar(SnackBar(content: Text(r is SaveResult ? submittedText(r.order, r.order2) : done)));
       if (leave && router != null && router.canPop()) router.pop();
     } on ApiException catch (e) {
@@ -54,39 +58,69 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
     }
   }
 
-  /// A dialog with one text box: the comment / reason / UTR. Returns null when cancelled.
-  Future<String?> _ask({required String title, required String label, required String button, String? hint, bool required = false, String? Function(String)? check, Key? key}) {
+  /// A sheet with one text box: the comment / reason / UTR, under a short summary of the order. Returns null when cancelled.
+  Future<String?> _ask({required String title, required String label, required String button, String? hint, bool required = false, String? Function(String)? check, Key? key, Color? color, Order? summary}) {
     final c = TextEditingController();
     String? err;
-    return showDialog<String>(
+    return showModalBottomSheet<String>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, set) => AlertDialog(
-          title: Text(title),
-          content: TextField(
-            key: const Key('ask-field'),
-            controller: c,
-            autofocus: true,
-            maxLength: 500,
-            maxLines: required ? 3 : 2,
-            decoration: InputDecoration(labelText: label, hintText: hint, errorText: err, errorMaxLines: 3, border: const OutlineInputBorder()),
+        builder: (ctx, set) => Padding(
+          padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + MediaQuery.viewInsetsOf(ctx).bottom),
+          child: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
+              if (summary != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: AppColors.subtle, borderRadius: BorderRadius.circular(10), border: Border.all(color: AppColors.border)),
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(summary.outlet ?? '', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5)),
+                        Text('SAP ${summary.sapCode ?? ''} · ${summary.ro ?? ''}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                        Text('Placed by ${summary.createdByName ?? summary.createdBy}', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                      ]),
+                    ),
+                    const SizedBox(width: 10),
+                    Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Text('${fmtN(summary.totalVol)} L', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                      Text('${fmtN(summary.totalEa)} EA', style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                    ]),
+                  ]),
+                ),
+              ],
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('ask-field'),
+                controller: c,
+                autofocus: required,
+                maxLength: 500,
+                maxLines: required ? 3 : 2,
+                decoration: InputDecoration(labelText: label, hintText: hint, errorText: err, errorMaxLines: 3, border: const OutlineInputBorder()),
+              ),
+              const SizedBox(height: 8),
+              FilledButton(
+                key: key ?? const Key('ask-ok'),
+                style: FilledButton.styleFrom(backgroundColor: color, minimumSize: const Size.fromHeight(46)),
+                onPressed: () {
+                  final v = c.text.trim();
+                  final e = check?.call(v);
+                  if (e != null) {
+                    set(() => err = e);
+                    return;
+                  }
+                  Navigator.pop(ctx, v);
+                },
+                child: Text(button),
+              ),
+              const SizedBox(height: 4),
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ]),
           ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-            FilledButton(
-              key: key ?? const Key('ask-ok'),
-              onPressed: () {
-                final v = c.text.trim();
-                final e = check?.call(v);
-                if (e != null) {
-                  set(() => err = e);
-                  return;
-                }
-                Navigator.pop(ctx, v);
-              },
-              child: Text(button),
-            ),
-          ],
         ),
       ),
     );
@@ -102,11 +136,15 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
       ) ==
       true;
 
-  List<Widget> _actions(Order o) {
-    final c = o.can;
-    final out = <Widget>[];
-    if (c.decide) {
-      out.add(Row(children: [
+  /// Approve / Reject, always in reach at the bottom of the screen.
+  Widget _decideBar(Order o) => Material(
+        color: Colors.white,
+        shape: const Border(top: BorderSide(color: AppColors.border)),
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            child: Row(children: [
         Expanded(
           child: OutlinedButton.icon(
             key: const Key('act-reject'),
@@ -116,6 +154,8 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                 : () async {
                     final why = await _ask(
                         title: 'Reject order ${o.ref}',
+                        summary: o,
+                        color: AppColors.red,
                         label: 'Reason (required)',
                         button: 'Reject',
                         required: true,
@@ -135,16 +175,22 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
             onPressed: _busy
                 ? null
                 : () async {
-                    final note = await _ask(title: 'Approve order ${o.ref}', label: 'Comment (optional)', button: 'Approve', key: const Key('approve-ok'));
+                    final note = await _ask(title: 'Approve order ${o.ref}', summary: o, color: const Color(0xFF057A55), label: 'Comment (optional)', button: 'Approve', key: const Key('approve-ok'));
                     if (note != null) await _run(() => _repo.decide(o.id, approve: true, seenUpdatedAt: o.updatedAt, comment: note), 'Order ${o.ref} approved');
                   },
             icon: const Icon(Icons.check),
             label: const Text('Approve'),
           ),
         ),
-      ]));
-    }
-    if (c.payConfirm || c.payReject || c.payProceed) {
+      ]),
+          ),
+        ),
+      );
+
+  List<Widget> _actions(Order o) {
+    final c = o.can;
+    final out = <Widget>[];
+    if (nextStep(o) == 'confirm') {
       final short = o.pay?.status == 'short';
       final p = o.pay;
       out.add(Padding(
@@ -153,7 +199,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
             ? 'Paid ${rupees(p?.amount)} of ${rupees(p?.total)}, remaining ${rupees(_remaining(p))}. Proceed ahead with a reason, or enter the remaining amount once it is paid.'
             : '${o.pay?.status == 'rejected' ? 'The payment was rejected — confirm it once it has been made. ' : ''}'
                 'Confirm that the payment has been received: you enter the amount paid and the UTR id or transaction id. If it was not received, reject it with the reason. '
-                '${o.tataFlow ? 'The payment receipt comes after this step.' : 'The Proof of Delivery comes after this step.'}'),
+                '${o.receipt == null ? 'The payment receipt comes after this step.' : 'The Proof of Delivery comes after this step.'}'),
       ));
       out.add(Row(children: [
         if (c.payReject)
@@ -356,7 +402,11 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
     });
     final o = a.value;
     return Scaffold(
-      appBar: AppBar(title: Text(o?.ref ?? 'Order')),
+      appBar: AppBar(
+        title: Text(o?.ref ?? 'Order'),
+        bottom: _busy ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null,
+      ),
+      bottomNavigationBar: o != null && o.can.decide ? _decideBar(o) : null,
       body: o == null
           ? (a.hasError ? ErrorView(message: ErrorView.messageOf(a.error!), onRetry: () => ref.invalidate(orderDetailProvider(widget.id))) : const LoadingView())
           : RefreshIndicator(
@@ -377,6 +427,7 @@ class _OrderDetailPageState extends ConsumerState<OrderDetailPage> {
                 if (o.taxInv && o.status == 'approved' && o.deliveryStage == 'delivered')
                   _Note(color: const Color(0xFFE1EFFE), child: Text('🔒 This order is completed (delivery confirmed), so its Tax Invoice is final and can no longer be edited${o.invoiceMode == 'manual' ? ' or replaced' : ''}.')),
                 ..._actions(o),
+                UploadStep(order: o, meta: meta, onChanged: () => ref.invalidate(orderDetailProvider(widget.id))),
                 const SizedBox(height: 12),
                 _Card(title: 'Outlet', children: [
                   _kv('Outlet', o.outlet),

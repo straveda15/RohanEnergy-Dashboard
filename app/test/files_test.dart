@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:portal/core/network/api_client.dart';
 import 'package:portal/core/providers.dart';
 import 'package:portal/core/storage/token_store.dart';
+import 'package:portal/features/files/doc_check.dart';
 import 'package:portal/features/files/file_source.dart';
 import 'package:portal/features/files/files_section.dart';
 import 'package:portal/features/files/upload_prep.dart';
@@ -80,6 +81,7 @@ void main() {
             hasReceipt = true;
             return (200, {'ok': true, 'order': order()});
           }(),
+        'upload_pod' => (200, {'ok': true, 'order': order()}),
         'return_list' => (200, {
             'ok': true, 'can_decide': true,
             'returns': [{'id': 3, 'order_id': 7, 'status': 'pending', 'reason': 'Damaged', 'credit_note': 'CN-1', 'requested_by_name': 'FX', 'ref': 'RE-ORD-000007', 'can_decide': true}],
@@ -98,11 +100,19 @@ void main() {
     opened = null;
   });
 
+  // what the stamp and signature check answers, and what it was asked about
+  var docCheck = const DocCheck(stamp: true, signature: true);
+  final checked = <String>[];
+
   List<Override> overrides({HttpClientAdapter? adapter}) => [
         tokenStoreProvider.overrideWithValue(store),
         apiClientProvider.overrideWithValue(ApiClient(baseUrl: 'http://test/', store: store, adapter: adapter ?? dropper)),
         fileSourceProvider.overrideWithValue(source),
         openFileProvider.overrideWithValue((name, bytes) async => opened = bytes),
+        docCheckProvider.overrideWithValue((kind, f) async {
+          checked.add(kind);
+          return docCheck;
+        }),
       ];
 
   Future<void> pump(WidgetTester t, Widget w, {HttpClientAdapter? adapter}) async {
@@ -114,7 +124,7 @@ void main() {
   }
 
   Future<void> chooseFile(WidgetTester t, {String src = 'src-file'}) async {
-    await t.tap(find.byKey(const Key('file-upload-payment')));
+    await t.tap(find.byKey(const Key('step-upload-payment')));
     await t.pumpAndSettle();
     await t.tap(find.byKey(Key(src)));
     await t.pumpAndSettle();
@@ -124,7 +134,7 @@ void main() {
     source.next = PickedFile('receipt.pdf', pdf);
     await pump(t, const OrderDetailPage(id: 7));
     expect(find.byKey(const Key('file-upload-pod')), findsNothing);
-    expect(find.text('Upload the payment receipt first — the Proof of Delivery comes after it.'), findsOneWidget);
+    expect(find.text('Confirm the payment first (UTR / transaction id) — the Proof of Delivery comes after it.'), findsOneWidget);
     await chooseFile(t);
     await t.tap(find.byKey(const Key('upload-ok')));
     await t.pumpAndSettle();
@@ -133,6 +143,120 @@ void main() {
     expect(up.body['file_size'], pdf.length);
     expect(up.body['id'], '7');
     expect(find.text('receipt.pdf uploaded'), findsOneWidget);
+  });
+
+  // an order as the server sends it back after an action: with its history
+  Map<String, Object?> full({bool tata = false, Map<String, Object?>? pay, Map<String, Object?>? pod, required Map<String, Object?> flags}) => {
+        ...order(), 'tata_flow': tata, 'pay': pay, 'pod': pod, 'has_pod': pod != null, 'can': flags,
+        'events': [{'action': 'created', 'from_status': null, 'to_status': 'draft', 'username': 'fx', 'user_label': 'FX', 'org': 'rohan', 'comment': null, 'created_at': '2026-12-02 09:00:00'}],
+      };
+
+  testWidgets('HP DEF: only "Confirm payment" first; the receipt step shows at once after it, even when the reload fails', (t) async {
+    var confirmed = false;
+    portal.handler = (r) {
+      if (r.action == 'confirm_payment') {
+        confirmed = true;
+        return (200, {'ok': true, 'order': full(pay: {'status': 'confirmed'}, flags: {'upload_receipt': true})});
+      }
+      if (r.action == 'get') {
+        return confirmed ? (500, {'ok': false, 'error': 'down'}) : (200, {'ok': true, 'order': full(flags: {'upload_receipt': true, 'pay_confirm': true, 'pay_reject': true})});
+      }
+      return server(r);
+    };
+    await pump(t, const OrderDetailPage(id: 7));
+    expect(find.byKey(const Key('act-pay-confirm')), findsOneWidget);
+    expect(find.byKey(const Key('step-payment')), findsNothing);
+    expect(find.byKey(const Key('file-upload-payment')), findsNothing);
+    expect(find.textContaining('Confirm the payment first (above)'), findsOneWidget);
+    await t.tap(find.byKey(const Key('act-pay-confirm')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byKey(const Key('ask-field')), 'UTR123456');
+    await t.tap(find.byKey(const Key('ask-ok')));
+    await t.pumpAndSettle();
+    expect(portal.count('confirm_payment'), 1);
+    expect(find.byKey(const Key('act-pay-confirm')), findsNothing);
+    expect(find.byKey(const Key('step-payment')), findsOneWidget);
+    expect(find.byKey(const Key('step-pod')), findsNothing);
+  });
+
+  testWidgets('Tata: the Proof of Delivery first, then "Confirm payment", and no receipt step before that', (t) async {
+    var flags = <String, Object?>{'upload_pod': true};
+    Map<String, Object?>? pod;
+    portal.handler = (r) {
+      if (r.action == 'upload_pod') {
+        pod = {'name': 'delivery.pdf', 'size': pdf.length, 'mime': 'application/pdf'};
+        flags = {'upload_pod': true, 'pay_confirm': true, 'pay_reject': true};
+      }
+      if (r.action == 'get' || r.action == 'upload_pod') return (200, {'ok': true, 'order': full(tata: true, pod: pod, flags: flags)});
+      return server(r);
+    };
+    source.next = PickedFile('delivery.pdf', pdf);
+    await pump(t, const OrderDetailPage(id: 7));
+    expect(find.byKey(const Key('step-pod')), findsOneWidget);
+    expect(find.byKey(const Key('act-pay-confirm')), findsNothing);
+    expect(find.byKey(const Key('step-payment')), findsNothing);
+    await t.tap(find.byKey(const Key('step-upload-pod')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('src-file')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('upload-ok')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('step-pod')), findsNothing);
+    expect(find.byKey(const Key('act-pay-confirm')), findsOneWidget);
+    expect(find.byKey(const Key('step-payment')), findsNothing);
+    expect(find.byKey(const Key('file-upload-pod')), findsOneWidget, reason: 'a wrong Proof of Delivery can still be replaced');
+  });
+
+  testWidgets('no stamp on the Proof of Delivery: warned, can retake, can upload anyway', (t) async {
+    docCheck = const DocCheck(signature: true);
+    checked.clear();
+    can = {'upload_receipt': false, 'upload_pod': true, 'upload_invoice': false};
+    source.next = PickedFile('delivery.pdf', pdf);
+    await pump(t, const OrderDetailPage(id: 7));
+    await t.tap(find.byKey(const Key('step-upload-pod')));
+    await t.pumpAndSettle();
+    await t.tap(find.byKey(const Key('src-file')));
+    await t.pumpAndSettle();
+    expect(checked, ['pod']);
+    expect(find.text('No stamp found'), findsOneWidget);
+    expect(find.text('Signature found'), findsOneWidget);
+    await t.tap(find.byKey(const Key('upload-retake')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('src-camera')), findsOneWidget);
+    await t.tap(find.byKey(const Key('src-file')));
+    await t.pumpAndSettle();
+    expect(portal.count('upload_pod'), 0);
+    await t.tap(find.text('Upload anyway'));
+    await t.pumpAndSettle();
+    expect(portal.count('upload_pod'), 1);
+  });
+
+  testWidgets('"Take photo" at the top of the order opens the camera straight away; a receipt is not checked', (t) async {
+    checked.clear();
+    source.next = PickedFile('receipt.pdf', pdf);
+    await pump(t, const OrderDetailPage(id: 7));
+    await t.tap(find.byKey(const Key('step-camera-payment')));
+    await t.pumpAndSettle();
+    expect(find.byKey(const Key('src-file')), findsNothing);
+    expect(checked, isEmpty);
+    expect(find.byKey(const Key('doc-check')), findsNothing);
+    await t.tap(find.byKey(const Key('upload-ok')));
+    await t.pumpAndSettle();
+    expect(portal.count('upload_receipt'), 1);
+  });
+
+  testWidgets('the check could not be made: said so, the Proof of Delivery can still be uploaded', (t) async {
+    docCheck = const DocCheck.notChecked('the free limit of the checking service is used up for now');
+    can = {'upload_receipt': false, 'upload_pod': true, 'upload_invoice': false};
+    source.next = PickedFile('delivery.pdf', pdf);
+    await pump(t, const OrderDetailPage(id: 7));
+    await t.tap(find.byKey(const Key('step-camera-pod')));
+    await t.pumpAndSettle();
+    expect(find.text('Couldn\'t identify the stamp and signature. Please check them manually.'), findsOneWidget);
+    expect(find.textContaining('free limit'), findsNothing);
+    await t.tap(find.byKey(const Key('upload-ok')));
+    await t.pumpAndSettle();
+    expect(portal.count('upload_pod'), 1);
   });
 
   testWidgets('camera not allowed: the app says so, nothing is sent', (t) async {

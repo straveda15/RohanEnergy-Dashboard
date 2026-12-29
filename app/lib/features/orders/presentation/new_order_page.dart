@@ -11,6 +11,7 @@ import '../application/new_order_controller.dart';
 import '../application/order_list_controller.dart';
 import '../data/order_models.dart';
 import '../data/orders_repository.dart';
+import 'sap_pick_list.dart';
 import 'sap_search_sheet.dart';
 
 /// New Order (and editing one of your drafts). The figures on this page (FOC, EA, litres, rate, amount, totals, minimums) are the server's:
@@ -25,12 +26,14 @@ class NewOrderPage extends ConsumerStatefulWidget {
 class _NewOrderPageState extends ConsumerState<NewOrderPage> {
   final _sap = TextEditingController();
   final _remarks = TextEditingController();
+  final _scroll = ScrollController();
   final _qty = <int, TextEditingController>{};
 
   @override
   void dispose() {
     _sap.dispose();
     _remarks.dispose();
+    _scroll.dispose();
     for (final c in _qty.values) {
       c.dispose();
     }
@@ -174,6 +177,7 @@ class _NewOrderPageState extends ConsumerState<NewOrderPage> {
 
     return ListView(
       key: const Key('new-order-list'),
+      controller: _scroll,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
         _DraftsSection(username: user, editingId: s.orderId),
@@ -386,6 +390,16 @@ class _NewOrderPageState extends ConsumerState<NewOrderPage> {
             ],
           ],
         ),
+        // the web's list below the form; an outlet's own login has only its own SAP number
+        if (!(q?.sapFixed ?? false) && me.sapCode.isEmpty)
+          SapPickList(
+            selected: s.sapCode,
+            onPick: (code) {
+              FocusScope.of(context).unfocus();
+              _c.setSap(code);
+              if (code.isNotEmpty) _scroll.animateTo(0, duration: const Duration(milliseconds: 350), curve: Curves.easeOut);
+            },
+          ),
       ],
     );
   }

@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show HttpClient;
 
 import 'package:dio/dio.dart';
+import 'package:dio/io.dart';
 
 import '../storage/token_store.dart';
 import 'api_exception.dart';
@@ -22,7 +24,9 @@ class ApiClient {
           responseType: ResponseType.plain, // decoded here: some error pages are not JSON
           validateStatus: (_) => true, // every status is handled below
         )) {
-    if (adapter != null) _dio.httpClientAdapter = adapter;
+    // The server closes a connection that has been idle for a few seconds. Kept longer (Dart's default is 15 s), the next page could
+    // be sent down a dead one and fail with "cannot reach the server" though the phone is online.
+    _dio.httpClientAdapter = adapter ?? IOHttpClientAdapter(createHttpClient: () => HttpClient()..idleTimeout = const Duration(seconds: 3));
   }
 
   final Dio _dio;
@@ -69,7 +73,7 @@ class ApiClient {
   /// Downloads a file (orders.php file_download): the bytes, the file name the server gave and its type. Errors come as the usual JSON.
   /// With [body] it is a POST of that JSON (a file made from what is on the screen, e.g. the FOC page's sheet format).
   Future<Download> download(String script, Map<String, Object?> query, {Map<String, Object?>? body}) async {
-    final res = await _withToken((t) => _send(() => _dio.request<dynamic>(
+    final res = await _withToken((t) => _send(safe: body == null, () => _dio.request<dynamic>(
           script,
           queryParameters: query,
           data: body == null ? null : jsonEncode({...body, 'csrf': t.csrf}),
@@ -155,18 +159,22 @@ class ApiClient {
 
   Future<Response<dynamic>> _request(String method, String script,
           {Map<String, Object?> query = const {}, Map<String, Object?>? body, Map<String, String> headers = const {}}) =>
-      _send(() => _dio.request<dynamic>(
+      _send(safe: method == 'GET', () => _dio.request<dynamic>(
             script,
             queryParameters: query.isEmpty ? null : query,
             data: body == null ? null : jsonEncode(body),
             options: Options(method: method, headers: {...headers, if (body != null) 'Content-Type': 'application/json'}),
           ));
 
-  /// Turns a dropped connection or a timeout into the app's messages.
-  Future<Response<dynamic>> _send(Future<Response<dynamic>> Function() f) async {
+  /// Turns a dropped connection or a timeout into the app's messages. [safe] (a read): tried once more before giving up.
+  Future<Response<dynamic>> _send(Future<Response<dynamic>> Function() f, {bool safe = false}) async {
     try {
       return await f();
     } on DioException catch (e) {
+      if (safe && (e.type == DioExceptionType.connectionError || e.type == DioExceptionType.unknown)) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        return _send(f);
+      }
       switch (e.type) {
         case DioExceptionType.connectionTimeout:
         case DioExceptionType.sendTimeout:

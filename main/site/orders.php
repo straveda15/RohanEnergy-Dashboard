@@ -36,9 +36,10 @@ const ORD_T_FILE  = 'portal_order_files';  // proof-of-delivery documents (the f
 const ORD_POD_DIR = __DIR__ . '/pod-files';
 const ORD_POD_MAX = 10 * 1024 * 1024;
 const ORD_POD_EXT = ['pdf' => 'application/pdf', 'xls' => 'application/vnd.ms-excel', 'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-                     'doc' => 'application/msword', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'csv' => 'text/csv'];
+                     'doc' => 'application/msword', 'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'csv' => 'text/csv',
+                     'jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png'];   // a photo of the signed delivery proof
 // payment receipts (uploaded by Rohan or HPCL before the Proof of Delivery) accept the same documents plus pictures
-const ORD_REC_EXT = ORD_POD_EXT + ['jpg' => 'image/jpeg', 'jpeg' => 'image/jpeg', 'png' => 'image/png'];
+const ORD_REC_EXT = ORD_POD_EXT;
 const ORD_RECEIPT_REQUIRED = true;   // the Proof of Delivery can only be uploaded once the payment receipt is in
 const ORD_T_SET   = 'portal_settings';  // key/value settings (minimum order quantity, prices, stock, permissions)
 const ORD_T_REFS  = 'portal_order_refs';   // mobile app: client_ref of an order form -> the order it made (see ordRefClaim). A const must sit above the router (consts are not hoisted).
@@ -1445,7 +1446,7 @@ if ($method === 'POST' && !$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'
 if ($method === 'POST') ordRequireCsrf($body);
 
 // A Distributor mostly reads (the only things it does on an order of its area: upload the Proof of Delivery, confirm / reject / proceed with the payment, upload the payment receipt): its Pending Approvals / All Orders / Returns / RO Report / SAP Numbers / FOC pages (the Purchase Order requests are answered above, before this point).
-if (!empty($me['dist']) && !in_array($action, ['meta', 'sap_list', 'list', 'get', 'doc_pdf', 'history', 'return_list', 'ro_report', 'upload_pod', 'upload_receipt', 'confirm_payment', 'reject_payment', 'proceed_payment', 'foc_page', 'foc_view', 'foc_read', 'pod_download', 'file_download', 'min_hint'], true)) {
+if (!empty($me['dist']) && !in_array($action, ['meta', 'sap_list', 'list', 'get', 'doc_pdf', 'history', 'return_list', 'ro_report', 'upload_pod', 'doc_check', 'upload_receipt', 'confirm_payment', 'reject_payment', 'proceed_payment', 'foc_page', 'foc_view', 'foc_read', 'pod_download', 'file_download', 'min_hint'], true)) {
     ordFail(403, 'This action is not available to a Distributor.');
 }
 
@@ -1497,6 +1498,13 @@ try {
         case 'delete_product': if (portalNoDelete()) ordFail(403, NO_DELETE_MSG); ordDeleteProduct($pdo, $me, $body); break;
         case 'save_foc_list': ordSaveFocList($pdo, $me, $body); break;
         case 'upload_pod':   ordUploadFile($pdo, $me, $body, 'pod');      break;
+        case 'doc_check':   // stamp and signature on a picture of the Proof of Delivery, before it is uploaded: it only warns, nothing is saved (app-doccheck.php)
+            if ($method !== 'POST') ordFail(405, 'Method not allowed.');
+            if ($me['kind'] !== 'rohan' && $me['kind'] !== 'admin') ordFail(403, 'Only the Super Admin or a Rohan Energy officer can upload the Proof of Delivery.');
+            require_once __DIR__ . '/app-doccheck.php';
+            session_write_close();   // the answer can take some seconds: the user's other requests must not wait for it
+            ordOut(appDocCheck($_FILES['file'] ?? null, 'pod'));
+            break;
         case 'upload_receipt': ordUploadFile($pdo, $me, $body, 'payment'); break;
         case 'upload_invoice': ordUploadFile($pdo, $me, $body, 'invoice'); break;
         case 'confirm_payment': ordPayDecide($pdo, $me, $body, true);  break;
@@ -1937,8 +1945,7 @@ function ordUploadFile(PDO $pdo, array $me, array $body, string $kind): void {
     if ($size > ordPodMaxBytes()) ordFail(413, ordPodLimitMsg());
     $orig = ordStr(basename(str_replace('\\', '/', (string)$f['name'])), 200);
     $ext  = strtolower(pathinfo($orig, PATHINFO_EXTENSION));
-    if (!isset($types[$ext])) ordFail(422, $isPod ? 'Only PDF, Excel (xls, xlsx), Word (doc, docx) or CSV files can be uploaded.'
-                                                  : 'Only PDF, Excel (xls, xlsx), Word (doc, docx), CSV or image (jpg, jpeg, png) files can be uploaded.');
+    if (!isset($types[$ext])) ordFail(422, 'Only PDF, Excel (xls, xlsx), Word (doc, docx), CSV or image (jpg, jpeg, png) files can be uploaded.');
     if (!ordPodContentOk($f['tmp_name'], $ext)) ordFail(422, 'This file does not look like a real .' . $ext . ' file.');
 
     $dir = ordPodDir();
@@ -3112,8 +3119,9 @@ function ordRoReportData(PDO $pdo, array $me): array {
         }
         $sql .= ')';
         if ($isDist) { [$rs, $rp] = ordRoSql($me['ros'], 'ro'); [$ds, $dp] = ordSaSql($me['sales_areas'], 'sales_area'); $sql .= $rs . $ds; $p = array_merge($p, $rp, $dp); }
-        if ($from !== '') { $sql .= ' AND order_date >= ?'; $p[] = $from; }
-        if ($to !== '')   { $sql .= ' AND order_date <= ?'; $p[] = $to; }
+        $when = "IF(delivery_stage = 'delivered', " . portalDoneDaySql('`' . ORD_T . '`') . ", order_date)";   // a completed order belongs to the period it was completed in
+        if ($from !== '') { $sql .= " AND $when >= ?"; $p[] = $from; }
+        if ($to !== '')   { $sql .= " AND $when <= ?"; $p[] = $to; }
         $st = $pdo->prepare($sql);
         $st->execute($p);
         foreach ($st->fetchAll() as $r) {

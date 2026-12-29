@@ -60,6 +60,9 @@ class AuthRepository {
     await api.post('app.php', {'action': 'device_register', 'fcm_token': fcmToken, 'platform': Platform.isIOS ? 'ios' : 'android', 'app_version': appVersion});
   }
 
+  /// Asks the server to notify this account's phones; { server_on, registered, phones, sent, why }.
+  Future<Map<String, dynamic>> pushTest() => api.post('app.php', {'action': 'push_test'});
+
   Future<AppVersionInfo> appVersion() async {
     final r = await api.raw('GET', 'app.php', query: {'action': 'app_version', 'platform': Platform.isIOS ? 'ios' : 'android'});
     return AppVersionInfo.fromJson(ApiClient.envelope(r));

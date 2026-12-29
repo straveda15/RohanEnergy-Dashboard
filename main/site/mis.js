@@ -153,7 +153,7 @@ function paintTools(){
 }
 function cellHtml(r,c){
   const k=c[0],v=r[k];
-  if(k==='d')return esc(dShow(v))+(r.src==='order'?'<i class="mis-ord" title="From an approved order"></i>':'');
+  if(k==='d')return esc(dShow(v))+(r.src==='order'?'<i class="mis-ord" title="From a completed order"></i>':'');
   if(c[2]==='num')return esc(fmt(v));
   return esc(nbsp(v));
 }
@@ -170,7 +170,7 @@ function paintData(){
   for(const r of d.rows)h+='<tr data-row="'+r.id+'">'+rowHtml(r)+'</tr>';
   h+='</tbody></table></div>';
   h+='<div class="mis-pager"><button type="button" class="mis-btn" data-act="prev"'+(d.page<=1?' disabled':'')+'>‹ Previous</button><span>Page '+d.page+' of '+d.pages+'</span><button type="button" class="mis-btn" data-act="next"'+(d.page>=d.pages?' disabled':'')+'>Next ›</button></div>';
-  h+='<div class="mis-foot"><i class="mis-ord"></i> marks a row that came from an approved order in the portal. '+(ed?'Every change is saved at once and shows for everybody (including HPCL) within seconds, and is in the next Excel download.':canEdit()?'Press <b>Edit</b> to change the figures.':'The figures are kept by Rohan Energy; you can download them any time.')+'</div>';
+  h+='<div class="mis-foot"><i class="mis-ord"></i> marks a row that came from a completed order in the portal. '+(ed?'Every change is saved at once and shows for everybody (including HPCL) within seconds, and is in the next Excel download.':canEdit()?'Press <b>Edit</b> to change the figures.':'The figures are kept by Rohan Energy; you can download them any time.')+'</div>';
   $('mis-view').innerHTML=h;
   if(!ed&&window.stackLabels)window.stackLabels($('mis-view').querySelector('table.data'));   // phones: cards instead of a 13-column table
   $('mis-lists').innerHTML=ed?lists():'';
@@ -541,7 +541,7 @@ async function startUpload(file){
    '<div class="mis-scroll"><table class="mis-tbl data"><thead><tr><th>Date</th><th>Outlet</th><th>SAP Code</th><th>Item</th><th class="r">EA</th><th class="r">Litres</th></tr></thead><tbody>'+prev+'</tbody></table></div>'+
    '<div class="mis-upmode">'+(mayReplace?'<label><input type="radio" name="mis-upmode" value="replace" checked> <b>Replace all data</b> — the MIS becomes exactly this file (the '+fmt(cur)+' rows it has now are removed).</label>':'')+
    '<label><input type="radio" name="mis-upmode" value="append"'+(mayReplace?'':' checked')+'> <b>Add to the current data</b> — keep the current rows and add these '+fmt(u.rows.length)+' rows.'+(adm?'':' Only the rows of your own zone / regions are added; the others are left out.')+'</label></div>'+
-   '<div class="mis-upinfo">The Region Wise, SA Wise and State wise sheets, the Dashboard and Raw Data all follow at once. Orders approved from now on are added by themselves, as before.</div></div>'+
+   '<div class="mis-upinfo">The Region Wise, SA Wise and State wise sheets, the Dashboard and Raw Data all follow at once. Orders completed from now on are added by themselves, as before.</div></div>'+
    '<div class="mis-mf"><button type="button" class="mis-btn" data-act="upx">Cancel</button><button type="button" class="mis-btn pri" data-act="upgo" id="mis-upgo">Import '+fmt(u.rows.length)+' rows</button></div></div>';
   m.addEventListener('click',onClick);   // the dialog lives in <body>, outside the page root that listens for clicks
   document.body.appendChild(m);

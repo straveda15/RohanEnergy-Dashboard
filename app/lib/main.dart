@@ -2,14 +2,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app.dart';
+import 'core/util/downloads.dart';
 import 'features/push/firebase_push.dart';
 import 'features/push/push_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  final push = FirebasePushService();
+  notifyDownloaded = push.downloaded;
   runApp(ProviderScope(
     retry: noRetry,
-    overrides: [pushServiceProvider.overrideWithValue(FirebasePushService())],
+    overrides: [pushServiceProvider.overrideWithValue(push)],
     child: const PortalApp(),
   ));
 }

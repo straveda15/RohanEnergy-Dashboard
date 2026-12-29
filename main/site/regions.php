@@ -167,6 +167,15 @@ function portalSaRemap(string $salesArea, string $district): ?string {
     if ($map === null) { $map = []; foreach (ORD_SA_REMAP as $old => $ds) foreach ($ds as $d => $new) $map[portalSaNorm($old)][portalSaNorm($d)] = $new; }
     return $map[portalSaNorm($salesArea)][portalSaNorm($district)] ?? null;
 }
+/**
+ * The day an order was completed (delivery confirmed), in India time, as SQL for the order row `$o`: the "delivered" step of its history,
+ * else (orders completed before that step was written down) its last upload, else the order date. The MIS and the reports count a completed order on this day.
+ */
+function portalDoneDaySql(string $o = 'o'): string {
+    $day = fn(string $c) => "DATE(CONVERT_TZ($c, @@session.time_zone, '+05:30'))";   // the database keeps its own server's time
+    return "COALESCE((SELECT " . $day('MIN(e.created_at)') . " FROM `portal_order_events` e WHERE e.order_id = $o.id AND e.action = 'delivered'),
+        (SELECT " . $day('MAX(f.created_at)') . " FROM `portal_order_files` f WHERE f.order_id = $o.id), $o.order_date)";
+}
 /** Comparable name of the sales area a row counts for (its own, unless its district moves it to another FY27 sales area). */
 function portalSaEff(string $salesArea, string $district = ''): string {
     return portalSaNorm(portalSaRemap($salesArea, $district) ?? $salesArea);

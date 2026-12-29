@@ -26,6 +26,9 @@ abstract class PushService {
   /// The phone's permission question (Android 13+, iPhone); asked once by the system, after sign-in.
   Future<void> askPermission();
 
+  /// Whether the phone lets the app show notifications.
+  Future<bool> allowed();
+
   /// This phone's push address, which the server keeps (app.php device_register).
   Future<String?> token();
   Stream<String> get tokenChanges;
@@ -47,6 +50,8 @@ class NoPushService implements PushService {
   Future<bool> start() async => false;
   @override
   Future<void> askPermission() async {}
+  @override
+  Future<bool> allowed() async => false;
   @override
   Future<String?> token() async => null;
   @override

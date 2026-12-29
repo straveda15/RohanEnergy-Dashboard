@@ -8,7 +8,8 @@
  *
  * ordLogEvent() / poLog() call appPushQueue(). When the answer has gone out, appPushFlush() reads the database again (so a change that was
  * rolled back tells nobody), finds who it concerns with the same rules the pages use, records it for each and sends. Short texts, no amounts.
- * Included by orders.php only: the rules used here (ordUser, ordScope, ordAwaitCond ...) are orders.php's own.
+ * The person who did it is told too when it concerns them (28 Dec 2026, user's decision: placing an order you may approve yourself must show up).
+ * Included by orders.php (the rules used here - ordUser, ordScope, ordAwaitCond ... - are its own) and by app.php for the test button.
  */
 require_once __DIR__ . '/app-auth.php';
 
@@ -122,13 +123,13 @@ function appPushMessages(PDO $pdo, array $events, array $accounts): array {
     foreach (['approved', 'rejected'] as $a) {
         foreach ($want["order:$a"] ?? [] as $id => $actor) {
             $o = $orders[$id] ?? null;
-            if (!$o || $o['status'] !== $a || $o['created_by'] === $actor) continue;
+            if (!$o || $o['status'] !== $a) continue;
             $acc = ($o['placed_role'] === 'hpcl_outlet' ? '1:' : '0:') . $o['created_by'];
             $add($acc, $a, $id, $line($id) . "\n" . ucfirst($a) . ' by ' . $o['decided_by_name']);
         }
         foreach ($want["order:return_$a"] ?? [] as $id => $actor) {
             $r = $returns[$id] ?? null;
-            if (!$r || !isset($orders[$id]) || $r['status'] !== $a || $r['requested_by'] === $actor) continue;
+            if (!$r || !isset($orders[$id]) || $r['status'] !== $a) continue;
             foreach (['0:', '1:'] as $p) $add($p . $r['requested_by'], "return_$a", $id, $line($id) . "\n" . ucfirst($a) . ' by ' . $r['decided_by_name']);
         }
     }
@@ -146,13 +147,13 @@ function appPushMessages(PDO $pdo, array $events, array $accounts): array {
                 [$wc, $wp] = ordAwaitCond($me);
                 $st = $pdo->prepare("SELECT o.id FROM `" . ORD_T . "` o WHERE o.id IN (" . $marks($new) . ") AND o.status = 'pending' AND ($scope) AND ($wc)");
                 $st->execute(array_merge(array_keys($new), $sp, $wp));
-                foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) if ($new[(int)$id] !== $name) $add($acc, 'approve', (int)$id, $line((int)$id));
+                foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) $add($acc, 'approve', (int)$id, $line((int)$id));
             }
             if ($ret && ordRetMayDecide($pdo, $me)) {
                 [$dSql, $dP] = ordRetDecidable($me);
                 $st = $pdo->prepare("SELECT r.order_id FROM `" . ORD_T_RET . "` r JOIN `" . ORD_T . "` o ON o.id = r.order_id WHERE r.order_id IN (" . $marks($ret) . ") AND $scope$dSql");
                 $st->execute(array_merge(array_keys($ret), $sp, $dP));
-                foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) if ($ret[(int)$id] !== $name) $add($acc, 'return_wait', (int)$id, $line((int)$id));
+                foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $id) $add($acc, 'return_wait', (int)$id, $line((int)$id));
             }
         }
     }
@@ -178,7 +179,7 @@ function appPushMessages(PDO $pdo, array $events, array $accounts): array {
     }
 
     // one history row each; the push is one per row, or one summary for several of a kind in one go (a split order, a bulk upload)
-    if ($found) $pdo->prepare("DELETE FROM `" . APP_T_NOTES . "` WHERE created_at < ?")->execute([date('Y-m-d H:i:s', time() - 90 * 86400)]);
+    if ($found) $pdo->prepare("DELETE FROM `" . APP_T_NOTES . "` WHERE created_at < ?")->execute([appDate(time() - 90 * 86400)]);
     $ins = $pdo->prepare("INSERT INTO `" . APP_T_NOTES . "` (user_key, is_outlet, title, body, type, ref_id, created_at) VALUES (?,?,?,?,?,?,?)");
     $out = [];
     foreach ($found as $acc => $groups) {
@@ -219,20 +220,24 @@ function appPushCurl(string $url, string $body, array $headers) {
     return $ch;
 }
 
-/** The service-account key file of config.php, or null (with a line in the server's error log saying why). */
+/** Why a send cannot work: to the server's error log, and kept for the test button (appPushTest). */
+function appPushWhy(string $why): void { $GLOBALS['APP_PUSH_WHY'] = $why; error_log('app-push: ' . $why); }
+
+/** The service-account key file of config.php, or null (with the reason in appPushWhy). */
 function appPushKey(): ?array {
+    if (!function_exists('curl_init') || !function_exists('openssl_sign')) { appPushWhy('PHP on the server is missing the curl or openssl extension'); return null; }
     $path = realpath(FCM_SERVICE_ACCOUNT);
-    if ($path === false) { error_log('app-push: FCM_SERVICE_ACCOUNT file not found'); return null; }
+    if ($path === false) { appPushWhy('the key file named in config.php (FCM_SERVICE_ACCOUNT) was not found'); return null; }
     foreach ([__DIR__, (string)($_SERVER['DOCUMENT_ROOT'] ?? '')] as $web) {
         $web = $web !== '' ? realpath($web) : false;
         if ($web !== false && strncmp($path, $web . DIRECTORY_SEPARATOR, strlen($web) + 1) === 0) {
-            error_log('app-push: the key file is inside the web folder, where it could be downloaded. Move it outside public_html (and make a new key).');
+            appPushWhy('the key file is inside the web folder, where it could be downloaded. Move it outside public_html (and make a new key)');
             return null;
         }
     }
     $k = json_decode((string)file_get_contents($path), true);
     if (!is_array($k) || empty($k['client_email']) || empty($k['private_key']) || empty($k['project_id']) || empty($k['token_uri'])) {
-        error_log('app-push: FCM_SERVICE_ACCOUNT is not a service-account key file');
+        appPushWhy('FCM_SERVICE_ACCOUNT is not a service-account key file');
         return null;
     }
     return $k + ['path' => $path];
@@ -248,23 +253,23 @@ function appPushAccessToken(array $key): ?string {
     $now = time();
     $jwt = $b64(json_encode(['alg' => 'RS256', 'typ' => 'JWT'])) . '.' . $b64(json_encode(['iss' => $key['client_email'],
         'scope' => 'https://www.googleapis.com/auth/firebase.messaging', 'aud' => $key['token_uri'], 'iat' => $now, 'exp' => $now + 3600]));
-    if (!openssl_sign($jwt, $sig, $key['private_key'], OPENSSL_ALGO_SHA256)) { error_log('app-push: the private key could not be used'); return null; }
+    if (!openssl_sign($jwt, $sig, $key['private_key'], OPENSSL_ALGO_SHA256)) { appPushWhy('the private key could not be used'); return null; }
 
     $ch = appPushCurl((string)$key['token_uri'], http_build_query(['grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion' => $jwt . '.' . $b64($sig)]),
                       ['Content-Type: application/x-www-form-urlencoded']);
     $res = curl_exec($ch);
     $j = json_decode((string)$res, true);
-    if (!is_array($j) || empty($j['access_token'])) { error_log('app-push: Google sign-in failed: ' . ($res === false ? curl_error($ch) : substr((string)$res, 0, 300))); return null; }
+    if (!is_array($j) || empty($j['access_token'])) { appPushWhy('Google sign-in failed: ' . ($res === false ? curl_error($ch) : substr((string)$res, 0, 200))); return null; }
     @file_put_contents($cache, json_encode(['for' => $key['client_email'], 'token' => $j['access_token'], 'exp' => $now + (int)($j['expires_in'] ?? 3600)]), LOCK_EX);
     @chmod($cache, 0600);
     return (string)$j['access_token'];
 }
 
 /** Send everything, 20 at a time. A phone Firebase no longer knows (app removed) is forgotten. */
-function appPushSend(PDO $pdo, array $all): void {
-    $queue = [];
+function appPushSend(PDO $pdo, array $all): int {
+    $queue = []; $sent = 0;
     foreach ($all['messages'] as $acc => $list) foreach ($all['phones'][$acc] as $phone) foreach ($list as $m) $queue[] = [$phone, $m];
-    if (!$queue || !($key = appPushKey()) || !($access = appPushAccessToken($key))) return;
+    if (!$queue || !($key = appPushKey()) || !($access = appPushAccessToken($key))) return 0;
 
     $base = (defined('APP_TEST_HOOKS') && APP_TEST_HOOKS && defined('FCM_API_BASE')) ? FCM_API_BASE : 'https://fcm.googleapis.com';   // tests use a stand-in
     $url = $base . '/v1/projects/' . rawurlencode($key['project_id']) . '/messages:send';
@@ -286,10 +291,27 @@ function appPushSend(PDO $pdo, array $all): void {
         foreach ($handles as [$ch, $hash]) {
             $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
             $res = (string)curl_multi_getcontent($ch);
-            if ($code === 404 || str_contains($res, 'UNREGISTERED')) $gone->execute([$hash]);
-            elseif ($code !== 200) error_log('app-push: send failed (' . $code . '): ' . ($res !== '' ? substr($res, 0, 300) : curl_error($ch)));
+            if ($code === 200) $sent++;
+            elseif ($code === 404 || str_contains($res, 'UNREGISTERED')) { $gone->execute([$hash]); appPushWhy('Firebase no longer knows this phone: sign out and in again'); }
+            else appPushWhy('send failed (' . $code . '): ' . ($res !== '' ? substr($res, 0, 200) : curl_error($ch)));
             curl_multi_remove_handle($multi, $ch);
         }
         curl_multi_close($multi);
     }
+    return $sent;
+}
+
+/** The app's "Send a test notification": to the phones of the signed-in account, saying at which step it fails. $t: the request's token row. */
+function appPushTest(PDO $pdo, array $t): array {
+    $st = $pdo->prepare("SELECT token_hash, fcm_token, platform, family FROM `" . APP_T_DEVICES . "` WHERE user_key = ? AND is_outlet = ?");
+    $st->execute([(string)$t['user_key'], (int)$t['is_outlet']]);
+    $phones = $st->fetchAll();
+    $out = ['server_on' => appPushOn(), 'registered' => in_array((string)$t['family'], array_column($phones, 'family'), true), 'phones' => count($phones), 'sent' => 0, 'why' => ''];
+    if (!$out['server_on']) return ['why' => 'push is not set up on the server: config.php has no FCM_SERVICE_ACCOUNT line'] + $out;
+    if (!$phones) return ['why' => 'the server has no phone for this account: allow notifications, then sign out and in again'] + $out;
+    $GLOBALS['APP_PUSH_WHY'] = '';
+    $msg = ['title' => 'Test notification', 'body' => 'Notifications are working on this phone.', 'type' => 'test', 'id' => '', 'nid' => ''];
+    $out['sent'] = appPushSend($pdo, ['phones' => ['me' => $phones], 'messages' => ['me' => [$msg]]]);
+    if ($out['sent'] === 0) $out['why'] = (string)($GLOBALS['APP_PUSH_WHY'] ?? '') ?: 'nothing was sent';
+    return $out;
 }

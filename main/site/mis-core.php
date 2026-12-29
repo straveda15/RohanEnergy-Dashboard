@@ -249,16 +249,25 @@ function misItemName(string $n, array $brands = []): string {
     if ($b === 'hp' || ($b === '' && stripos($n, 'HP DEF') !== false)) return MIS_ITEM_HP;
     return $n;
 }
-/** Approved orders (the imported history excluded: the workbook rows already cover it) become MIS rows; orders that are no longer approved lose theirs. */
+/**
+ * COMPLETED orders (delivery confirmed; the imported history excluded: the workbook rows already cover it) become MIS rows, dated the day they were
+ * completed - an order placed on 29 November and completed on 4 December is a sale of 4 December. Orders that are no longer approved lose their rows.
+ */
 function misSync(PDO $pdo): void {
     if (!misHasOrders($pdo)) return;
+    $day = portalDoneDaySql('o');
+    $join = "`" . MIS_T . "` r JOIN `" . MIS_ITEMS . "` i ON i.id = r.item_id JOIN `" . MIS_ORD . "` o ON o.id = i.order_id";
     $changed = 0;
     $changed += (int)$pdo->exec("DELETE r FROM `" . MIS_T . "` r WHERE r.src = 'order' AND NOT EXISTS (
         SELECT 1 FROM `" . MIS_ITEMS . "` i JOIN `" . MIS_ORD . "` o ON o.id = i.order_id WHERE i.id = r.item_id AND o.status = 'approved' AND o.created_by <> 'historical-import')");
-    $new = $pdo->query("SELECT i.id iid, o.order_date, o.outlet, o.ro_code, o.district, o.state, o.sales_area, o.ro, o.zone, i.item, i.ea, i.vol
+    // approved but not completed yet (rows made before this rule): they come back on completion. A row somebody edited or deleted by hand stays as they left it.
+    $changed += (int)$pdo->exec("DELETE r FROM $join WHERE r.src = 'order' AND r.gone = 0 AND r.updated_by = 'order' AND COALESCE(o.delivery_stage, '') <> 'delivered'");
+    // completed, but still dated with the day the order was placed: move to the day it was completed
+    $changed += (int)$pdo->exec("UPDATE $join SET r.d = $day, r.ver = r.ver + 1, r.updated_at = NOW() WHERE r.src = 'order' AND r.gone = 0 AND o.delivery_stage = 'delivered' AND r.d = o.order_date AND $day <> o.order_date");
+    $new = $pdo->query("SELECT i.id iid, $day AS done_day, o.outlet, o.ro_code, o.district, o.state, o.sales_area, o.ro, o.zone, i.item, i.ea, i.vol
         FROM `" . MIS_ITEMS . "` i JOIN `" . MIS_ORD . "` o ON o.id = i.order_id
-        WHERE o.status = 'approved' AND o.created_by <> 'historical-import' AND NOT EXISTS (SELECT 1 FROM `" . MIS_T . "` m WHERE m.item_id = i.id)
-        ORDER BY o.order_date, o.id, i.id")->fetchAll();
+        WHERE o.status = 'approved' AND o.delivery_stage = 'delivered' AND o.created_by <> 'historical-import' AND NOT EXISTS (SELECT 1 FROM `" . MIS_T . "` m WHERE m.item_id = i.id)
+        ORDER BY done_day, o.id, i.id")->fetchAll();
     if ($new) {
         $maps = misCanonMaps($pdo);
         $brands = [];
@@ -267,7 +276,7 @@ function misSync(PDO $pdo): void {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'order', ?, 1, 'order', NOW())");
         foreach ($new as $r) {
             $sa = misCanon($maps, 'sales_area', $r['sales_area']);
-            $ins->execute([substr((string)$r['order_date'], 0, 10), MIS_SALE_TYPE, $r['outlet'], $r['ro_code'] !== '' ? $r['ro_code'] : null, $sa, misCanon($maps, 'district', $r['district']),
+            $ins->execute([substr((string)$r['done_day'], 0, 10), MIS_SALE_TYPE, $r['outlet'], $r['ro_code'] !== '' ? $r['ro_code'] : null, $sa, misCanon($maps, 'district', $r['district']),
                 misCanon($maps, 'state', $r['state']), $sa, misCanon($maps, 'ro', $r['ro']), misCanon($maps, 'zone', $r['zone']), misItemName((string)$r['item'], $brands),
                 (float)$r['ea'], (float)$r['vol'], (int)$r['iid']]);
             $changed += $ins->rowCount();

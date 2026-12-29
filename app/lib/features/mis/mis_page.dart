@@ -410,15 +410,7 @@ class MisPageState extends ConsumerState<MisPage> {
     final pageAll = list.isNotEmpty && list.every((r) => _sel.contains(r['id']));
     final n = _selCount;
     return [
-      FilterPanel(margin: const EdgeInsets.only(top: 10), children: [
-        drop('mis-f-month', mq.month, [('', 'All months'), for (final m in d.list('months')) (m.s('m'), '${misMonth(m.s('m'))}  (${m.i('n')} rows)')], (v) => _setQ(mq.copyWith(month: v, page: 1))),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(child: drop('mis-f-zone', mq.zone, [('', 'All zones'), for (final z in d.strings('zones')) (z, z)], (v) => _setQ(mq.copyWith(zone: v, page: 1)))),
-          const SizedBox(width: 8),
-          Expanded(child: drop('mis-f-state', mq.state, [('', 'All states'), for (final z in d.strings('states')) (z, z)], (v) => _setQ(mq.copyWith(state: v, page: 1)))),
-        ]),
-        const SizedBox(height: 8),
+      FilterPanel(margin: const EdgeInsets.only(top: 10), active: [mq.month, mq.zone, mq.state].where((x) => x.isNotEmpty).length, children: [
         TextField(
           key: const Key('mis-search'),
           controller: _q,
@@ -429,7 +421,18 @@ class MisPageState extends ConsumerState<MisPage> {
           },
         ),
         const SizedBox(height: 8),
-        Wrap(spacing: 8, runSpacing: 6, children: [
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        drop('mis-f-month', mq.month, [('', 'All months'), for (final m in d.list('months')) (m.s('m'), '${misMonth(m.s('m'))}  (${m.i('n')} rows)')], (v) => _setQ(mq.copyWith(month: v, page: 1))),
+        const SizedBox(height: 8),
+        Row(children: [
+          Expanded(child: drop('mis-f-zone', mq.zone, [('', 'All zones'), for (final z in d.strings('zones')) (z, z)], (v) => _setQ(mq.copyWith(zone: v, page: 1)))),
+          const SizedBox(width: 8),
+          Expanded(child: drop('mis-f-state', mq.state, [('', 'All states'), for (final z in d.strings('states')) (z, z)], (v) => _setQ(mq.copyWith(state: v, page: 1)))),
+        ]),
+        ]),
+      ]),
+      const SizedBox(height: 8),
+      Wrap(spacing: 8, runSpacing: 6, children: [
           OutlinedButton.icon(
               key: const Key('mis-sort'),
               onPressed: () => _setQ(mq.copyWith(sort: mq.sort == 'desc' ? 'asc' : 'desc', page: 1), clear: false),
@@ -447,7 +450,6 @@ class MisPageState extends ConsumerState<MisPage> {
             ),
           if (ed) FilledButton.icon(key: const Key('mis-add'), onPressed: _addRow, icon: const Icon(Icons.add, size: 16), label: const Text('Add row')),
         ]),
-      ]),
       const SizedBox(height: 8),
       Text.rich(
         key: const Key('mis-sum'),
@@ -508,7 +510,7 @@ class MisPageState extends ConsumerState<MisPage> {
       Text.rich(TextSpan(children: [
         const WidgetSpan(child: Icon(Icons.circle, size: 9, color: _ordColor)),
         TextSpan(
-            text: ' marks a row that came from an approved order in the portal. ${ed ? 'Every change is saved at once and shows for everybody (including HPCL) within seconds, and is in the next Excel download.' : canEdit ? 'Press Edit to change the figures.' : 'The figures are kept by Rohan Energy; you can download them any time.'}'),
+            text: ' marks a row that came from a completed order in the portal. ${ed ? 'Every change is saved at once and shows for everybody (including HPCL) within seconds, and is in the next Excel download.' : canEdit ? 'Press Edit to change the figures.' : 'The figures are kept by Rohan Energy; you can download them any time.'}'),
       ]), style: const TextStyle(fontSize: 12, color: _muted)),
     ];
   }
@@ -545,7 +547,7 @@ class MisPageState extends ConsumerState<MisPage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Text(misDate(t('d')), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                  if (r['src'] == 'order') const Padding(padding: EdgeInsets.only(left: 5), child: Tooltip(message: 'From an approved order', child: Icon(Icons.circle, size: 8, color: _ordColor))),
+                  if (r['src'] == 'order') const Padding(padding: EdgeInsets.only(left: 5), child: Tooltip(message: 'From a completed order', child: Icon(Icons.circle, size: 8, color: _ordColor))),
                   const SizedBox(width: 8),
                   Expanded(child: Text(t('t'), maxLines: 1, overflow: TextOverflow.ellipsis, style: sub)),
                   Text('${misFmt(r['e'])} EA · ${misFmt(r['v'])} L', style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
@@ -617,14 +619,23 @@ class MisPivot {
                     const SizedBox(width: 8),
                     Text('${misFmt(o['t'])} L', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
                   ]),
-                  const SizedBox(height: 4),
-                  Wrap(spacing: 14, runSpacing: 2, children: [
-                    for (final m in months)
-                      Text.rich(TextSpan(children: [
-                        TextSpan(text: '${misMon[m - 1]} ', style: const TextStyle(color: _faint)),
-                        TextSpan(text: misFmt(cells['$m']), style: const TextStyle(color: Color(0xFF374151))),
-                      ]), style: const TextStyle(fontSize: 11.5)),
-                  ]),
+                  const SizedBox(height: 8),
+                  LayoutBuilder(builder: (_, box) {
+                    final cols = box.maxWidth >= 520 ? 6 : 4;
+                    final w = (box.maxWidth - (cols - 1) * 6) / cols;
+                    return Wrap(spacing: 6, runSpacing: 6, children: [
+                      for (final m in months)
+                        Container(
+                          width: w,
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          decoration: BoxDecoration(color: bold ? Colors.white : const Color(0xFFF9FAFB), borderRadius: BorderRadius.circular(6)),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text(misMon[m - 1], style: const TextStyle(fontSize: 10, color: _faint, fontWeight: FontWeight.w600)),
+                            FittedBox(fit: BoxFit.scaleDown, child: Text(misFmt(cells['$m']).isEmpty ? '–' : misFmt(cells['$m']), maxLines: 1, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF374151)))),
+                          ]),
+                        ),
+                    ]);
+                  }),
                 ]),
               );
             }(),
@@ -736,7 +747,7 @@ class _MisRowSheetState extends State<MisRowSheet> {
         maxChildSize: .95,
         builder: (ctx, sc) => ListView(controller: sc, key: const Key('mis-row-sheet'), padding: const EdgeInsets.fromLTRB(16, 14, 16, 32), children: [
           Text(misText(r['o']).isEmpty ? 'Row' : misText(r['o']), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-          Text(widget.editable ? 'Tap a field to change it: it is saved at once.' : (r['src'] == 'order' ? 'From an approved order in the portal.' : 'MIS row'),
+          Text(widget.editable ? 'Tap a field to change it: it is saved at once.' : (r['src'] == 'order' ? 'From a completed order in the portal.' : 'MIS row'),
               style: const TextStyle(fontSize: 12, color: _muted)),
           const SizedBox(height: 8),
           for (final (k, label, kind, list) in misCols)

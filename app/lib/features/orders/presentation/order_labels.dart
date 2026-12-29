@@ -17,6 +17,24 @@ const _invEvt = {
   'rejected': 'Rejected by Superadmin', 'so_generated': 'Sales Order & Tax Invoice Generated',
 };
 
+/// The one step of an approved order this user can act on now, in the order of the flow as the portal's timeline shows it.
+/// HP DEF: confirm payment -> payment receipt -> Proof of Delivery. Tata: Proof of Delivery -> confirm payment -> payment receipt.
+/// Returns 'confirm', 'payment' (the receipt), 'pod' or null. The server decides what is allowed (Order.can);
+/// this only keeps the later steps out of sight until their turn.
+String? nextStep(Order o) {
+  if (o.status != 'approved') return null;
+  final c = o.can;
+  final mine = {
+    'confirm': c.payConfirm || c.payReject || c.payProceed,
+    'payment': c.uploadReceipt && o.receipt == null,
+    'pod': c.uploadPod && o.pod == null,
+  };
+  for (final s in o.tataFlow ? const ['pod', 'confirm', 'payment'] : const ['confirm', 'payment', 'pod']) {
+    if (mine[s]!) return s;
+  }
+  return null;
+}
+
 String eventLabel(Order o, String action, {String invoiceMode = 'auto'}) {
   final inv = o.docType == 'invoice';
   if (inv && action == 'so_generated' && invoiceMode == 'manual') return 'Sales Order Generated';

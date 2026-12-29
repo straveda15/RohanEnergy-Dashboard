@@ -7,6 +7,7 @@ import '../../core/util/format.dart';
 import '../../core/util/json.dart';
 import '../../core/widgets/common.dart';
 import '../admin/admin_widgets.dart';
+import '../users/users_widgets.dart' show SalesAreaPicker;
 import 'distributor_data.dart';
 
 /// "HP DEF - 1X20L" -> "1X20L" (the web's column heads).
@@ -48,7 +49,7 @@ class DistInventoryTable extends StatelessWidget {
       for (final d in rows) line(d.s('dist'), [for (final c in cols) d.obj('by_item').n(c)], d.n('ea')),
       const Divider(height: 8),
       line('All Distributors', dv, data.n('total_ea'), bold: true),
-      line('Total HP DEF inventory', gv, sumOrNull(gv), bold: true, sub: 'Rohan + Distributors'),
+      line('Total inventory', gv, sumOrNull(gv), bold: true, sub: 'Rohan + Distributors'),
     ]);
   }
 }
@@ -64,9 +65,9 @@ class DistInventoryPage extends ConsumerWidget {
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(poInventoryProvider),
       child: ListView(key: const Key('dist-inventory'), padding: const EdgeInsets.fromLTRB(14, 4, 14, 32), children: [
-        SectionCard(title: 'My inventory (HP DEF)', sub: 'What you hold from completed Purchase Orders.', children: [
+        SectionCard(title: 'My inventory', sub: 'What you hold from completed Purchase Orders.', children: [
           DistInventoryTable(data: v, admin: false),
-          const Hint('Units are added to your inventory when a Purchase Order is completed (invoice uploaded, payment confirmed and payment receipt uploaded).'),
+          const Hint('Units are added to your inventory when a Purchase Order is completed (HP DEF: invoice, payment and payment receipt. TATA Motors: Proof of Delivery).'),
         ]),
       ]),
     );
@@ -82,8 +83,8 @@ class DistInventoryCard extends ConsumerWidget {
     final v = a.value;
     return SectionCard(
       key: const Key('dist-inv-card'),
-      title: 'Distributor inventory (HP DEF)',
-      sub: "Total inventory of HP DEF: Rohan Energy's own stock plus what each Distributor holds. Only completed Purchase Orders count for a Distributor.",
+      title: 'Distributor inventory',
+      sub: "Rohan Energy's own stock plus what each Distributor holds. Only completed Purchase Orders count for a Distributor.",
       children: [
         if (v == null) a.hasError ? Text(ErrorView.messageOf(a.error!), style: const TextStyle(color: kRed)) : const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()) else DistInventoryTable(data: v, admin: true),
       ],
@@ -149,9 +150,10 @@ class _DistProfileScreenState extends ConsumerState<DistProfileScreen> {
           ? (a.hasError ? ErrorView(message: ErrorView.messageOf(a.error!), onRetry: () => ref.invalidate(poProfileProvider)) : const LoadingView())
           : ListView(padding: const EdgeInsets.all(14), children: [
               SectionCard(title: p.s('label'), sub: 'Distributor · ${p.s('username')}', children: [
+                KV('Products', poBrandNames(p.strings('brands'))),
                 KV('Zones', p.strings('zones').join(', ')),
                 KV('Regions', p.strings('regions').join(', ')),
-                KV('Districts', p.strings('districts').join(', ')),
+                KV('Sales areas', p.strings('sales_areas').join(', ')),
                 KV('Password set', fmtDate(p.sn('pass_at'))),
                 const Divider(height: 24),
                 TextField(key: const Key('dp-phone'), controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: 'Phone number', errorText: fe['phone'], border: const OutlineInputBorder())),
@@ -233,7 +235,7 @@ class DistributorsScreen extends ConsumerWidget {
           : RefreshIndicator(
               onRefresh: () async => ref.invalidate(distributorsProvider),
               child: ListView(key: const Key('distributors-list'), padding: const EdgeInsets.fromLTRB(12, 8, 12, 90), children: [
-                const Hint('A Distributor places Purchase Orders for HP DEF with Rohan Energy and confirms the payment. It signs in on the “Rohan Energy” tab with its username and password. Its data pages show only its own area (regions and districts).'),
+                const Hint('A Distributor places Purchase Orders (HP DEF, TATA Motors or both) with Rohan Energy. It signs in on the “Rohan Energy” tab with its username and password. Its data pages show only its own area (regions and sales areas).'),
                 if (l.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Text('No Distributor yet.', textAlign: TextAlign.center)),
                 for (final d in l)
                   Card(
@@ -242,7 +244,7 @@ class DistributorsScreen extends ConsumerWidget {
                       padding: const EdgeInsets.all(12),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(d.s('label'), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                        Hint('${d.s('username')} · ${d.strings('zones').length} zone(s) · ${d.strings('regions').length} region(s) · ${d.obj('districts').m.values.fold<int>(0, (t, v) => t + (v is List ? v.length : 0))} district(s)'),
+                        Hint('${d.s('username')} · ${poBrandNames(d.strings('brands'))} · ${d.strings('zones').length} zone(s) · ${d.strings('regions').length} region(s) · ${_areaLine(d)}'),
                         Text('${d.i('pos')} Purchase Order${d.i('pos') == 1 ? '' : 's'}${d.i('pending') > 0 ? ' (${d.i('pending')} pending)' : ''}', style: const TextStyle(fontSize: 13)),
                         Row(mainAxisAlignment: MainAxisAlignment.end, children: [
                           TextButton(
@@ -263,7 +265,13 @@ class DistributorsScreen extends ConsumerWidget {
   }
 }
 
-/// Add / edit a Distributor: name, login, password, contact, regions with their districts, and the pages it can use.
+/// How many sales areas a Distributor was given. One saved with districts (before sales areas) has none: it is asked to be edited.
+String _areaLine(J d) {
+  final n = d.obj('sales_areas').m.values.fold<int>(0, (t, v) => t + (v is List ? v.length : 0));
+  return n == 0 ? 'set up by district: Edit and tick its sales areas' : '$n sales area(s)';
+}
+
+/// Add / edit a Distributor: name, login, password, contact, zones -> regions -> sales areas (as for a Regional Officer), and the pages it can use.
 class DistributorForm extends ConsumerStatefulWidget {
   const DistributorForm({super.key, this.existing});
   final J? existing;
@@ -277,9 +285,10 @@ class _DistributorFormState extends ConsumerState<DistributorForm> {
   final password = TextEditingController();
   late final phone = TextEditingController(text: widget.existing?.s('phone') ?? '');
   late final email = TextEditingController(text: widget.existing?.s('email') ?? '');
-  final regions = <String, Set<String>>{};   // region -> districts ticked
+  final regions = <String, Set<String>>{};   // region -> sales areas ticked
   late final Set<String> pages = widget.existing == null ? {..._pageLabels.keys} : widget.existing!.strings('pages').toSet();
-  J geo = const J({});
+  late final Set<String> brands = widget.existing == null ? {'hp', 'tata'} : {...widget.existing!.strings('brands')};
+  J areas = const J({});   // po_geo: zones with their regions, and region -> sales area -> SAP numbers
   bool loaded = false, busy = false;
   String err = '';
   Map<String, String> fe = {};
@@ -289,15 +298,16 @@ class _DistributorFormState extends ConsumerState<DistributorForm> {
   void initState() {
     super.initState();
     final e = widget.existing;
+    if (e != null && brands.isEmpty) brands.add('hp');   // a profile from before the choice ordered HP DEF only
     if (e != null) {
       for (final r in e.strings('regions')) {
-        regions[r] = {...e.obj('districts').strings(r)};
+        regions[r] = {...e.obj('sales_areas').strings(r)};
       }
     }
-    ref.read(distRepositoryProvider).geo().then((g) {
+    ref.read(distRepositoryProvider).areas().then((g) {
       if (mounted) {
         setState(() {
-          geo = g;
+          areas = g;
           loaded = true;
         });
       }
@@ -335,8 +345,9 @@ class _DistributorFormState extends ConsumerState<DistributorForm> {
         'phone': phone.text.trim(),
         'email': email.text.trim(),
         'regions': regions.keys.toList(),
-        'districts': {for (final e in regions.entries) e.key: e.value.toList()},
+        'sales_areas': {for (final e in regions.entries) e.key: e.value.toList()},
         'pages': pages.toList(),
+        'brands': brands.toList(),
       });
       nav.pop(true);
     } on ApiException catch (e) {
@@ -354,7 +365,10 @@ class _DistributorFormState extends ConsumerState<DistributorForm> {
   @override
   Widget build(BuildContext context) {
     final edit = widget.existing != null;
-    final names = geo.m.keys.where((r) => r.toLowerCase().contains(search.toLowerCase()) || regions.containsKey(r)).toList()..sort();
+    final sas = areas.obj('sas');
+    final q = search.toLowerCase();
+    final saps = regions.entries.fold<int>(0, (t, e) => t + e.value.fold<int>(0, (a, sa) => a + sas.obj(e.key).i(sa)));
+    bool hit(J z, J r) => q.isEmpty || regions.containsKey(r.s('ro')) || r.s('name').toLowerCase().contains(q) || z.s('zone').toLowerCase().contains(q);
     return Scaffold(
       appBar: AppBar(title: Text(edit ? 'Edit Distributor ${user.text}' : 'Add Distributor')),
       body: ListView(key: const Key('distributor-form'), padding: const EdgeInsets.fromLTRB(14, 8, 14, 32), children: [
@@ -367,43 +381,60 @@ class _DistributorFormState extends ConsumerState<DistributorForm> {
         TextField(key: const Key('df-phone'), controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: 'Phone number', errorText: fe['phone'], border: const OutlineInputBorder())),
         const SizedBox(height: 10),
         TextField(key: const Key('df-email'), controller: email, keyboardType: TextInputType.emailAddress, decoration: InputDecoration(labelText: 'E-mail', errorText: fe['email'], border: const OutlineInputBorder())),
-        SectionCard(title: 'Area', sub: 'Tick its regions, then the districts of each. Its data pages show only this area.', children: [
-          TextField(onChanged: (t) => setState(() => search = t), decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Search regions', border: OutlineInputBorder())),
+        SectionCard(title: 'Products it can order', children: [
+          Wrap(spacing: 6, children: [
+            for (final b in const [('hp', 'HP DEF'), ('tata', 'TATA Motors')])
+              FilterChip(key: Key('df-brand-${b.$1}'), label: Text(b.$2), selected: brands.contains(b.$1), onSelected: (v) => setState(() => v ? brands.add(b.$1) : brands.remove(b.$1))),
+          ]),
+          ErrText(fe['brands'] ?? ''),
+        ]),
+        SectionCard(title: 'Area', sub: 'Choose a zone, tick its regions, then the sales areas of each, as for a Regional Officer. Its data pages show only this area.', children: [
+          if (edit && widget.existing!.obj('sales_areas').m.isEmpty)
+            const Hint('This Distributor was set up with districts and sees every sales area they touch. Tick its sales areas and save.'),
+          TextField(onChanged: (t) => setState(() => search = t), decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Search zones and regions', border: OutlineInputBorder())),
           if (!loaded) const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
-          for (final r in names)
-            ExpansionTile(
-              key: Key('df-region-$r'),
-              tilePadding: EdgeInsets.zero,
-              leading: Checkbox(
-                value: regions.containsKey(r),
-                onChanged: (v) => setState(() {
-                  if (v == true) {
-                    regions[r] = {...geo.obj(r).m.keys};   // all its districts, as the web ticks them
-                  } else {
-                    regions.remove(r);
-                  }
-                }),
+          for (final z in areas.list('zones'))
+            if (z.list('regions').any((r) => hit(z, r)))
+              ExpansionTile(
+                key: PageStorageKey('df-zone-${z.s('zone')}'),
+                tilePadding: EdgeInsets.zero,
+                initiallyExpanded: z.list('regions').any((r) => regions.containsKey(r.s('ro'))),
+                title: Text(z.s('zone'), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                subtitle: Text('${z.list('regions').where((r) => regions.containsKey(r.s('ro'))).length} of ${z.list('regions').length} regions ticked', style: const TextStyle(fontSize: 12)),
+                children: [
+                  for (final r in z.list('regions'))
+                    if (hit(z, r)) ...[
+                      CheckboxListTile(
+                        key: Key('df-region-${r.s('ro')}'),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        controlAffinity: ListTileControlAffinity.leading,
+                        value: regions.containsKey(r.s('ro')),
+                        title: Text(r.s('name'), style: const TextStyle(fontSize: 14)),
+                        onChanged: (v) => setState(() {
+                          if (v == true) {
+                            regions[r.s('ro')] = {...sas.obj(r.s('ro')).m.keys};   // all its sales areas, as the web ticks them
+                          } else {
+                            regions.remove(r.s('ro'));
+                          }
+                        }),
+                      ),
+                      if (regions.containsKey(r.s('ro')))
+                        Padding(
+                          padding: const EdgeInsets.only(left: 12, bottom: 8),
+                          child: SalesAreaPicker(
+                            region: r.s('ro'),
+                            list: sas.obj(r.s('ro')).m.keys.toList(),
+                            info: J({for (final sa in sas.obj(r.s('ro')).m.keys) sa: {'n': sas.obj(r.s('ro')).i(sa)}}),
+                            on: regions[r.s('ro')]!,
+                            onChanged: () => setState(() {}),
+                          ),
+                        ),
+                    ],
+                ],
               ),
-              title: Text(r, style: const TextStyle(fontSize: 14)),
-              subtitle: regions.containsKey(r) ? Text('${regions[r]!.length} of ${geo.obj(r).m.length} districts', style: const TextStyle(fontSize: 12)) : null,
-              children: [
-                for (final d in geo.obj(r).m.keys)
-                  CheckboxListTile(
-                    dense: true,
-                    value: regions[r]?.contains(d) ?? false,
-                    title: Text('$d (${geo.obj(r).i(d)} SAP)'),
-                    onChanged: (v) => setState(() {
-                      final s = regions.putIfAbsent(r, () => <String>{});
-                      if (v == true) {
-                        s.add(d);
-                      } else {
-                        s.remove(d);
-                      }
-                    }),
-                  ),
-              ],
-            ),
-          ErrText(fe['regions'] ?? fe['districts'] ?? ''),
+          if (regions.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text('Will see $saps SAP numbers', key: const Key('df-saps'), style: const TextStyle(fontWeight: FontWeight.w700))),
+          ErrText(fe['regions'] ?? fe['sales_areas'] ?? ''),
         ]),
         SectionCard(title: 'Pages it can use', children: [
           Wrap(spacing: 6, children: [

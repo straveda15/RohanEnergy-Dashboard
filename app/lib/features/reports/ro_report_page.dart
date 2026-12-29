@@ -100,7 +100,23 @@ class _RoReportPageState extends ConsumerState<RoReportPage> {
           _card('Completed', fmtN(all.n('completed')), 'Delivery confirmed', color: const Color(0xFF047857)),
           _card('Rejected', fmtN(all.n('rejected')), '', color: const Color(0xFFC81E1E)),
         ]),
-        FilterPanel(margin: const EdgeInsets.symmetric(vertical: 10), children: [
+        FilterPanel(margin: const EdgeInsets.symmetric(vertical: 10), active: [f.month, f.org, f.zone, f.from, f.to].where((x) => x.isNotEmpty).length, children: [
+        Row(children: [
+          Expanded(
+            child: TextField(
+              key: const Key('ro-search'),
+              controller: _q,
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Officer, region, sales area…', contentPadding: EdgeInsets.symmetric(vertical: 10)),
+              onChanged: (x) {
+                _t?.cancel();
+                _t = Timer(const Duration(milliseconds: 350), () => _set(f.copyWith(q: x)));
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.icon(key: const Key('ro-excel'), onPressed: all.n('n') > 0 ? () => downloadRoExcel(context, ref, f) : null, icon: const Icon(Icons.download, size: 18), label: const Text('Excel')),
+        ]),
+        const SizedBox(height: 8),
         ChipWrap(children: [
             chip(f.month.isEmpty ? 'Month' : '${_mon[int.parse(f.month.substring(5)) - 1]} ${f.month.substring(0, 4)}', f.month.isNotEmpty,
                 () => _pick('Month', [('', 'All months'), for (final m in months) ('${m.year}-${'${m.month}'.padLeft(2, '0')}', '${_mon[m.month - 1]} ${m.year}')], f.month, (x) {
@@ -122,22 +138,6 @@ class _RoReportPageState extends ConsumerState<RoReportPage> {
               },
               child: const Text('Reset'),
             ),
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-            child: TextField(
-              key: const Key('ro-search'),
-              controller: _q,
-              decoration: const InputDecoration(prefixIcon: Icon(Icons.search, size: 20), hintText: 'Officer, region, sales area…', contentPadding: EdgeInsets.symmetric(vertical: 10)),
-              onChanged: (x) {
-                _t?.cancel();
-                _t = Timer(const Duration(milliseconds: 350), () => _set(f.copyWith(q: x)));
-              },
-            ),
-          ),
-          const SizedBox(width: 8),
-          FilledButton.icon(key: const Key('ro-excel'), onPressed: all.n('n') > 0 ? () => downloadRoExcel(context, ref, f) : null, icon: const Icon(Icons.download, size: 18), label: const Text('Excel')),
         ]),
         ]),
         if (a.isLoading) const Padding(padding: EdgeInsets.only(top: 6), child: LinearProgressIndicator()),

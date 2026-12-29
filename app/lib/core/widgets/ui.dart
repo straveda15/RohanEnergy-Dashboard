@@ -4,20 +4,53 @@ import '../theme/app_theme.dart';
 
 /// Pieces every page is built from, so they look alike: filter bar, note, figure tiles.
 
-/// The web's `.filter-bar`: a white card holding a page's filters. The filters wrap; none runs off the screen.
-class FilterPanel extends StatelessWidget {
-  const FilterPanel({super.key, required this.children, this.margin = EdgeInsets.zero});
+/// The web's `.filter-bar`: a white card holding a page's filters. The filters wrap; none runs off the screen. On a phone only the first
+/// line (the search box) shows, with a "Filters" button for the rest, so the page's figures start near the top.
+class FilterPanel extends StatefulWidget {
+  const FilterPanel({super.key, required this.children, this.margin = EdgeInsets.zero, this.active = 0});
   final List<Widget> children;
   final EdgeInsetsGeometry margin;
 
+  /// How many filters are set; shown on the button while they are folded away.
+  final int active;
+
   @override
-  Widget build(BuildContext context) => Container(
-        width: double.infinity,
-        margin: margin,
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(appRadius)),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
-      );
+  State<FilterPanel> createState() => _FilterPanelState();
+}
+
+class _FilterPanelState extends State<FilterPanel> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final folds = MediaQuery.sizeOf(context).width < 600 && widget.children.length > 1;
+    final n = widget.active;
+    return Container(
+      width: double.infinity,
+      margin: widget.margin,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: AppColors.surface, border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(appRadius)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (!folds) ...widget.children else ...[
+          widget.children.first,
+          if (_open) ...widget.children.skip(1),
+          InkWell(
+            key: const Key('filters-toggle'),
+            onTap: () => setState(() => _open = !_open),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(4, 9, 4, 2),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(Icons.tune, size: 16, color: AppColors.primary),
+                const SizedBox(width: 6),
+                Text(_open ? 'Hide filters' : (n > 0 ? 'Filters ($n)' : 'Filters'), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: AppColors.primary)),
+                Icon(_open ? Icons.expand_less : Icons.expand_more, size: 18, color: AppColors.primary),
+              ]),
+            ),
+          ),
+        ],
+      ]),
+    );
+  }
 }
 
 /// A row of choices that wraps onto more lines instead of scrolling out of sight.

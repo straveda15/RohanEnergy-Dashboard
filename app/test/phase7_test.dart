@@ -146,6 +146,8 @@ void main() {
       expect(find.text('OUTLET 41000000'), findsOneWidget);
       expect(find.byKey(const Key('sap-upload')), findsOneWidget);
       expect(find.text('Zone'), findsNothing);   // not a Super Admin
+      await t.tap(find.byKey(const Key('filters-toggle')));
+      await t.pumpAndSettle();
       expect(find.byKey(const Key('sap-f-state')), findsOneWidget);   // two states
       expect(find.byKey(const Key('sap-f-region')), findsOneWidget);
       expect((t.widget(find.byKey(const Key('sap-metric-States'))) as Text).data, '2');
@@ -162,6 +164,8 @@ void main() {
     testWidgets('Sales area filter: offered once a region is chosen; the chosen one goes to the server as sales_area; Sheet format downloads the server\'s workbook', (t) async {
       bytes.files['sap_template'] = ([80, 75, 3, 4], 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'SAP numbers - sheet format.xlsx');
       await pump(t, const SapPage());
+      await t.tap(find.byKey(const Key('filters-toggle')));
+      await t.pumpAndSettle();
       expect(find.byKey(const Key('sap-f-sa')), findsNothing);   // two regions, none chosen
       await t.tap(find.byKey(const Key('sap-f-region')));
       await t.pumpAndSettle();
